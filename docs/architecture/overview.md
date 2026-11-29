@@ -17,7 +17,7 @@ RadishNexus 首期架构必须同时服务于四个目标：
 
 采用模块化单体，而不是从微服务起步。
 
-下图表达目标职责，不是当前模块或插件运行时的实现清单；正式切片成熟度见[当前状态](../status/current.md)。
+下图表达目标职责。各模块的实现阶段、直接上下游与验收依据见[交互式架构与进度图](architecture-map.html)，现行顺位见[当前状态](../status/current.md)。
 
 ```text
 React + TypeScript Web App

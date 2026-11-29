@@ -27,6 +27,7 @@ PR CI 会传入 base SHA，同时检查本 PR 的普通提交是否遵循 Conven
 - 必需治理文件、路径长度和意外大文件；
 - UTF-8、LF、末尾换行和行尾空白；
 - JSON 与 Markdown 相对链接；
+- 架构与进度图的节点、状态、唯一归属树、上下游引用和仓库内依据文件；
 - 本机绝对路径和私有会话链接；
 - `AGENTS.md` / `CLAUDE.md` 镜像一致性；
 - PR Workflow、模板和 `master` Ruleset 契约；

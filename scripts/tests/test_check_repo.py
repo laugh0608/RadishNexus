@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -83,6 +84,42 @@ class TextClassificationTests(unittest.TestCase):
         self.assertTrue(check_repo.is_text_file(Path("LICENSE")))
         self.assertTrue(check_repo.is_text_file(Path(".gitignore")))
         self.assertFalse(check_repo.is_text_file(Path("assets/logo.png")))
+
+
+class ArchitectureMapTests(unittest.TestCase):
+    def test_rejects_broken_graph_or_evidence(self) -> None:
+        root_node = dict(id="root", parent=None, title="项目", stage="M1", status="规划",
+                         note="限定范围", upstream=[], sources={"依据": "scope.md"})
+        child = dict(root_node, id="child", parent="root", upstream=["root"])
+        cases = (
+            ([root_node, child], None),
+            ([root_node, child, child], "重复"),
+            ([root_node, dict(child, parent=None)], "唯一根"),
+            ([root_node, dict(child, parent="gone")], "归属链"),
+            ([root_node, dict(child, parent="leaf"), dict(child, id="leaf", parent="child")], "成环"),
+            ([root_node, dict(child, upstream=["gone"])], "上游引用"),
+            ([root_node, dict(child, status="已发布")], "状态"),
+            ([root_node, dict(child, sources={"依据": "missing.md"})], "依据"),
+        )
+        with tempfile.TemporaryDirectory() as temp_directory:
+            root = Path(temp_directory)
+            document = root / check_repo.ARCHITECTURE_MAP
+            document.parent.mkdir(parents=True)
+            (document.parent / "scope.md").touch()
+            for nodes, expected in cases:
+                with self.subTest(expected=expected), mock.patch.object(check_repo, "REPO_ROOT", root):
+                    data = dict(nodes=nodes, reviewed="2026-11-29", baseline="123abcd",
+                                statuses={"规划": "待实施"})
+                    document.write_text(
+                        '<script id="map-data" type="application/json">' + json.dumps(data) + "</script>",
+                        encoding="utf-8",
+                    )
+                    errors = []
+                    check_repo.check_architecture_map(errors)
+                    if expected:
+                        self.assertIn(expected, "\n".join(errors))
+                    else:
+                        self.assertEqual(errors, [])
 
 
 class RepositoryFilesTests(unittest.TestCase):

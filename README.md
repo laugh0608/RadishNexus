@@ -30,6 +30,7 @@ Decision 支持人工接受、明确拒绝、同 Project 单链替代和对已�
 
 ## 文档入口
 
+- [架构与进度图](docs/architecture/architecture-map.html)（下载或在本地浏览器打开，可按模块查看阶段、上下游与验收依据）
 - [文档索引](docs/README.md)
 - [产品定义](docs/product-definition.md)
 - [领域模型](docs/domain-model.md)
