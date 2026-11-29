@@ -10,6 +10,7 @@ import { AuthRequestError } from "../auth/api";
 import { configurationClient } from "./configuration-api";
 import {
   deliveryConfigurationClient,
+  environmentPagePath,
   componentTypes,
   type DeliveryConfigurationClient,
   type DeliveryKind,
@@ -150,6 +151,10 @@ function ObjectBrowser(
                 <a href={componentPagePath(workspaceID, item.id)}>
                   {item.name} · {item.key}
                 </a>
+              ) : item.category === "staging" ? (
+                <a href={environmentPagePath(workspaceID, item.id)!}>
+                  {item.name} · {item.key}
+                </a>
               ) : (
                 <button
                   type="button"
@@ -191,6 +196,12 @@ function ObjectBrowser(
             page.refresh();
           }}
           onCreated={(object) => {
+            if (kind === "environment" && object.category === "staging") {
+              window.location.assign(
+                environmentPagePath(workspaceID, object.id)!,
+              );
+              return;
+            }
             setCreating(false);
             setSelected(object.id);
             page.refresh();
@@ -323,14 +334,51 @@ function CreateObject({
     </form>
   );
 }
+export function StagingEnvironmentPage(
+  props: Omit<Context, "client"> & {
+    environmentID: string;
+    client?: DeliveryConfigurationClient;
+  },
+) {
+  const [unavailable, setUnavailable] = useState(false);
+  const deny = useCallback(() => setUnavailable(true), []);
+  return (
+    <main className="configuration-panel">
+      <a href="/">返回工作台</a>
+      <h1>staging 环境详情</h1>
+      {unavailable ? (
+        <>
+          <p role="alert">当前环境不可读取。</p>
+          <button type="button" onClick={() => setUnavailable(false)}>
+            重新读取环境
+          </button>
+        </>
+      ) : (
+        <ObjectDetail
+          {...props}
+          kind="environment"
+          stagingPage
+          id={props.environmentID}
+          client={props.client ?? deliveryConfigurationClient}
+          onUnavailable={deny}
+        />
+      )}
+    </main>
+  );
+}
+
 export function ObjectDetail(
   props: Context & {
-    kind: DeliveryKind;
     id: string;
     onUnavailable: () => void;
-    onOpenRepository: (id: string) => void;
-    componentContent?: (value: DeliveryObject) => ReactNode;
-  },
+  } & (
+      | { kind: "environment"; stagingPage?: boolean }
+      | {
+          kind: "component";
+          onOpenRepository: (id: string) => void;
+          componentContent?: (value: DeliveryObject) => ReactNode;
+        }
+    ),
 ) {
   const { client, workspaceID, kind, id, onSessionExpired, onUnavailable } =
     props;
@@ -340,16 +388,39 @@ export function ObjectDetail(
     revision: number;
   }>({ revision: -1 });
   const [revision, setRevision] = useState(0);
+  const stagingPage = kind === "environment" && props.stagingPage === true;
+  const [suspended, setSuspended] = useState(false);
   useEffect(() => {
     const refresh = () => setRevision((r) => r + 1);
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
+    if (!stagingPage) return () => window.removeEventListener("focus", refresh);
+    const pause = () => setSuspended(true);
+    const resume = () => {
+      setSuspended(false);
+      refresh();
+    };
+    const visibility = () => (document.hidden ? pause() : resume());
+    const restored = (e: PageTransitionEvent) => {
+      if (e.persisted) resume();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", pause);
+    window.addEventListener("pageshow", restored);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", pause);
+      window.removeEventListener("pageshow", restored);
+    };
+  }, [stagingPage]);
   useEffect(() => {
+    if (suspended) return;
     const controller = new AbortController();
     void client.read(workspaceID, kind, id, controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) setState({ value: data, revision });
+        if (controller.signal.aborted) return;
+        if (stagingPage && data.category !== "staging") onUnavailable();
+        else setState({ value: data, revision });
       },
       (e) => {
         if (controller.signal.aborted) return;
@@ -376,6 +447,8 @@ export function ObjectDetail(
     revision,
     onSessionExpired,
     onUnavailable,
+    stagingPage,
+    suspended,
   ]);
   const value = state.value;
   const error = state.revision === revision ? state.error : undefined;
@@ -388,7 +461,7 @@ export function ObjectDetail(
         </button>
       </div>
     );
-  return (
+  const detail = (
     <section className="configuration-panel" aria-label="交付对象详情">
       <h4>{value.name}</h4>
       <p>
@@ -409,7 +482,7 @@ export function ObjectDetail(
               onUnavailable={onUnavailable}
             />
           )}
-          {props.isOwner ? (
+          {props.isOwner && (!stagingPage || value.canManage) ? (
             <AuthorizationManager {...props} environment={value} />
           ) : (
             <p>授权管理由当前 Workspace owner 操作。</p>
@@ -422,6 +495,14 @@ export function ObjectDetail(
         </>
       )}
     </section>
+  );
+  if (!stagingPage) return detail;
+  const checking = suspended || revision !== state.revision;
+  return (
+    <>
+      {checking && <p role="status">正在确认环境访问权限…</p>}
+      <div hidden={checking}>{detail}</div>
+    </>
   );
 }
 function AuthorizationManager(

@@ -10,6 +10,8 @@ import { CIRunPage } from "./nexus-view/CIRunPage";
 import { ciRunLocation, ciRunPagePath } from "./nexus-view/ci-run-api";
 import { WorkbenchShell } from "./WorkbenchShell";
 import { ComponentPage } from "./workspace/ComponentPage";
+import { StagingEnvironmentPage } from "./workspace/DeliveryConfigurationPanel";
+import { environmentLocation } from "./workspace/delivery-configuration-api";
 import { componentLocation } from "./collaboration/ticket-component-api";
 import { DocumentPage, DocumentList } from "./document/DocumentPage";
 import { documentLocation } from "./document/api";
@@ -84,6 +86,7 @@ type AppRoute =
   | { kind: "project-tickets"; workspaceID: string; projectID: string }
   | { kind: "my-tickets"; workspaceID: string }
   | { kind: "component"; workspaceID: string; componentID: string }
+  | { kind: "environment"; workspaceID: string; environmentID: string }
   | { kind: "prototype" }
   | { kind: "ci-run"; workspaceID: string; ciRunID: string }
   | { kind: "deployment"; workspaceID: string; deploymentID: string }
@@ -184,6 +187,8 @@ function appRoute(pathname: string): AppRoute {
   if (repository) return { kind: "repository", ...repository };
   const component = componentLocation(pathname);
   if (component) return { kind: "component", ...component };
+  const environment = environmentLocation(pathname);
+  if (environment) return { kind: "environment", ...environment };
   const doc = documentLocation(pathname);
   if (doc) return { kind: "document", ...doc };
   const ciRun = ciRunLocation(pathname);
@@ -516,16 +521,7 @@ function SignedInShell({
       );
   }, [session, acceptUpdatedSession]);
   const currentWorkspace =
-    route.kind === "deployment" ||
-    route.kind === "component" ||
-    route.kind === "repository" ||
-    route.kind === "project-tickets" ||
-    route.kind === "my-tickets" ||
-    route.kind === "project-decisions" ||
-    route.kind === "ci-run" ||
-    route.kind === "document" ||
-    route.kind === "channel" ||
-    route.kind === "collaboration"
+    "workspaceID" in route
       ? session.workspaces.find(
           (workspace) => workspace.id === route.workspaceID,
         )
@@ -625,6 +621,16 @@ function SignedInShell({
           repositoryID={route.repositoryID}
           workspaceName={currentWorkspace?.name ?? route.workspaceID}
           isOwner={currentWorkspace?.role === "owner"}
+          onSessionExpired={onSignedOut}
+        />
+      ) : route.kind === "environment" ? (
+        <StagingEnvironmentPage
+          key={`${session.user.id}/${route.workspaceID}/${route.environmentID}`}
+          workspaceID={route.workspaceID}
+          workspaceName={currentWorkspace?.name ?? route.workspaceID}
+          environmentID={route.environmentID}
+          isOwner={currentWorkspace?.role === "owner"}
+          userID={session.user.id}
           onSessionExpired={onSignedOut}
         />
       ) : route.kind === "component" ? (
@@ -755,6 +761,7 @@ function LiveDeploymentApp({
       ) : null}
       <NexusView
         state={state}
+        workspaceID={workspaceID}
         onRetry={() => {
           setState({ status: "loading" });
           setRequestKey((key) => key + 1);

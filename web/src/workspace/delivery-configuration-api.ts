@@ -1,5 +1,5 @@
 import { AuthRequestError } from "../auth/api";
-import { object, requireID } from "./api";
+import { object, requireID, validConfigurationID } from "./api";
 import { request, text, query, parsePage } from "./configuration-api";
 
 export type DeliveryKind = "component" | "environment";
@@ -145,6 +145,28 @@ function parseAuthorization(
     eligible: row.eligible,
     authorization,
   };
+}
+export function environmentPagePath(
+  workspaceID: string,
+  environmentID: string,
+): string | null {
+  return validConfigurationID(workspaceID, "wrk_") &&
+    validConfigurationID(environmentID, "env_")
+    ? `/workspaces/${workspaceID}/environments/${environmentID}`
+    : null;
+}
+export function environmentLocation(path: string) {
+  const m = /^\/workspaces\/([^/]+)\/environments\/([^/]+)\/?$/u.exec(path);
+  if (!m) return null;
+  try {
+    const workspaceID = decodeURIComponent(m[1]!);
+    const environmentID = decodeURIComponent(m[2]!);
+    return environmentPagePath(workspaceID, environmentID)
+      ? { workspaceID, environmentID }
+      : null;
+  } catch {
+    return null;
+  }
 }
 function environmentPath(environment: string) {
   return `/environments/${encodeURIComponent(requireID(environment, "env_"))}/deployment-authorizations`;

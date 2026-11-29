@@ -32,3 +32,16 @@ GOFLAGS='-run=^TestEnvironmentDeploymentHistoryHTTPS$ -v -count=1' ./scripts/che
 ```
 
 上述检查通过。Web 的 49 个测试文件共 330 项测试通过，生产构建完成，Vite 仍提示主 JS chunk 超过 500 kB。
+
+## 独立环境页与部署回链
+
+后续切片在 `dev` 基线 `b3b70b0` 加工作区修改上验证。独立页使用现有配置和部署历史接口。Go Web Shell 为环境地址提供 GET / HEAD 入口，对额外的嵌套路径返回 404。[页面约定](../../adr/0064-staging-environment-deployment-history.md) · [Shell 路由回归](../../../server/internal/platform/httptransport/web_app_test.go)
+
+| 回环 HTTPS 浏览器场景 | 实际结果 |
+| --- | --- |
+| 普通成员从列表进入 staging，然后打开一次 Deployment | 在部署详情点击环境名返回同一环境；用鼠标中键在新标签页打开、整页刷新、浏览器后退和前进也能正确定位。历史首页 25 条。 |
+| 仅撤销合成成员的记录权 | 整页刷新后仍能浏览，翻到末页读到剩余 1 条。 |
+| 暂停该成员的 Workspace 资格 | 已打开的页面刷新历史收到 404，环境详情和历史链接移除。新标签页直接访问原地址由工作区准入拦截。直接访问 production 环境 ID 的独立页也只显示不可读取。 |
+| 合成 owner 从工作台创建新的 staging 环境 | 创建后进入新环境的独立地址，显示环境名、空历史和原授权管理入口。 |
+
+上述场景使用无界面 Chromium、临时 PostgreSQL 与合成账号；权限切换只发生在夹具内。另用组件测试验证已归档 staging 的可读性以及页面恢复时按最新能力移除授权控件。Go 检查、Web 的 49 个文件共 333 项测试、生产构建、依赖和仓库基线检查通过。浏览器后退与前进覆盖正常导航，BFCache 恢复事件另由组件测试覆盖。[Web 路由回归](../../../web/src/App.test.tsx) · [详情与权限回归](../../../web/src/workspace/DeliveryConfigurationPanel.test.tsx)

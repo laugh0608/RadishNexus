@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { deliveryConfigurationClient as api } from "./delivery-configuration-api";
+import {
+  deliveryConfigurationClient as api,
+  environmentLocation,
+  environmentPagePath,
+} from "./delivery-configuration-api";
 import { ciRunTraceClient } from "../nexus-view/ci-run-trace-api";
 const response = (data: unknown) =>
   new Response(JSON.stringify({ data }), {
@@ -13,6 +17,25 @@ const environment = {
   status: "active",
   owner_team_id: "tem_main",
 };
+it("round-trips environment page addresses and rejects invalid or nested object paths", () => {
+  const path = environmentPagePath("wrk_main", "env_stage");
+  expect(path).toBe("/workspaces/wrk_main/environments/env_stage");
+  expect(environmentLocation(path + "/")).toEqual({
+    workspaceID: "wrk_main",
+    environmentID: "env_stage",
+  });
+  for (const bad of [
+    "env_",
+    "cmp_other",
+    "env_%2Fextra",
+    "env_%ZZ",
+    "env_stage/deployments",
+  ]) {
+    expect(
+      environmentLocation("/workspaces/wrk_main/environments/" + bad),
+    ).toBeNull();
+  }
+});
 it("reads scoped environment history in descending time and ascending ID order", async () => {
   const row = {
     ref: { type: "deployment", id: "dpl_b" },

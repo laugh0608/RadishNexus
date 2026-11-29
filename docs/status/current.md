@@ -50,7 +50,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-环境部署历史已完成本轮技术验收，覆盖分页、详情往返、刷新与撤权。[验收记录](reviews/2026-11-29-staging-environment-deployment-history.md)
+staging 环境已有独立详情地址。成员从工作区列表进入环境，打开某次 Deployment 后可点环境名返回。刷新、浏览器前进后退、新标签页及撤权后的旧地址已通过回环 HTTPS 验收。[验收记录](reviews/2026-11-29-staging-environment-deployment-history.md)
 
 下一轮继续从 M0.5 / M1 的 Web 使用缺口选取一个可独立验收的功能，具体顺位待定。真实 Jenkins、外部 staging 整链及真人观察仍沿下节恢复条件推进。
 
