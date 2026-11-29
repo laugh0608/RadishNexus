@@ -109,6 +109,11 @@ describe("Document editing", () => {
     );
     await edit();
     fireEvent.click(screen.getByRole("button", { name: "保存新版本" }));
+    await screen.findByText("网络中断");
+    await act(async () => {
+      fireEvent(window, new Event("focus"));
+    });
+    expect(screen.getByText("网络中断")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "重试原操作" }));
     await waitFor(() => expect(client.save).toHaveBeenCalledTimes(2));
     expect(vi.mocked(client.save).mock.calls[0]![2]).toEqual(
@@ -189,6 +194,136 @@ describe("Document editing", () => {
     fireEvent.click(retry);
     await screen.findByRole("link", { name: "打开设计文档" });
     expect(client.create.mock.calls[0]).toEqual(client.create.mock.calls[1]);
+  });
+});
+describe("document write refusal", () => {
+  function open(client: DocumentClient, onSessionExpired = noop) {
+    render(
+      <DocumentPage
+        workspaceID="wrk_test"
+        documentID="doc_test"
+        client={client}
+        onSessionExpired={onSessionExpired}
+      />,
+    );
+  }
+  const button = (name: string) => screen.getByRole("button", { name });
+
+  it("discards the draft, preview and pending save before rechecking access, then displays only the newly read revision", async () => {
+    const client = mockClient();
+    let finishRead!: (doc: DocumentView) => void;
+    vi.mocked(client.read)
+      .mockResolvedValueOnce(view())
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishRead = resolve;
+        }),
+      );
+    client.preview = vi.fn().mockResolvedValue(view(9).current.view);
+    vi.mocked(client.save)
+      .mockRejectedValueOnce(new DocumentError("结果未确认", 503))
+      .mockRejectedValueOnce(new DocumentError("文档操作被拒绝。", 403));
+    open(client);
+    await edit();
+    fireEvent.click(button("预览草稿"));
+    await screen.findByText("正文 9");
+    fireEvent.click(button("保存新版本"));
+    await screen.findByText("结果未确认");
+    fireEvent.click(button("重试原操作"));
+    await screen.findByRole("heading", { name: "正在读取文档" });
+    expect(screen.queryByLabelText("Markdown 正文")).toBeNull();
+    expect(screen.queryByText("正文 9")).toBeNull();
+    expect(screen.queryByRole("link", { name: "项目文档" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试原操作" })).toBeNull();
+    await act(async () => finishRead(view(2)));
+    await screen.findByText("正文 2");
+    expect(screen.getByText(/本页已切换为只读/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "编辑文档" })).toBeNull();
+    expect(vi.mocked(client.save).mock.calls[1]).toEqual(
+      vi.mocked(client.save).mock.calls[0],
+    );
+    expect(client.save).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries only the read after a failed recheck, keeping history available without restore", async () => {
+    const client = mockClient();
+    vi.mocked(client.read)
+      .mockResolvedValueOnce(view())
+      .mockRejectedValueOnce(new DocumentError("读取中断", 503))
+      .mockResolvedValue(view(3));
+    client.preview = vi
+      .fn()
+      .mockRejectedValueOnce(new DocumentError("文档操作被拒绝。", 403));
+    client.history = vi
+      .fn()
+      .mockResolvedValue({ items: [view(2).current], next_cursor: null });
+    client.revision = vi.fn().mockResolvedValue(view(2).current);
+    client.restore = vi.fn();
+    open(client);
+    await edit();
+    fireEvent.click(button("预览草稿"));
+    await screen.findByRole("heading", { name: "文档暂时无法读取" });
+    expect(screen.queryByText("正文 1")).toBeNull();
+    expect(screen.queryByText(/本页已切换为只读/)).toBeNull();
+    fireEvent.click(button("重新读取"));
+    await screen.findByText("正文 3");
+    expect(screen.queryByText("读取中断")).toBeNull();
+    fireEvent.click(button("版本历史"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "版本 2 · 标题 2" }),
+    );
+    await screen.findByText("正文 2");
+    expect(
+      screen.queryByRole("button", { name: "确认恢复为新版本" }),
+    ).toBeNull();
+    expect(client.preview).toHaveBeenCalledTimes(1);
+    expect(client.restore).not.toHaveBeenCalled();
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 403, 404])(
+    "clears the page when the authoritative read also fails with %i",
+    async (status) => {
+      const client = mockClient();
+      const expired = vi.fn();
+      vi.mocked(client.read)
+        .mockResolvedValueOnce(view())
+        .mockRejectedValueOnce(new DocumentError("当前无法访问", status));
+      vi.mocked(client.save).mockRejectedValueOnce(
+        new DocumentError("文档操作被拒绝。", 403),
+      );
+      open(client, expired);
+      await edit();
+      fireEvent.click(button("保存新版本"));
+      await screen.findByRole("heading", { name: "文档不可用" });
+      expect(screen.queryByText(/本页已切换为只读/)).toBeNull();
+      expect(screen.queryByDisplayValue("本地草稿😀")).toBeNull();
+      expect(screen.queryByText("正文 1")).toBeNull();
+      expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+      expect(client.save).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("reports a CSRF rejection without inferring a project role", async () => {
+    const cookie = vi
+      .spyOn(document, "cookie", "get")
+      .mockReturnValue("__Host-radishnexus-csrf=" + "x".repeat(43));
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({ error: { code: "csrf_failed" } }, { status: 403 }),
+      );
+    try {
+      await expect(
+        documentClient.preview("wrk_test", "prj_test", "草稿"),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: "安全校验失败，请重新登录。",
+      });
+    } finally {
+      fetch.mockRestore();
+      cookie.mockRestore();
+    }
   });
 });
 describe("safe display projection", () => {

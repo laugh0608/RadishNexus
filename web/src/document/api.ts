@@ -431,6 +431,15 @@ async function request<T>(
     );
   }
   if (response.status === 401) throw new DocumentError("会话已失效。", 401);
+  if (response.status === 403 && body !== undefined) {
+    const failure = await response.json().catch(() => null);
+    throw new DocumentError(
+      failure?.error?.code === "csrf_failed"
+        ? "安全校验失败，请重新登录。"
+        : "文档操作被拒绝。",
+      403,
+    );
+  }
   if (response.status === 403 || response.status === 404)
     throw new DocumentError("当前无法访问或修改这个文档。", response.status);
   let payload: unknown;

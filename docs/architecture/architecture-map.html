@@ -172,7 +172,7 @@
 <script type="application/json" id="map-data">
 {
   "reviewed": "2026-11-29",
-  "baseline": "2a3e625",
+  "baseline": "7d6dcd1",
   "statuses": {
     "切片已验": "所述功能或实验已有指向具体环境、场景与结果的技术验证。",
     "已接通": "正式实现已有入口，验证范围沿节点所列合同或实现说明查阅。",
@@ -245,7 +245,7 @@
     {"id": "ticket-history", "parent": "nexus-view", "title": "Ticket Activity 分页", "status": "切片已验", "stage": "M4", "note": "按当前读权倒序读取工单历史，边界事件失权会要求重新读取首页。其他对象保留各自的 Timeline 合同。", "upstream": ["ticket-origin", "activity"], "sources": {"Ticket Activity 历史分页技术验收": "../status/reviews/2026-11-23-ticket-activity-pagination.md"}},
     {"id": "ticket-build", "parent": "context", "title": "Ticket 与具体 CI Run", "status": "切片已验", "stage": "M4", "note": "成员人工关联工单与可信构建，可读两端后可查关联及该构建已有的 staging 记录。", "upstream": ["ticket-origin", "ci-read"], "sources": {"工单与构建的可追溯关联技术验收": "../status/reviews/2026-11-15-ticket-ci-run-traceability.md"}},
     {"id": "trace", "parent": "context", "title": "从 Thread 追溯交付", "status": "切片已验", "stage": "M4", "note": "从原讨论按三类来源查找工单，逐跳读取人工关联的 CI Run 与已有 staging 部署。合成场景已验证分层分页和授权。", "upstream": ["discussion", "ticket-build", "deployment-read"], "sources": {"从原讨论追踪工单、构建与部署技术验收": "../status/reviews/2026-11-15-thread-delivery-trace.md", "Ticket Activity 历史分页技术验收": "../status/reviews/2026-11-23-ticket-activity-pagination.md"}},
-    {"id": "markdown", "parent": "documents", "title": "正式 Markdown Document", "status": "切片已验", "stage": "M0.5 / M5", "note": "从 Ticket 建立 Project 文档，使用服务端 goldmark 解析。正文、预览、来源与版本按当前权限读取。", "upstream": ["ticket-origin", "access"], "sources": {"最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md", "ADR-0028：最小 Markdown Document 与不可变版本": "../adr/0028-minimal-markdown-document.md"}},
+    {"id": "markdown", "parent": "documents", "title": "正式 Markdown Document", "status": "切片已验", "stage": "M0.5 / M5", "note": "从 Ticket 建立 Project 文档，使用服务端 goldmark 解析。正文、来源与版本按当前读权展示。保存、预览或恢复被拒后清除草稿，复核读权后可继续只读浏览。", "upstream": ["ticket-origin", "access"], "sources": {"写操作被拒后的阅读验收": "../status/reviews/2026-11-29-document-write-refusal.md", "最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md", "ADR-0028：最小 Markdown Document 与不可变版本": "../adr/0028-minimal-markdown-document.md"}},
     {"id": "document-list", "parent": "markdown", "title": "项目文档列表与双向翻页", "status": "切片已验", "stage": "M0.5 / M1", "note": "成员按项目浏览文档，返回上一页时按当前读权重新读取标题和版本。已验证三页往返与撤权清空。", "upstream": ["markdown", "discovery"], "sources": {"项目文档分页验收": "../status/reviews/2026-11-29-project-document-pagination.md", "项目文档读取合同": "../adr/0028-minimal-markdown-document.md"}},
     {"id": "revision", "parent": "markdown", "title": "保存冲突、版本与恢复", "status": "切片已验", "stage": "M0.5 / M5", "note": "最近活动可按当前读权打开该次操作产生的版本，历史列表支持双向翻页。对比当前正文后可确认恢复为新版本，基线冲突时重新确认，备份保留不可变历史。", "upstream": ["postgres", "activity"], "sources": {"最近活动定位版本": "../status/reviews/2026-11-29-document-activity-revision.md", "版本历史分页与恢复验收": "../status/reviews/2026-11-29-document-revision-pagination.md", "最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md", "ADR-0028：最小 Markdown Document 与不可变版本": "../adr/0028-minimal-markdown-document.md"}},
     {"id": "ime", "parent": "markdown", "title": "正式页面原生中文 IME", "status": "暂缓", "stage": "M0.5 验收", "note": "正式 Document 的组合输入、候选确认、Enter 与保存读回待真人实测。实验编辑器已有的输入证据仅适用于实验。", "upstream": ["markdown"], "sources": {"RadishNexus 当前状态": "../status/current.md", "最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md"}},

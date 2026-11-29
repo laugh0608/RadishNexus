@@ -118,8 +118,12 @@ export function DocumentPage({
     [body, setBody] = useState(""),
     [base, setBase] = useState(0),
     [editing, setEditing] = useState(false);
-  const [error, setError] = useState(""),
-    [notice, setNotice] = useState(""),
+  const [failure, setFailure] = useState<{
+    message: string;
+    clearOnRead: boolean;
+  } | null>(null);
+  const error = failure?.message;
+  const [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
     [denied, setDenied] = useState(false),
     [conflict, setConflict] = useState(false);
@@ -127,6 +131,7 @@ export function DocumentPage({
     [history, setHistory] = useState<HistoryPage | null>(null),
     [selected, setSelected] = useState<Revision | null>(null);
   const [informationOpen, setInformationOpen] = useState(false);
+  const [readOnlyReason, setReadOnlyReason] = useState("");
   const informationButton = useRef<HTMLButtonElement>(null);
   const informationPanel = useRef<HTMLElement>(null);
   const readingScroll = useRef(0);
@@ -170,30 +175,39 @@ export function DocumentPage({
     draftChanged.current = dirty;
   }, [dirty]);
   useDraftGuard(dirty || pending !== null);
+  const clearDocument = useCallback((reason = "") => {
+    generation.current++;
+    previewRequest.current?.abort();
+    draftChanged.current = false;
+    setInformationOpen(false);
+    setNotice("");
+    setView(null);
+    setTitle("");
+    setBody("");
+    setBase(0);
+    setEditing(false);
+    setPreview(null);
+    setHistory(null);
+    setSelected(null);
+    setPending(null);
+    setConflict(false);
+    setReadOnlyReason(reason);
+  }, []);
   const fail = useCallback(
-    (e: unknown) => {
+    (e: unknown, fromDocumentRead = false) => {
       if (!mounted.current) return;
-      setError(message(e));
-      if (revoked(e)) {
-        generation.current++;
-        previewRequest.current?.abort();
-        setInformationOpen(false);
-        setNotice("");
-        setView(null);
-        setTitle("");
-        setBody("");
-        setBase(0);
-        setEditing(false);
-        setPreview(null);
-        setHistory(null);
-        setSelected(null);
-        setPending(null);
-        setConflict(false);
+      const accessLost = revoked(e);
+      setFailure({
+        message: message(e),
+        clearOnRead: fromDocumentRead || accessLost,
+      });
+      if (accessLost) {
+        clearDocument();
         setDenied(true);
         if (e instanceof DocumentError && e.status === 401) onSessionExpired();
       }
     },
-    [onSessionExpired],
+    [clearDocument, onSessionExpired],
   );
   const baseRef = useRef(base);
   useEffect(() => {
@@ -207,6 +221,7 @@ export function DocumentPage({
         (next) => {
           if (!mounted.current || ticket !== generation.current) return;
           setView(next);
+          setFailure((previous) => (previous?.clearOnRead ? null : previous));
           setDenied(false);
           if (!draftChanged.current) {
             setTitle(next.current.title);
@@ -216,7 +231,7 @@ export function DocumentPage({
             setConflict(true);
         },
         (e) => {
-          if (ticket === generation.current) fail(e);
+          if (ticket === generation.current) fail(e, true);
         },
       );
   }, [client, workspaceID, documentID, fail]);
@@ -244,15 +259,27 @@ export function DocumentPage({
       document.removeEventListener("visibilitychange", visible);
     };
   }, [load]);
-  const act = async (work: () => Promise<void>) => {
+  const act = async (
+    permission: "read" | "write",
+    work: () => Promise<void>,
+  ) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
-    setError("");
+    setFailure(null);
     try {
       await work();
     } catch (e) {
-      fail(e);
+      if (!mounted.current) return;
+      if (
+        permission === "write" &&
+        e instanceof DocumentError &&
+        e.status === 403
+      ) {
+        clearDocument(e.message);
+        refreshAfterAction.current = false;
+        await load();
+      } else fail(e);
     } finally {
       busyRef.current = false;
       if (mounted.current) {
@@ -265,7 +292,7 @@ export function DocumentPage({
     }
   };
   const write = async (kind: "save" | "restore") =>
-    act(async () => {
+    act("write", async () => {
       if (!view) return;
       const operation = pending ?? {
         kind,
@@ -320,7 +347,7 @@ export function DocumentPage({
       }
     });
   const loadHistory = (cursors: HistoryPage["cursors"] = [undefined]) =>
-    act(async () => {
+    act("read", async () => {
       const ticket = generation.current;
       setHistory({ cursors });
       setSelected(null);
@@ -339,7 +366,7 @@ export function DocumentPage({
       }
     });
   const readHistory = (n: number) =>
-    act(async () => {
+    act("read", async () => {
       const ticket = generation.current;
       setSelected(null);
       const result = await client.revision(workspaceID, documentID, n);
@@ -349,18 +376,22 @@ export function DocumentPage({
       }
     });
   const getPreview = () =>
-    act(async () => {
+    act("write", async () => {
       if (!view) return;
       previewRequest.current?.abort();
       const controller = new AbortController();
       previewRequest.current = controller;
-      const result = await client.preview(
-        workspaceID,
-        view.current.project.id,
-        body,
-        controller.signal,
-      );
-      if (mounted.current && !controller.signal.aborted) setPreview(result);
+      try {
+        const result = await client.preview(
+          workspaceID,
+          view.current.project.id,
+          body,
+          controller.signal,
+        );
+        if (mounted.current && !controller.signal.aborted) setPreview(result);
+      } catch (e) {
+        if (!controller.signal.aborted) throw e;
+      }
     });
   const change = () => {
     previewRequest.current?.abort();
@@ -464,7 +495,7 @@ export function DocumentPage({
                   保存新版本
                 </button>
               </>
-            ) : (
+            ) : !readOnlyReason ? (
               <button
                 className="primary-button"
                 type="button"
@@ -473,7 +504,7 @@ export function DocumentPage({
               >
                 编辑文档
               </button>
-            )}
+            ) : null}
           </div>
         ) : null}
       </header>
@@ -485,6 +516,11 @@ export function DocumentPage({
       {notice ? (
         <p className="document-feedback" role="status">
           {notice}
+        </p>
+      ) : null}
+      {view && readOnlyReason ? (
+        <p className="document-feedback" role="status">
+          {readOnlyReason} 本页已切换为只读。重新进入文档后可再次尝试修改。
         </p>
       ) : null}
       {!view ? (
@@ -731,25 +767,32 @@ export function DocumentPage({
                   key={`current-${view.current.revision}`}
                   revision={view.current}
                 />
-                <p>
-                  恢复会将所选历史内容追加为新版本，保留现有历史。未保存草稿需先保存或放弃。
-                </p>
-                <button
-                  type="button"
-                  disabled={
-                    busy || dirty || pending !== null || selected.view === null
-                  }
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `以当前版本 ${view.current.revision} 为基础，将版本 ${selected.revision} 的内容恢复为新版本？`,
-                      )
-                    )
-                      void write("restore");
-                  }}
-                >
-                  确认恢复为新版本
-                </button>
+                {!readOnlyReason ? (
+                  <>
+                    <p>
+                      恢复会将所选历史内容追加为新版本，保留现有历史。未保存草稿需先保存或放弃。
+                    </p>
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        dirty ||
+                        pending !== null ||
+                        selected.view === null
+                      }
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `以当前版本 ${view.current.revision} 为基础，将版本 ${selected.revision} 的内容恢复为新版本？`,
+                          )
+                        )
+                          void write("restore");
+                      }}
+                    >
+                      确认恢复为新版本
+                    </button>
+                  </>
+                ) : null}
               </section>
             ) : null}
 
