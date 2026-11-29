@@ -11,22 +11,24 @@ import (
 )
 
 type recordingStore struct {
-	createMessageCommand    CreateMessageCommand
-	createMessageResult     CreateMessageResult
-	listMessagesPrincipal   authz.Principal
-	listMessagesInput       ListChannelMessagesInput
-	messagePage             MessagePage
-	listMessagesCalled      bool
-	authorizeChannelID      string
-	channelMessageID        string
-	channelMessage          MessageProjection
-	startThreadCommand      StartThreadFromMessageCommand
-	createDecisionCommand   CreateDecisionCommand
-	recordCIRunCommand      RecordCompletedCIRunCommand
-	recordDeploymentCommand RecordStagingDeploymentCommand
-	nexusPrincipal          authz.Principal
-	nexusTarget             entityref.Ref
-	nexusView               NexusView
+	rejectDecisionCommand    RejectDecisionCommand
+	supersedeDecisionCommand SupersedeDecisionCommand
+	createMessageCommand     CreateMessageCommand
+	createMessageResult      CreateMessageResult
+	listMessagesPrincipal    authz.Principal
+	listMessagesInput        ListChannelMessagesInput
+	messagePage              MessagePage
+	listMessagesCalled       bool
+	authorizeChannelID       string
+	channelMessageID         string
+	channelMessage           MessageProjection
+	startThreadCommand       StartThreadFromMessageCommand
+	createDecisionCommand    CreateDecisionCommand
+	recordCIRunCommand       RecordCompletedCIRunCommand
+	recordDeploymentCommand  RecordStagingDeploymentCommand
+	nexusPrincipal           authz.Principal
+	nexusTarget              entityref.Ref
+	nexusView                NexusView
 }
 
 func (store *recordingStore) ListChannelMessages(
@@ -74,6 +76,12 @@ func (store *recordingStore) GetChannelMessage(
 	return store.channelMessage, nil
 }
 
+func (store *recordingStore) GetMessageStartedThread(_ context.Context, _ authz.Principal, channelID, messageID string) (*SubjectProjection, error) {
+	store.authorizeChannelID = channelID
+	store.channelMessageID = messageID
+	return nil, nil
+}
+
 func (store *recordingStore) StartThreadFromMessage(
 	_ context.Context,
 	command StartThreadFromMessageCommand,
@@ -88,6 +96,11 @@ func (store *recordingStore) CreateDecisionFromThread(_ context.Context, command
 		Decision: Decision{ID: command.DecisionID, Question: command.Question},
 		Created:  true,
 	}, nil
+}
+
+func (store *recordingStore) RejectDecision(_ context.Context, c RejectDecisionCommand) (RejectDecisionResult, error) {
+	store.rejectDecisionCommand = c
+	return RejectDecisionResult{}, nil
 }
 
 func (*recordingStore) AcceptDecision(context.Context, AcceptDecisionCommand) (AcceptDecisionResult, error) {
@@ -116,6 +129,22 @@ func (store *recordingStore) RecordStagingDeployment(
 
 func (*recordingStore) ListRelations(context.Context, authz.Principal, entityref.Ref) ([]RelationProjection, error) {
 	return nil, nil
+}
+
+func (store *recordingStore) GetNexusSummary(ctx context.Context, p authz.Principal, target entityref.Ref) (NexusView, error) {
+	return store.GetNexusView(ctx, p, target)
+}
+
+func (s *recordingStore) GetTicketWithoutTimeline(ctx context.Context, p authz.Principal, ticket string, summary bool) (NexusView, error) {
+	view, err := s.GetNexusView(ctx, p, entityref.Ref{Type: "ticket", ID: ticket})
+	view.Timeline = nil
+	return view, err
+}
+func (*recordingStore) ListTicketTimeline(context.Context, authz.Principal, string, TicketTimelineInput) (TicketTimelinePage, error) {
+	return TicketTimelinePage{}, authz.ErrInvalid
+}
+func (*recordingStore) ListNexusRelations(context.Context, authz.Principal, entityref.Ref, NexusRelationPageInput) (NexusRelationPage, error) {
+	return NexusRelationPage{}, nil
 }
 
 func (store *recordingStore) GetNexusView(
@@ -475,4 +504,17 @@ func TestStagingConfirmationTimesAndOperationIdentity(t *testing.T) {
 
 func (*recordingStore) ListRepositoryCIRuns(context.Context, authz.Principal, string, DiscoveryPageInput) (RepositoryCIRunPage, error) {
 	return RepositoryCIRunPage{}, nil
+}
+
+func (s *recordingStore) SupersedeDecision(_ context.Context, c SupersedeDecisionCommand) (SupersedeDecisionResult, error) {
+	s.supersedeDecisionCommand = c
+	return SupersedeDecisionResult{}, nil
+}
+
+func (s *recordingStore) ReviewDecision(context.Context, ReviewDecisionCommand) (DecisionReviewRecord, bool, error) {
+	panic("unexpected Decision review")
+}
+
+func (s *recordingStore) ListDecisionReviews(context.Context, authz.Principal, string, DecisionReviewPageInput) (DecisionReviewPage, error) {
+	panic("unexpected Decision review listing")
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cp "github.com/laugh0608/RadishNexus/server/internal/contextpackage"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,7 +38,7 @@ func (store *Store) CreateDecisionFromThread(
 		return result, err
 	}
 
-	tx, err := store.pool.Begin(ctx)
+	tx, err := store.beginAdmission(ctx, command.Principal, pgx.TxOptions{})
 	if err != nil {
 		return result, fmt.Errorf("begin create Decision transaction: %w", err)
 	}
@@ -139,6 +140,7 @@ func (store *Store) CreateDecisionFromThread(
 	}
 
 	result.Decision = goldenpath.Decision{
+		DecisionRevision:   1,
 		ID:                 command.DecisionID,
 		WorkspaceID:        command.Principal.WorkspaceID,
 		GoverningProjectID: projectID,
@@ -153,143 +155,6 @@ func (store *Store) CreateDecisionFromThread(
 	return result, nil
 }
 
-func (store *Store) AcceptDecision(
-	ctx context.Context,
-	command goldenpath.AcceptDecisionCommand,
-) (result goldenpath.AcceptDecisionResult, err error) {
-	if err := command.Principal.ValidateUser(); err != nil {
-		return result, err
-	}
-
-	tx, err := store.pool.Begin(ctx)
-	if err != nil {
-		return result, fmt.Errorf("begin accept Decision transaction: %w", err)
-	}
-	defer rollback(ctx, tx, &err)
-
-	var projectID string
-	var status string
-	err = tx.QueryRow(ctx, `
-		SELECT governing_project_id, status
-		FROM radishnexus.decisions
-		WHERE workspace_id = $1 AND id = $2
-		FOR UPDATE
-	`, command.Principal.WorkspaceID, command.DecisionID).Scan(&projectID, &status)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return result, authz.ErrNotFound
-	}
-	if err != nil {
-		return result, fmt.Errorf("load Decision for acceptance: %w", err)
-	}
-
-	access, canRead, err := readProjectAccess(ctx, tx, command.Principal, projectID)
-	if err != nil {
-		return result, err
-	}
-	if !canRead {
-		return result, authz.ErrNotFound
-	}
-	if !access.active {
-		return result, fmt.Errorf("%w: archived Project does not accept Decision changes", authz.ErrConflict)
-	}
-	if err := authz.RequireDecisionAccept(access.role); err != nil {
-		return result, err
-	}
-	if err := requireReadableDecisionEvidence(ctx, tx, command.Principal, command.DecisionID); err != nil {
-		return result, err
-	}
-
-	receipt, duplicate, err := claimCollaborationCommand(
-		ctx,
-		tx,
-		command.Invocation,
-		commandDecisionAccept,
-		"decision",
-		command.DecisionID,
-		command.ClientOperationID,
-		command.PayloadSHA256,
-		"decision",
-		command.DecisionID,
-		command.EventID,
-		command.OccurredAt,
-	)
-	if err != nil {
-		return result, err
-	}
-	if duplicate {
-		result.Decision, err = loadDecision(
-			ctx,
-			tx,
-			command.Principal.WorkspaceID,
-			receipt.resultID,
-		)
-		if err != nil {
-			return result, err
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return result, fmt.Errorf("commit duplicate Decision acceptance lookup: %w", err)
-		}
-		return result, nil
-	}
-	if status != "proposed" {
-		return result, fmt.Errorf("%w: only a proposed Decision can be accepted", authz.ErrConflict)
-	}
-
-	err = tx.QueryRow(ctx, `
-		UPDATE radishnexus.decisions
-		SET status = 'accepted', outcome = $3, rationale = $4,
-			decider_ids = ARRAY[$5]::text[], decided_at = $6, updated_at = $6
-		WHERE workspace_id = $1 AND id = $2
-		RETURNING id, workspace_id, governing_project_id, question,
-			outcome, rationale, status, proposer_id, decider_ids,
-			decided_at, created_at, updated_at
-	`, command.Principal.WorkspaceID, command.DecisionID, command.Outcome, command.Rationale,
-		command.Principal.ID, command.OccurredAt).Scan(
-		&result.Decision.ID,
-		&result.Decision.WorkspaceID,
-		&result.Decision.GoverningProjectID,
-		&result.Decision.Question,
-		&result.Decision.Outcome,
-		&result.Decision.Rationale,
-		&result.Decision.Status,
-		&result.Decision.ProposerID,
-		&result.Decision.DeciderIDs,
-		&result.Decision.DecidedAt,
-		&result.Decision.CreatedAt,
-		&result.Decision.UpdatedAt,
-	)
-	if err != nil {
-		return result, mapDatabaseError("accept Decision", err)
-	}
-
-	if err := insertEvent(ctx, tx, eventRecord{
-		ID:            command.EventID,
-		Type:          "decision.accepted",
-		WorkspaceID:   command.Principal.WorkspaceID,
-		ActorKind:     "user",
-		ActorID:       command.Principal.ID,
-		SourceKind:    command.SourceKind,
-		SourceID:      command.SourceID,
-		PrimaryType:   "decision",
-		PrimaryID:     command.DecisionID,
-		ProjectID:     projectID,
-		CorrelationID: command.CorrelationID,
-		CausationID:   command.CausationID,
-		OccurredAt:    command.OccurredAt,
-		Payload:       map[string]any{"status": "accepted"},
-	}); err != nil {
-		return result, err
-	}
-	if err := insertOutbox(ctx, tx, command.EventID); err != nil {
-		return result, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return result, mapDatabaseError("commit accepted Decision", err)
-	}
-	result.Accepted = true
-	return result, nil
-}
-
 func (store *Store) CreateTicketFromDecision(
 	ctx context.Context,
 	command goldenpath.CreateTicketCommand,
@@ -298,33 +163,15 @@ func (store *Store) CreateTicketFromDecision(
 		return result, err
 	}
 
-	tx, err := store.pool.Begin(ctx)
+	tx, err := store.beginAdmission(ctx, command.Principal, pgx.TxOptions{})
 	if err != nil {
 		return result, fmt.Errorf("begin create Ticket transaction: %w", err)
 	}
 	defer rollback(ctx, tx, &err)
 
-	var projectID string
-	var decisionStatus string
-	err = tx.QueryRow(ctx, `
-		SELECT governing_project_id, status
-		FROM radishnexus.decisions
-		WHERE workspace_id = $1 AND id = $2
-		FOR SHARE
-	`, command.Principal.WorkspaceID, command.DecisionID).Scan(&projectID, &decisionStatus)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return result, authz.ErrNotFound
-	}
-	if err != nil {
-		return result, fmt.Errorf("load Decision for Ticket: %w", err)
-	}
-
-	access, canRead, err := readProjectAccess(ctx, tx, command.Principal, projectID)
+	projectID, access, err := decisionProjectAccess(ctx, tx, command.Principal, command.DecisionID)
 	if err != nil {
 		return result, err
-	}
-	if !canRead {
-		return result, authz.ErrNotFound
 	}
 	if !access.active {
 		return result, fmt.Errorf("%w: archived Project does not accept new Tickets", authz.ErrConflict)
@@ -332,8 +179,13 @@ func (store *Store) CreateTicketFromDecision(
 	if err := authz.RequireContribute(access.role); err != nil {
 		return result, err
 	}
-	if decisionStatus != "accepted" {
-		return result, fmt.Errorf("%w: Ticket requires an accepted Decision", authz.ErrConflict)
+	var decisionStatus string
+	var decisionUpdated time.Time
+	if err = tx.QueryRow(ctx, `SELECT status,updated_at FROM radishnexus.decisions WHERE workspace_id=$1 AND id=$2 FOR SHARE`, command.Principal.WorkspaceID, command.DecisionID).Scan(&decisionStatus, &decisionUpdated); err != nil {
+		return result, fmt.Errorf("lock Decision for Ticket: %w", err)
+	}
+	if err = tx.QueryRow(ctx, `SELECT GREATEST(clock_timestamp(),$1::timestamptz+interval '1 microsecond')`, decisionUpdated).Scan(&command.OccurredAt); err != nil {
+		return result, fmt.Errorf("read Ticket creation time: %w", err)
 	}
 
 	receipt, duplicate, err := claimCollaborationCommand(
@@ -363,10 +215,25 @@ func (store *Store) CreateTicketFromDecision(
 		if err != nil {
 			return result, err
 		}
+		var exact bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM radishnexus.domain_events e JOIN radishnexus.entity_links l ON l.workspace_id=e.workspace_id AND l.source_event_id=e.event_id JOIN radishnexus.collaboration_command_receipts r ON r.workspace_id=e.workspace_id AND r.event_id=e.event_id WHERE e.workspace_id=$1 AND e.event_id=$2 AND e.event_type='ticket.created' AND e.primary_entity_type='ticket' AND e.primary_entity_id=$3 AND e.project_id=$4 AND e.actor_kind='user' AND e.actor_id=$5 AND e.payload=jsonb_build_object('status','open','decision',jsonb_build_object('type','decision','id',$6::text)) AND l.from_type='ticket' AND l.from_id=$3 AND l.to_type='decision' AND l.to_id=$6 AND l.relation_type='implements' AND e.occurred_at=l.created_at AND e.occurred_at=r.created_at AND r.command_kind='ticket.create' AND r.actor_id=$5 AND r.target_id=$6 AND r.result_id=$3 AND r.client_operation_id=$7)`, command.Principal.WorkspaceID, receipt.eventID, receipt.resultID, projectID, command.Principal.ID, command.DecisionID, command.ClientOperationID).Scan(&exact)
+		if err != nil {
+			return result, fmt.Errorf("verify Ticket creation receipt: %w", err)
+		}
+		if !exact {
+			return result, fmt.Errorf("invalid Ticket creation receipt provenance")
+		}
+		if err := verifyInitialClassification(ctx, tx, command.Invocation, projectID, receipt.resultID, receipt.eventID, command.Classification); err != nil {
+			return result, err
+		}
 		if err := tx.Commit(ctx); err != nil {
 			return result, fmt.Errorf("commit duplicate Ticket creation lookup: %w", err)
 		}
 		return result, nil
+	}
+
+	if decisionStatus != "accepted" {
+		return result, fmt.Errorf("%w: Ticket requires an accepted Decision", authz.ErrConflict)
 	}
 
 	_, err = tx.Exec(ctx, `
@@ -416,20 +283,18 @@ func (store *Store) CreateTicketFromDecision(
 	if err := insertOutbox(ctx, tx, command.EventID); err != nil {
 		return result, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return result, mapDatabaseError("commit Ticket", err)
+	if command.Classification != nil {
+		if err = applyTicketClassification(ctx, tx, command.Invocation, projectID, command.TicketID, command.ClassificationEventID, command.EventID,
+			cp.EmptyClassification(), *command.Classification, 1, command.OccurredAt.Add(time.Microsecond)); err != nil {
+			return result, err
+		}
 	}
-
-	result.Ticket = goldenpath.Ticket{
-		ID:                 command.TicketID,
-		WorkspaceID:        command.Principal.WorkspaceID,
-		GoverningProjectID: projectID,
-		Title:              command.Title,
-		Status:             "open",
-		StatusRevision:     1,
-		CreatedBy:          command.Principal.ID,
-		CreatedAt:          command.OccurredAt,
-		UpdatedAt:          command.OccurredAt,
+	result.Ticket, err = loadTicket(ctx, tx, command.Principal.WorkspaceID, command.TicketID)
+	if err != nil {
+		return result, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return result, mapDatabaseError("commit Ticket", err)
 	}
 	result.Created = true
 	return result, nil

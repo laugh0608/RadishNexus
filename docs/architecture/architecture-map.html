@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>RadishNexus · 架构与进度图</title>
+<style>
+  :root {
+    font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #253831;
+    background: #f7f6f0;
+    --surface: #fffef9;
+    --line: #d4dacf;
+    --muted: #56665d;
+    --ink: #38566e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header, main, footer { margin-inline: auto; max-width: 1800px; padding-inline: clamp(12px, 3vw, 54px); }
+  header { min-height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); }
+  .brand { display: inline-flex; align-items: center; gap: 10px; color: #354b3c; font-size: 1.05rem; font-weight: 730; }
+  .mark { position: relative; width: 23px; height: 22px; background: #5d7059; border-radius: 5px; }
+  .mark::before { content: ""; position: absolute; inset: 5px 6px; background: linear-gradient(53deg, transparent 40%, #f2f3df 41% 59%, transparent 60%); border-inline: 2px solid #f2f3df; }
+  nav, .toolbar, .panel-head, .zoom, .metadata, .relations { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  nav { gap: clamp(12px, 2vw, 28px); font-size: .84rem; }
+  a { color: var(--ink); text-underline-offset: .22em; }
+  nav a { text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .intro { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 20px 0 16px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(1.6rem, 2.6vw, 2.5rem); line-height: 1.25; letter-spacing: -.04em; }
+  .intro p, footer { color: var(--muted); font-size: .84rem; line-height: 1.65; }
+  .intro p { margin-top: 5px; }
+  .snapshot { font-size: .78rem; text-align: right; color: var(--muted); }
+  .snapshot time, .snapshot code { display: inline-block; }
+  .toolbar { margin-bottom: 12px; }
+  button, input, select { font: inherit; color: inherit; }
+  button, select, summary { cursor: pointer; }
+  .control, .zoom button { border: 1px solid #bdc8bd; border-radius: 6px; background: var(--surface); font-size: .84rem; padding: 7px 12px; min-height: 36px; }
+  .control:hover, .zoom button:hover, .relation:hover { background: #eef2e9; }
+  :focus-visible { outline: 3px solid #146a8c; outline-offset: 2px; }
+  button:disabled { cursor: default; opacity: .45; }
+  #search { width: min(330px, 42vw); }
+  #expand { margin-inline-start: auto; }
+  .workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(270px, 24%, 360px); background: var(--surface); border: 1px solid #c7d0c5; border-radius: 11px; overflow: hidden; }
+  .board { min-width: 0; }
+  .panel-head { min-height: 42px; padding: 5px 14px; border-bottom: 1px solid var(--line); background: #f1f3eb; }
+  .panel-head h2 { font-size: .9rem; }
+  #count, #scale, .path, .meta-label { font-size: .76rem; color: var(--muted); }
+  .zoom { margin-left: auto; gap: 4px; }
+  .zoom button { min-width: 32px; min-height: 28px; padding: 0 5px; font-size: 1rem; }
+  #scale { min-width: 4.5ch; text-align: center; font-variant-numeric: tabular-nums; }
+  #viewport { height: clamp(390px, calc(100vh - 270px), 1000px); overflow: auto; overscroll-behavior: contain; background: radial-gradient(circle, #cbd3c5 .8px, transparent 1px) 0 0 / 18px 18px, #f4f5ee; }
+  #tree { width: max-content; min-width: 100%; min-height: 100%; padding: 18px 24px; display: flex; align-items: center; justify-content: center; }
+  .branch { display: flex; align-items: center; }
+  .children { position: relative; display: grid; padding-left: 19px; }
+  .children::before, .limb::before { content: ""; position: absolute; left: 0; top: 50%; width: 19px; border-top: 1px solid #9aaea1; }
+  .limb { position: relative; padding: 4px 0 4px 19px; }
+  .limb::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid #9aaea1; }
+  .limb:first-child::after { top: 50%; }
+  .limb:last-child::after { bottom: 50%; }
+  .limb:only-child::after { display: none; }
+  .card { width: 188px; display: flex; border: 1px solid #c2cdc0; border-radius: 7px; background: var(--surface); }
+  .card[data-level="0"] { width: 155px; background: #385448; border-color: #385448; color: white; }
+  .card[data-level="1"] { width: 164px; background: #e6ecdf; border-color: #afbea9; }
+  .card[data-selected="true"] { outline: 2px solid #496a82; outline-offset: 2px; }
+  .card[data-match="false"] { border-style: dashed; }
+  .pick, .fold { background: transparent; border: 0; }
+  .pick:hover, .fold:hover { background: #82977520; }
+  .pick { padding: 7px 10px; flex: 1; min-width: 0; border-radius: 6px; text-align: left; }
+  .pick strong { display: block; font-size: .83rem; line-height: 1.45; overflow-wrap: anywhere; }
+  .node-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 6px; margin-top: 2px; }
+  .node-stage { font-size: .68rem; color: var(--muted); }
+  .fold { align-self: stretch; min-width: 32px; color: inherit; border-inline-start: 1px solid #a4b59d60; font-size: 1rem; border-radius: 0 6px 6px 0; }
+  .status { display: inline-flex; align-items: center; gap: 5px; color: #45584d; font-size: .71rem; }
+  .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, #67736d); flex-shrink: 0; }
+  [data-status="切片已验"] { --dot: #258557; }
+  [data-status="已接通"] { --dot: #307a96; }
+  [data-status="部分交付"] { --dot: #a17932; }
+  [data-status="待定合同"] { --dot: #8464a0; }
+  [data-status="待验收"] { --dot: #b66a32; }
+  [data-status="暂缓"] { --dot: #ac5d59; }
+  [data-status="规划"] { --dot: #78828a; }
+  .card[data-level="0"] .status { color: #f4f7e9; }
+  .card[data-level="0"] .node-stage { color: #dce8de; }
+  #detail { border-left: 1px solid var(--line); padding: 16px 19px; overflow: auto; max-height: calc(clamp(390px, 100vh - 270px, 1000px) + 42px); }
+  .path { line-height: 1.6; overflow-wrap: anywhere; }
+  #detail h2 { font-size: 1.25rem; line-height: 1.45; margin: 8px 0; }
+  .metadata { gap: 10px; margin-bottom: 12px; }
+  .metadata .status { background: #edf1e8; border-radius: 4px; padding: 3px 7px; }
+  .note { font-size: .89rem; color: #344a3e; line-height: 1.75; }
+  .section { border-top: 1px solid #dde3d7; margin-top: 14px; padding-top: 11px; }
+  .section h3 { font-size: .79rem; color: var(--muted); margin-bottom: 7px; }
+  .relations { gap: 5px; }
+  .relation { border: 1px solid #cbd5cb; background: #f4f6f0; color: var(--ink); border-radius: 5px; padding: 4px 7px; text-align: left; font-size: .77rem; line-height: 1.5; }
+  .sources { list-style: none; margin: 0; padding: 0; }
+  .sources li { margin-top: 5px; font-size: .81rem; line-height: 1.55; }
+  .back { display: none; }
+  .empty { color: var(--muted); text-align: center; padding: 1rem; }
+  footer { padding-block: 10px 18px; }
+  summary { width: fit-content; color: var(--ink); }
+  #legend { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+  #legend dt, #legend dd { margin: 0; }
+  @media (max-width: 800px) {
+    .workspace { grid-template-columns: minmax(0, 1fr) 240px; }
+    #detail { padding: 12px; }
+    .intro { align-items: start; }
+  }
+  @media (max-width: 680px) {
+    header { min-height: 46px; flex-wrap: wrap; gap: 4px 10px; }
+    nav { gap: 12px; }
+    nav a { display: inline-flex; align-items: center; min-height: 44px; }
+    .intro { display: block; margin: 14px 0 8px; }
+    .snapshot { margin-top: 6px; text-align: left; }
+    .toolbar { gap: 6px; }
+    #search { flex: 1; min-width: 52%; }
+    #expand { margin-left: 0; }
+    .control, .pick, .fold, .zoom button, .relation { min-height: 44px; }
+    .fold, .zoom button { min-width: 44px; }
+    .workspace { display: block; }
+    #viewport { height: 46vh; min-height: 290px; }
+    #tree { display: block; width: 100%; padding: 12px; }
+    .branch { display: block; }
+    .children { padding-left: 9px; }
+    .children::before { display: none; }
+    .limb { padding: 5px 0 0 12px; }
+    .limb::before { top: 29px; width: 12px; }
+    .limb:first-child::after { top: 0; }
+    .limb:last-child::after { height: 29px; bottom: auto; }
+    .limb:only-child::after { display: block; }
+    .card, .card[data-level="0"], .card[data-level="1"] { width: 100%; }
+    .pick { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
+    .back { display: block; margin-top: 12px; }
+    #detail { border-left: 0; border-top: 1px solid var(--line); max-height: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark" aria-hidden="true"></span>RadishNexus</div>
+  <nav aria-label="项目文档"><a href="overview.md">总体架构</a><a href="../roadmap.md">路线图</a><a href="../status/current.md">当前状态</a></nav>
+</header>
+<main>
+  <div class="intro">
+    <div><h1>架构与进度图</h1><p>树枝表示模块归属。选择节点查看阶段、上下游和验收依据。</p></div>
+    <div class="snapshot">核对日期 <time id="reviewed"></time> · 基线 <code id="baseline"></code></div>
+  </div>
+  <div class="toolbar" role="group" aria-label="筛选与展开">
+    <input class="control" type="search" id="search" aria-label="搜索模块、阶段或说明" placeholder="搜索模块、阶段或说明">
+    <select class="control" id="status" aria-label="按状态筛选"><option value="">全部状态</option></select>
+    <button class="control" id="expand">展开全树</button>
+    <button class="control" id="reset">返回总览</button>
+  </div>
+  <div class="workspace">
+    <section class="board" aria-labelledby="board-title">
+      <div class="panel-head"><h2 id="board-title">模块树</h2><span id="count" aria-live="polite"></span>
+        <div class="zoom"><button id="smaller" aria-label="缩小">−</button><span id="scale">100%</span><button id="larger" aria-label="放大">+</button></div>
+      </div>
+      <div id="viewport" tabindex="0" aria-label="可横向和纵向滚动的架构树"><div id="tree"></div></div>
+    </section>
+    <aside id="detail" aria-label="节点详情"></aside>
+  </div>
+  <noscript>请启用 JavaScript 以浏览交互图。架构与阶段依据可从页首文档进入。</noscript>
+</main>
+<footer><details><summary>状态口径与维护方式</summary>
+  <dl id="legend"></dl>
+  <p>上下游表示节点使用的数据、服务或验收前提，下游由上游声明反查。每个状态仅适用于节点列出的范围。仓库内打开本页可查阅依据，单独复制 HTML 也可离线浏览整棵树。</p>
+  <a href="../governance/documentation-governance.md#architecture-map">同步规则</a>
+</details></footer>
+<script type="application/json" id="map-data">
+{
+  "reviewed": "2026-11-29",
+  "baseline": "676fec9",
+  "statuses": {
+    "切片已验": "所述功能或实验已有指向具体环境、场景与结果的技术验证。",
+    "已接通": "正式实现已有入口，验证范围沿节点所列合同或实现说明查阅。",
+    "部分交付": "已有可用子项，整体范围还有未交付或待验证的部分。",
+    "待定合同": "已列入近期建议，仍需确认行为与验收范围。",
+    "待验收": "已明确退出条件，整体结论仍缺相应证据。",
+    "暂缓": "当前停止推进，恢复条件见现行状态与所属专题。",
+    "规划": "路线图、架构方向或条件候选，实施和交付尚待后续。"
+  },
+  "nodes": [
+    {"id": "nexus", "parent": null, "title": "RadishNexus", "status": "部分交付", "stage": "M0.5 / M1", "note": "自部署研发协作平台。成员已能从频道讨论追到决策、工单、构建和已有 staging 部署。当前继续开发 Web 功能，完整交付链与独立使用仍各有验收条件。", "upstream": [], "sources": {"RadishNexus 当前状态": "../status/current.md", "RadishNexus 总体架构": "overview.md", "产品定义": "../product-definition.md"}},
+    {"id": "product", "parent": "nexus", "title": "内建协作", "status": "部分交付", "stage": "M0.5–M5", "note": "四条主线共用账户、对象权限和来源记录，覆盖讨论、决策、执行与知识沉淀。", "upstream": [], "sources": {"能力专题地图": "../topics.md", "RadishNexus 领域模型": "../domain-model.md"}},
+    {"id": "systems", "parent": "nexus", "title": "集成与运行", "status": "部分交付", "stage": "M0–M7", "note": "外部交付事实从受控入口进入 Go 模块化单体。平台负责同源 Web、数据持久化、恢复和实例交付。", "upstream": [], "sources": {"RadishNexus 总体架构": "overview.md", "能力专题地图": "../topics.md"}},
+    {"id": "outcomes", "parent": "nexus", "title": "跨模块验收", "status": "部分交付", "stage": "M0.5 / M1", "note": "分别查看有限 Web 候选、完整 Golden Path 和独立使用的完成条件。", "upstream": [], "sources": {"RadishNexus Golden Path": "../golden-path.md", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "identity", "parent": "product", "title": "身份、权限与管理", "status": "部分交付", "stage": "M0.5 / M1", "note": "本地账户、Workspace 管理与项目授权已接通，真实联合登录留待后续。", "upstream": [], "sources": {"能力专题 · 身份、权限与管理": "../topics.md#identity", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "communication", "parent": "product", "title": "沟通与决策", "status": "部分交付", "stage": "M0.5 / M2 / M4", "note": "成员能从频道讨论形成可复核的决策。日常聊天和个人提醒还有后续范围。", "upstream": ["access"], "sources": {"能力专题 · 沟通与决策": "../topics.md#communication-decisions", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "tickets", "parent": "product", "title": "工单与研发上下文", "status": "部分交付", "stage": "M0.5 / M4 / M6", "note": "Ticket 管理执行责任，EntityLink 和 Activity 保存对象之间的来源、关系与历史。", "upstream": ["access"], "sources": {"能力专题 · 工单与研发上下文": "../topics.md#tickets-context", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "documents", "parent": "product", "title": "文档协作", "status": "部分交付", "stage": "M0.5 / M5 / M7", "note": "正式 Web 使用服务端权威 Markdown 与显式保存。结构化编辑、多人协作和离线同步另有阶段门槛。", "upstream": ["access"], "sources": {"能力专题 · 文档协作": "../topics.md#documents", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "delivery", "parent": "systems", "title": "交付集成", "status": "部分交付", "stage": "M0.5 / M3 / M6", "note": "可信 Jenkins 终态进入 CI Run，外部部署由具备环境授权的成员单独记录。", "upstream": ["monolith"], "sources": {"能力专题 · 交付集成": "../topics.md#delivery-integration", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "platform", "parent": "systems", "title": "运行与产品交付", "status": "部分交付", "stage": "M0–M7", "note": "Go、PostgreSQL、React 与单宿主 Compose 支撑现有切片。生产拓扑、完整迁移及安装客户端仍待交付。", "upstream": [], "sources": {"能力专题 · 运行与产品交付": "../topics.md#product-delivery", "RadishNexus 总体架构": "overview.md"}},
+    {"id": "finite", "parent": "outcomes", "title": "有限 Web 检查点", "status": "切片已验", "stage": "M0.5 / M1", "note": "候选 1036b21 在本机 OrbStack 以合成角色完成正式 Web 协作、恢复和单 Project 取回。结论限该候选、工件和环境。", "upstream": ["shell", "review", "markdown", "restore", "portable"], "sources": {"2026-11-10 有限 Web 候选与差异验收": "../status/reviews/2026-11-10-web-candidate-1036b21.md"}},
+    {"id": "golden", "parent": "outcomes", "title": "完整 Golden Path", "status": "待验收", "stage": "M0.5", "note": "目标是 15 分钟内从真实讨论追到外部 staging 事实。合成账号追溯已有部署已有记录，完整退出仍需实测交付整链。", "upstream": ["trace", "external-chain", "restore"], "sources": {"RadishNexus Golden Path": "../golden-path.md", "RadishNexus 当前状态": "../status/current.md", "Ticket Activity 历史分页技术验收": "../status/reviews/2026-11-23-ticket-activity-pagination.md"}},
+    {"id": "admission", "parent": "outcomes", "title": "试用与独立使用", "status": "暂缓", "stage": "M0.5 / M1", "note": "技术准备已有记录。试用保持关闭，独立成员观察、R08 和持续使用待所有者恢复后取证。", "upstream": ["finite", "licensing"], "sources": {"RadishNexus 当前状态": "../status/current.md", "2026-11-15 试用观察准备检查": "../status/reviews/2026-11-15-trial-observation-readiness-1036b21.md"}},
+    {"id": "accounts", "parent": "identity", "title": "账户与 Session", "status": "部分交付", "stage": "M1", "note": "账户身份、密码凭据与 Workspace membership 分开管理，公共认证通过同源 HTTPS 入口。", "upstream": ["postgres"], "sources": {"ADR-0012：本地身份与服务端 Session 基线": "../adr/0012-local-identity-and-session-foundation.md", "ADR-0013：公共认证 Transport 与可信代理边界": "../adr/0013-public-authentication-transport.md", "2026-09-10 账户与联合登录调整": "../status/reviews/2026-09-10-identity-alignment.md"}},
+    {"id": "setup", "parent": "accounts", "title": "首次初始化", "status": "切片已验", "stage": "M1", "note": "部署者使用一次性初始化码在首次访问创建本地账户和 Workspace owner。Web 与 bootstrap 共用一次初始化边界。", "upstream": ["migrations"], "sources": {"2026-09-14 首次访问创建管理员": "../status/reviews/2026-09-14-first-visit-setup.md", "ADR-0027：部署后首次访问创建管理员": "../adr/0027-first-visit-administrator-setup.md"}},
+    {"id": "login", "parent": "accounts", "title": "本地登录与邀请", "status": "切片已验", "stage": "M1", "note": "规范化邮箱和密码进入 Session，一次性邀请可承接建户或已有成员加入。旧账户通过显式映射保留身份。", "upstream": ["postgres"], "sources": {"2026-09-10 账户与联合登录调整": "../status/reviews/2026-09-10-identity-alignment.md", "ADR-0023：本地账户与 Radish OIDC 联合登录": "../adr/0023-local-account-and-radish-oidc-login.md"}},
+    {"id": "recovery", "parent": "accounts", "title": "本地账户受控恢复", "status": "切片已验", "stage": "M1", "note": "运维通过 nexus-account-recover 重设凭据，撤销旧 Session 并写入成功审计。隔离数据库、Compose 与 HTTPS 已有证据。", "upstream": ["login", "audit"], "sources": {"2026-10-18 自部署本地账户受控恢复": "../status/reviews/2026-10-18-controlled-account-recovery.md"}},
+    {"id": "oidc", "parent": "accounts", "title": "Radish OIDC", "status": "部分交付", "stage": "M1 后续", "note": "授权事务和身份绑定有数据库证据。正式 Radish 登录关闭，真实 provider、验签及浏览器联调暂缓。", "upstream": ["login"], "sources": {"2026-09-10 账户与联合登录调整": "../status/reviews/2026-09-10-identity-alignment.md", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "directory", "parent": "identity", "title": "组织与项目配置", "status": "部分交付", "stage": "M1", "note": "Workspace 是成员与数据边界，Team 是责任归属，Project 是协作及权限边界。", "upstream": ["login"], "sources": {"RadishNexus 领域模型": "../domain-model.md", "ADR-0026：基础对象创建与首批成员配置": "../adr/0026-foundation-configuration-and-membership.md"}},
+    {"id": "workspace", "parent": "directory", "title": "Workspace 与成员生命周期", "status": "切片已验", "stage": "M1", "note": "暂停、恢复、退出和再加入按当前资格与代次生效。历史作者保留，重新加入从普通成员开始。", "upstream": ["login"], "sources": {"2026-10-24 成员生命周期与管理交接": "../status/reviews/2026-10-24-membership-lifecycle.md", "ADR-0045：成员生命周期与管理交接": "../adr/0045-membership-lifecycle-and-management-handoff.md"}},
+    {"id": "owner", "parent": "directory", "title": "owner 与管理权交接", "status": "切片已验", "stage": "M1", "note": "Workspace owner 可主动交接，Project admin 与私密对象管理职责有独立交接及撤权验证。", "upstream": ["workspace"], "sources": {"Workspace owner 主动交接实施与验收": "../status/reviews/2026-10-18-workspace-owner-handoff.md", "2026-10-24 成员生命周期与管理交接": "../status/reviews/2026-10-24-membership-lifecycle.md"}},
+    {"id": "team-project", "parent": "directory", "title": "Team、Project 与 Channel 配置", "status": "切片已验", "stage": "M1", "note": "owner 创建 Team、Project 并指定初始 admin，项目管理员创建频道和配置成员。Team 当前仅承载责任元数据。", "upstream": ["workspace"], "sources": {"2026-09-14 基础对象与首批成员配置": "../status/reviews/2026-09-14-foundation-configuration.md", "ADR-0026：基础对象创建与首批成员配置": "../adr/0026-foundation-configuration-and-membership.md"}},
+    {"id": "access", "parent": "identity", "title": "对象授权与私密来源", "status": "已接通", "stage": "M0 / M1", "note": "服务端按当前 Workspace、Project 和对象作用域复核读写资格。公开引用、关系和历史记录保留目标自身的权限边界。", "upstream": ["workspace"], "sources": {"核心实体、授权与事件契约": "core-contracts.md", "ADR-0004：Project 作用域下的协作对象与权限": "../adr/0004-project-scoped-collaboration-permissions.md"}},
+    {"id": "discovery", "parent": "directory", "title": "Project / Channel 发现", "status": "切片已验", "stage": "M1", "note": "首页按当前权限分页返回可打开的项目与频道，进入详情时重新授权。", "upstream": ["access", "team-project"], "sources": {"2026-09-10 Project / Channel 发现入口": "../status/reviews/2026-09-10-project-channel-discovery.md"}},
+    {"id": "enterprise-id", "parent": "accounts", "title": "目录与组织间协作", "status": "规划", "stage": "后续候选", "note": "LDAP、SAML / SCIM、外部访客与跨组织协作列入后续候选，接入范围待需求确认。", "upstream": ["workspace"], "sources": {"RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "channel", "parent": "communication", "title": "频道与消息", "status": "部分交付", "stage": "M0.5 / M2", "note": "正式实现覆盖频道历史、发送、回复及单进程实时增量，完整聊天按 M2 路线图推进。", "upstream": ["discovery"], "sources": {"ADR-0017：Channel / Message 边界与单进程实时收发实验": "../adr/0017-channel-message-boundary-and-single-process-realtime.md", "RadishNexus Web": "../../web/README.md"}},
+    {"id": "message", "parent": "channel", "title": "Message 历史与写入", "status": "已接通", "stage": "M0.5", "note": "Session 短请求读取 canonical history，发送与重试复用服务端权限、CSRF 和幂等边界。", "upstream": ["http", "access"], "sources": {"ADR-0018：Session 作用域下的 Channel Message 短请求 Transport": "../adr/0018-session-scoped-channel-message-transport.md", "RadishNexus Web": "../../web/README.md"}},
+    {"id": "sse", "parent": "channel", "title": "Message SSE", "status": "已接通", "stage": "M0.5", "note": "单 Go 进程提供增量。浏览器先接收 ready，再读权威历史，失去读权时清空正文与草稿。", "upstream": ["message"], "sources": {"ADR-0020：Session 作用域下的单进程 Message 实时增量": "../adr/0020-session-scoped-single-process-message-realtime.md", "RadishNexus 总体架构": "overview.md"}},
+    {"id": "thread", "parent": "channel", "title": "Thread 与来源导航", "status": "切片已验", "stage": "M0.5 / M2", "note": "从原消息找回讨论，在频道分页发现可读讨论，沿讨论返回原消息或父讨论中的来源回复。", "upstream": ["message"], "sources": {"从频道原消息找回讨论的技术验证": "../status/reviews/2026-11-23-message-started-thread.md", "频道内可读讨论列表的技术验证": "../status/reviews/2026-11-23-channel-thread-discovery.md", "从讨论返回原消息的技术验证": "../status/reviews/2026-11-23-thread-source-message-navigation.md"}},
+    {"id": "chat", "parent": "channel", "title": "私聊、群聊与消息工具", "status": "规划", "stage": "M2", "note": "Conversation、附件、表情、置顶、收藏和消息搜索属于完整沟通范围；权限变化需贯穿历史和搜索结果。", "upstream": ["message", "files"], "sources": {"RadishNexus 产品路线图": "../roadmap.md", "RadishNexus 领域模型": "../domain-model.md"}},
+    {"id": "notifications", "parent": "communication", "title": "通知、未读与行动项", "status": "规划", "stage": "M1 / M2", "note": "通知与 @ 提醒复核目标读权。未读记录阅读状态，Attention Item 单独投影需要本人采取行动的事项。", "upstream": ["access", "events"], "sources": {"RadishNexus 领域模型": "../domain-model.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "decision", "parent": "communication", "title": "Decision 生命周期", "status": "部分交付", "stage": "M0.5 / M4", "note": "讨论证据进入提案，成员显式决定结论。接受、拒绝、替代和人工复核均保留来源。自动提醒和独立使用另验。", "upstream": ["thread"], "sources": {"能力专题 · 沟通与决策": "../topics.md#communication-decisions", "ADR-0050：Decision 最小人工复核": "../adr/0050-decision-manual-review.md"}},
+    {"id": "proposal", "parent": "decision", "title": "提案与人工接受", "status": "切片已验", "stage": "M0.5", "note": "成员从 Thread 提案，有权成员确认后可生成 Ticket。浏览器验证了刷新后的双向跳转及撤权清空。", "upstream": ["thread", "links"], "sources": {"ADR-0019：Session 作用域下的 Thread、Decision 与 Ticket 协作 Transport": "../adr/0019-session-scoped-thread-decision-ticket-transport.md", "Activity 正常更新与首批双向关系验证": "../status/reviews/2026-09-10-activity-relations.md"}},
+    {"id": "reject", "parent": "decision", "title": "拒绝与保留原理由", "status": "切片已验", "stage": "M4", "note": "拒绝待确认提案时显式写入理由和版本，保留原始讨论。技术验收覆盖迁移、备份及 Web。", "upstream": ["proposal"], "sources": {"ADR-0048：Decision 生命周期与最小拒绝切片": "../adr/0048-decision-lifecycle-and-rejection.md", "Decision 最小拒绝实施记录": "../status/reviews/2026-11-02-decision-rejection.md"}},
+    {"id": "decision-list", "parent": "decision", "title": "项目内查找与四态筛选", "status": "切片已验", "stage": "M4", "note": "Project 列表支持按待确认、已确认、已拒绝和已被替代分页。翻页与对象详情分别复核权限。", "upstream": ["proposal", "access"], "sources": {"项目决策状态筛选验证": "../status/reviews/2026-11-23-project-decision-status-filter.md", "Project 决策只读发现实施与验证": "../status/reviews/2026-10-18-project-decision-discovery.md"}},
+    {"id": "replace", "parent": "decision", "title": "替代链与旧结论选择", "status": "切片已验", "stage": "M4", "note": "同项目内单链替代，双方各有版本与 Activity。可筛选已确认项，处理并发抢先替代。", "upstream": ["proposal", "decision-list"], "sources": {"Decision 最小替代实施记录": "../status/reviews/2026-11-02-decision-supersession.md", "替代旧结论的候选筛选验证": "../status/reviews/2026-11-23-supersession-candidate-filter.md"}},
+    {"id": "review", "parent": "decision", "title": "人工复核与补充证据", "status": "切片已验", "stage": "M4", "note": "在已接受结论上追加复核记录。可从同项目频道选取补充讨论，提交时重查证据权限。真人 R08 仍暂缓。", "upstream": ["proposal", "thread"], "sources": {"2026-11-08 Decision 最小人工复核实施与验证": "../status/reviews/2026-11-08-decision-manual-review.md", "决策复核补充讨论选择验证": "../status/reviews/2026-11-23-decision-review-evidence-picker.md"}},
+    {"id": "review-trigger", "parent": "decision", "title": "复核时间与触发条件", "status": "规划", "stage": "M4 后续", "note": "review_at 与触发模型仍为开放问题，当前仅有显式人工复核。", "upstream": ["review"], "sources": {"RadishNexus 当前状态": "../status/current.md", "ADR-0050：Decision 最小人工复核": "../adr/0050-decision-manual-review.md"}},
+    {"id": "ticket", "parent": "tickets", "title": "Ticket 执行管理", "status": "部分交付", "stage": "M4", "note": "从 Decision 或 Message 建单，通过项目列表、看板和个人入口分派、分类与追踪。团队持续使用另验。", "upstream": ["access"], "sources": {"能力专题 · 工单与研发上下文": "../topics.md#tickets-context", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "ticket-origin", "parent": "ticket", "title": "决策或消息建单", "status": "切片已验", "stage": "M0.5 / M4", "note": "保留已确认 Decision 或原 Message 的来源，来源可见性独立于工单，支持显式关联后续执行讨论。", "upstream": ["proposal", "message"], "sources": {"ADR-0019：Session 作用域下的 Thread、Decision 与 Ticket 协作 Transport": "../adr/0019-session-scoped-thread-decision-ticket-transport.md", "ADR-0054：消息转工单与执行讨论": "../adr/0054-message-to-ticket-and-execution-discussion.md", "2026-11-15 提交回顾与文档收尾": "../status/reviews/2026-11-15-daily-closeout.md"}},
+    {"id": "ticket-status", "parent": "ticket", "title": "四状态流转", "status": "切片已验", "stage": "M4", "note": "显式推进 Ticket 状态，使用独立版本和原操作重试。变更保留历史。", "upstream": ["ticket-origin"], "sources": {"Ticket 最小状态流转实施记录": "../status/reviews/2026-10-13-ticket-status-transitions.md"}},
+    {"id": "ticket-structure", "parent": "ticket", "title": "工单层级与依赖", "status": "规划", "stage": "M4 后续", "note": "产品范围包括父子工单、依赖关系和可配置状态。当前已交付四态流转，层级与依赖仍待后续设计。", "upstream": ["ticket-status", "links"], "sources": {"产品定义": "../product-definition.md"}},
+    {"id": "assignee", "parent": "ticket", "title": "负责人及成员资格", "status": "切片已验", "stage": "M4", "note": "分配、改派和解除按现行成员资格执行，负责人历史保留身份。已覆盖撤权、并发与同名候选。", "upstream": ["ticket-origin", "workspace"], "sources": {"2026-10-28 Ticket 最小负责人实施与验收": "../status/reviews/2026-10-28-ticket-assignee.md", "2026-10-28 Ticket 负责人有界补验": "../status/reviews/2026-10-28-ticket-assignee-supplement.md"}},
+    {"id": "priority", "parent": "ticket", "title": "优先级与截止日期", "status": "切片已验", "stage": "M4", "note": "优先级支持筛选，截止日期使用可选日历日期。两项均有独立变更历史和恢复边界。", "upstream": ["ticket-origin"], "sources": {"Ticket 最小优先级与项目内筛选实施记录": "../status/reviews/2026-10-28-ticket-priority.md", "ADR-0053：Ticket 最小截止日期": "../adr/0053-ticket-due-date.md", "2026-11-15 提交回顾与文档收尾": "../status/reviews/2026-11-15-daily-closeout.md"}},
+    {"id": "classify", "parent": "ticket", "title": "类型、Project 标签与查找", "status": "切片已验", "stage": "M4", "note": "按需求、任务、缺陷及项目标签分类，在列表和看板组合查找，个人工单展示分类。", "upstream": ["ticket-origin"], "sources": {"工单分类与项目内查找技术验收": "../status/reviews/2026-11-15-ticket-classification.md", "ADR-0055：工单分类与项目内查找": "../adr/0055-ticket-classification-and-project-search.md"}},
+    {"id": "board", "parent": "ticket", "title": "项目列表与状态看板", "status": "切片已验", "stage": "M4", "note": "从项目发现工单，看板按状态分别分页，沿用列表权限和筛选条件。", "upstream": ["ticket-status", "assignee", "priority", "classify"], "sources": {"2026-10-13 Project 工单只读发现": "../status/reviews/2026-10-13-project-ticket-discovery.md", "Project 工单状态看板验收": "../status/reviews/2026-11-08-project-ticket-board.md"}},
+    {"id": "my-tickets", "parent": "ticket", "title": "Workspace 我的工单", "status": "切片已验", "stage": "M4", "note": "从工作台分页发现本人负责且当前可读的待处理工单。", "upstream": ["assignee", "ticket-status"], "sources": {"Workspace「我的工单」实施验收": "../status/reviews/2026-11-08-workspace-my-tickets.md"}},
+    {"id": "discussion", "parent": "ticket", "title": "执行讨论双向关联", "status": "切片已验", "stage": "M4", "note": "工单详情可从频道选择既有 Thread，双方可读时能反向发现。重复操作和归档后的解除已有验证。", "upstream": ["ticket-origin", "thread"], "sources": {"从工单关联执行讨论的验证": "../status/reviews/2026-11-23-ticket-discussion-picker.md", "ADR-0054：消息转工单与执行讨论": "../adr/0054-message-to-ticket-and-execution-discussion.md"}},
+    {"id": "context", "parent": "tickets", "title": "研发对象与关系", "status": "部分交付", "stage": "M0.5 / M4 / M6", "note": "Component、Repository 和 Initiative 有独立领域身份。共属同一组件只表示上下文，具体构建与部署沿各自关系查证。", "upstream": ["access"], "sources": {"RadishNexus 领域模型": "../domain-model.md", "核心实体、授权与事件契约": "core-contracts.md"}},
+    {"id": "component", "parent": "context", "title": "Component 软件组件", "status": "切片已验", "stage": "M1 / M3", "note": "owner 选择责任 Team 创建 Component，成员通过配置入口发现组件，沿关系查阅源码、工单及构建。", "upstream": ["workspace"], "sources": {"Component、Environment 与环境授权管理实施记录": "../status/reviews/2026-10-01-delivery-configuration.md", "ADR-0032：Component、Environment 最小配置与环境授权管理": "../adr/0032-component-environment-configuration-and-authorization.md"}},
+    {"id": "repository", "parent": "context", "title": "Repository 源码映射", "status": "切片已验", "stage": "M3 / M4", "note": "owner 建立仓库映射，显式维护 Component 与 Repository 的 source-repository 关系。", "upstream": ["component"], "sources": {"2026-10-06 Repository 映射与 Component 关联": "../status/reviews/2026-10-06-repository-mapping.md", "ADR-0033：Repository 最小映射与 Component 关联": "../adr/0033-repository-mapping-and-component-relations.md"}},
+    {"id": "affects", "parent": "context", "title": "Ticket 与 Component", "status": "切片已验", "stage": "M4", "note": "人工建立 affects，双向分页按当前权限复核。工单是否交付另由具体构建与部署事实追踪。", "upstream": ["ticket-origin", "component"], "sources": {"2026-10-06 Ticket 与 Component 人工关联": "../status/reviews/2026-10-06-ticket-component.md"}},
+    {"id": "initiative", "parent": "context", "title": "Initiative 目标与健康度", "status": "规划", "stage": "M1 / M6", "note": "Initiative 承载跨项目、跨组件的阶段目标。最小元数据、周期更新、健康度与过期提醒按路线图推进。", "upstream": ["team-project"], "sources": {"RadishNexus 领域模型": "../domain-model.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "playbook", "parent": "context", "title": "Playbook 与 Run", "status": "规划", "stage": "M6 候选", "note": "以可复用流程及一次实际执行记录发布、故障或迁移，沿频道、行动项和复盘建立关联。", "upstream": ["links"], "sources": {"RadishNexus 领域模型": "../domain-model.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "nexus-view", "parent": "tickets", "title": "关系与时间线", "status": "部分交付", "stage": "M0.5 / M4", "note": "Nexus View 组合 Current、Relations、Timeline、Actions，各对象按自己的授权与读取合同投影。", "upstream": ["access"], "sources": {"RadishNexus 总体架构": "overview.md", "核心实体、授权与事件契约": "core-contracts.md"}},
+    {"id": "links", "parent": "nexus-view", "title": "稳定引用与 EntityLink", "status": "已接通", "stage": "M0 / M0.5", "note": "entityref 注册稳定类型与 ID。跨对象边记录方向、来源及事实强度，读取时检查两端权限。", "upstream": ["access", "postgres"], "sources": {"核心实体、授权与事件契约": "core-contracts.md", "ADR-0002：稳定实体引用与事件投影边界": "../adr/0002-stable-entity-reference-and-event-projection.md"}},
+    {"id": "events", "parent": "nexus-view", "title": "领域事件与 Outbox", "status": "已接通", "stage": "M0 / M0.5", "note": "业务写入和不可变事件、Outbox 在同一 PostgreSQL 事务中提交。投递状态与可重建事实各有生命周期。", "upstream": ["postgres"], "sources": {"核心实体、授权与事件契约": "core-contracts.md", "ADR-0002：稳定实体引用与事件投影边界": "../adr/0002-stable-entity-reference-and-event-projection.md"}},
+    {"id": "activity", "parent": "nexus-view", "title": "Activity 投影与重建", "status": "切片已验", "stage": "M0.5", "note": "允许的事件在业务事务内同步投影，恢复时可从领域事件重建。已有并发重建及撤权读取证据。", "upstream": ["events", "access"], "sources": {"Activity 正常更新与首批双向关系验证": "../status/reviews/2026-09-10-activity-relations.md", "ADR-0022：事务内 Activity 更新与协作对象反向关系": "../adr/0022-transactional-activity-and-incoming-relations.md"}},
+    {"id": "relations-page", "parent": "nexus-view", "title": "核心对象关系分页", "status": "切片已验", "stage": "M4", "note": "Thread、Decision、Ticket 的入向和出向关系可分段读取。schema 030 提供入向索引，原详情保持兼容。", "upstream": ["links"], "sources": {"核心 Nexus View 关系分页技术验收": "../status/reviews/2026-11-15-nexus-view-relation-pagination.md"}},
+    {"id": "ticket-history", "parent": "nexus-view", "title": "Ticket Activity 分页", "status": "切片已验", "stage": "M4", "note": "按当前读权倒序读取工单历史，边界事件失权会要求重新读取首页。其他对象保留各自的 Timeline 合同。", "upstream": ["ticket-origin", "activity"], "sources": {"Ticket Activity 历史分页技术验收": "../status/reviews/2026-11-23-ticket-activity-pagination.md"}},
+    {"id": "ticket-build", "parent": "context", "title": "Ticket 与具体 CI Run", "status": "切片已验", "stage": "M4", "note": "成员人工关联工单与可信构建，可读两端后可查关联及该构建已有的 staging 记录。", "upstream": ["ticket-origin", "ci-read"], "sources": {"工单与构建的可追溯关联技术验收": "../status/reviews/2026-11-15-ticket-ci-run-traceability.md"}},
+    {"id": "trace", "parent": "context", "title": "从 Thread 追溯交付", "status": "切片已验", "stage": "M4", "note": "从原讨论按三类来源查找工单，逐跳读取人工关联的 CI Run 与已有 staging 部署。合成场景已验证分层分页和授权。", "upstream": ["discussion", "ticket-build", "deployment-read"], "sources": {"从原讨论追踪工单、构建与部署技术验收": "../status/reviews/2026-11-15-thread-delivery-trace.md", "Ticket Activity 历史分页技术验收": "../status/reviews/2026-11-23-ticket-activity-pagination.md"}},
+    {"id": "markdown", "parent": "documents", "title": "正式 Markdown Document", "status": "切片已验", "stage": "M0.5 / M5", "note": "从 Ticket 建立 Project 文档，使用服务端 goldmark 解析。正文、预览、来源与版本按当前权限读取。", "upstream": ["ticket-origin", "access"], "sources": {"最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md", "ADR-0028：最小 Markdown Document 与不可变版本": "../adr/0028-minimal-markdown-document.md"}},
+    {"id": "revision", "parent": "markdown", "title": "保存冲突、版本与恢复", "status": "切片已验", "stage": "M0.5 / M5", "note": "显式保存检查 revision，冲突进入处理路径。恢复追加新版本，原历史可读，备份保留不可变版本。", "upstream": ["postgres"], "sources": {"最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md", "ADR-0028：最小 Markdown Document 与不可变版本": "../adr/0028-minimal-markdown-document.md"}},
+    {"id": "ime", "parent": "markdown", "title": "正式页面原生中文 IME", "status": "暂缓", "stage": "M0.5 验收", "note": "正式 Document 的组合输入、候选确认、Enter 与保存读回待真人实测。实验编辑器已有的输入证据仅适用于实验。", "upstream": ["markdown"], "sources": {"RadishNexus 当前状态": "../status/current.md", "最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md"}},
+    {"id": "editor", "parent": "documents", "title": "结构化编辑器选型", "status": "部分交付", "stage": "M0 预研 / M5", "note": "阶段 A 在实验目录对照两种编辑器。Tiptap / ProseMirror 为后续候选，正式 Web 继续使用 Markdown。", "upstream": [], "sources": {"Document editor 可丢弃实验": "../../experiments/document-editor/README.md", "ADR-0021：Document 正文、编辑器与协同分层": "../adr/0021-document-editor-and-collaboration-foundation.md"}},
+    {"id": "collab-doc", "parent": "documents", "title": "多人协作、评论与提及", "status": "规划", "stage": "M5", "note": "多人编辑、评论、文档跨对象引用和故障恢复待正式协议。Yjs / CRDT 阶段 B 已延后。", "upstream": ["editor", "access"], "sources": {"ADR-0021：Document 正文、编辑器与协同分层": "../adr/0021-document-editor-and-collaboration-foundation.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "offline", "parent": "documents", "title": "文档离线缓存与同步", "status": "规划", "stage": "M7", "note": "在 Web 协同协议稳定后验证离线缓存、草稿隔离、权限变化及同步恢复，再拓展安装客户端。", "upstream": ["collab-doc"], "sources": {"RadishNexus 产品路线图": "../roadmap.md", "官方客户端与实例连接规划": "client-server-connection-plan.md"}},
+    {"id": "jenkins", "parent": "delivery", "title": "Jenkins 接入与采集", "status": "部分交付", "stage": "M0.5 / M3", "note": "已验证签名接收、真实三态快照和持久发送 A。持续采集 B、真实 checkout 与整条外部链路分别取证。", "upstream": ["component"], "sources": {"能力专题 · 交付集成": "../topics.md#delivery-integration", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "receiver", "parent": "jenkins", "title": "认证 Webhook 与终态接收", "status": "切片已验", "stage": "M0.5 / M3", "note": "可信来源绑定组件，受控 adapter 验证签名、重放与幂等后调用 CI Run service；外部写入与用户 Session 分权。", "upstream": ["component", "events"], "sources": {"2026-09-26 Jenkins 来源 adapter 实施与验证": "../status/reviews/2026-09-26-jenkins-adapter.md", "ADR-0030：受控 Jenkins 终态 delivery adapter": "../adr/0030-authenticated-jenkins-delivery-adapter.md"}},
+    {"id": "jenkins-lab", "parent": "jenkins", "title": "真实 Jenkins 三态实验", "status": "切片已验", "stage": "M3 实验", "note": "隔离 controller 与 agent 生成成功、失败、中断三种终态，快照经一次性 sender 写入 PostgreSQL，重复发送返回原 CI Run。", "upstream": ["receiver"], "sources": {"真实 Jenkins 隔离联调记录": "../status/reviews/2026-09-26-real-jenkins-lab.md"}},
+    {"id": "worker", "parent": "jenkins", "title": "持久发送与双边清理", "status": "切片已验", "stage": "M3 · ADR-0035 A", "note": "独立 Go worker 处理不可变输入、重启预算、分类失败和确认记录。controller 与 worker 有离线清理证据。", "upstream": ["receiver"], "sources": {"2026-10-09 浏览器补验与持久终态发送": "../status/reviews/2026-10-09-delivery-continuation.md", "2026-10-09 Jenkins 双边显式安全清理": "../status/reviews/2026-10-09-jenkins-cleanup.md", "Jenkins 已落盘快照的持久发送": "../../server/jenkins-worker.md"}},
+    {"id": "collector", "parent": "jenkins", "title": "原生 Linux 持续采集", "status": "暂缓", "stage": "M3 · ADR-0035 B", "note": "可信 controller collector 有离线代码与补采验证。真实重启、原生目录挂载与持续终态验收暂缓。", "upstream": ["worker"], "sources": {"2026-10-09 可信 Jenkins 采集代码与离线验证": "../status/reviews/2026-10-09-jenkins-collector.md", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "checkout", "parent": "jenkins", "title": "checkout 来源接收", "status": "切片已验", "stage": "M3 · ADR-0037 A", "note": "来源 v2 接收端以不可变 binding 记录 CI Run 的 built-from，可从 Repository 或构建发现对应关系。", "upstream": ["receiver", "repository", "links"], "sources": {"CI Run checkout 来源切片 A 实施记录": "../status/reviews/2026-10-13-checkout-provenance.md", "ADR-0037：CI Run 的 Repository 与 checkout commit 来源": "../adr/0037-ci-run-repository-checkout-provenance.md"}},
+    {"id": "scm", "parent": "jenkins", "title": "真实 SCM checkout 采集", "status": "暂缓", "stage": "M3 · ADR-0037 B", "note": "真实 Jenkins / SCM checkout 的持续提取与发送待恢复联调，A 的接收与发现已单独验证。", "upstream": ["checkout", "collector"], "sources": {"ADR-0037：CI Run 的 Repository 与 checkout commit 来源": "../adr/0037-ci-run-repository-checkout-provenance.md", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "deployment", "parent": "delivery", "title": "构建、环境与部署", "status": "部分交付", "stage": "M0.5 / M3", "note": "CI Run 是构建事实，Deployment 是已向具体 Environment 投放的事实，二者各有记录入口与授权。", "upstream": ["component"], "sources": {"ADR-0009：显式 staging Deployment 与环境级授权": "../adr/0009-explicit-staging-deployment.md", "ADR-0011：Workspace 作用域下的 Deployment 安全读取": "../adr/0011-workspace-scoped-deployment-read.md"}},
+    {"id": "ci-read", "parent": "deployment", "title": "CI Run 正式读取", "status": "已接通", "stage": "M0.5 / M3", "note": "成员按当前组件权限读取构建结果、来源及时间线，进入具备权限的后续记录入口。", "upstream": ["receiver", "access"], "sources": {"ADR-0007：Component 作用域下的 CI Run 读取": "../adr/0007-component-scoped-ci-run-read.md", "ADR-0029：Session 作用域下的 CI Run Nexus View": "../adr/0029-session-scoped-ci-run-nexus-view.md", "RadishNexus Web": "../../web/README.md"}},
+    {"id": "build-surface", "parent": "deployment", "title": "项目构建列表与消息卡片", "status": "规划", "stage": "M3", "note": "从项目集中查找构建，在频道展示构建卡片，进一步查看阶段、日志入口及测试结果。当前正式读取的入口是具体 CI Run。", "upstream": ["ci-read", "message"], "sources": {"产品路线图": "../roadmap.md", "产品定义": "../product-definition.md"}},
+    {"id": "environment", "parent": "deployment", "title": "staging Environment 与授权", "status": "切片已验", "stage": "M1 / M3", "note": "owner 配置环境并单独授予或撤销记录权，授权代次与历史事实可追溯。", "upstream": ["workspace"], "sources": {"Component、Environment 与环境授权管理实施记录": "../status/reviews/2026-10-01-delivery-configuration.md", "ADR-0032：Component、Environment 最小配置与环境授权管理": "../adr/0032-component-environment-configuration-and-authorization.md"}},
+    {"id": "record", "parent": "deployment", "title": "显式记录 staging 部署", "status": "切片已验", "stage": "M0.5 / M3", "note": "成员从成功 CI Run 选择有记录权的 staging 环境，填写外部已完成的结果及时间并确认。已有正式入口和技术验收。", "upstream": ["ci-read", "environment"], "sources": {"staging Deployment 正式记录实施与验收": "../status/reviews/2026-09-26-staging-deployment-recording.md", "ADR-0031：Session 作用域下的 staging Deployment 显式记录": "../adr/0031-session-scoped-staging-deployment-recording.md"}},
+    {"id": "deployment-read", "parent": "deployment", "title": "Deployment 详情与读权", "status": "已接通", "stage": "M0.5 / M3", "note": "详情复核 Environment 与来源 CI Run 的当前读权。单独撤销记录权后，两端仍可读的成员可以查看历史事实。", "upstream": ["record", "access"], "sources": {"ADR-0011：Workspace 作用域下的 Deployment 安全读取": "../adr/0011-workspace-scoped-deployment-read.md", "ADR-0014：Session 作用域下的 Deployment Nexus View Transport": "../adr/0014-session-scoped-deployment-nexus-view-transport.md"}},
+    {"id": "env-history", "parent": "deployment", "title": "环境详情中的部署历史", "status": "待定合同", "stage": "M0.5 / M1 近期", "note": "当前建议的下一步是从 staging 环境分页查阅已有记录。先确认排序、游标和翻页中途失权的行为，再接入数据库、API 与 Web。", "upstream": ["environment", "deployment-read"], "sources": {"RadishNexus 当前状态": "../status/current.md", "ADR-0011：Workspace 作用域下的 Deployment 安全读取": "../adr/0011-workspace-scoped-deployment-read.md", "ADR-0032：Component、Environment 最小配置与环境授权管理": "../adr/0032-component-environment-configuration-and-authorization.md"}},
+    {"id": "external-chain", "parent": "deployment", "title": "真实外部交付整链", "status": "暂缓", "stage": "M0.5 / M3 验收", "note": "待在受支持环境从新配置接入真实构建，记录实际发生的外部 staging 部署，再验证撤权与历史读取。", "upstream": ["collector", "scm", "record"], "sources": {"RadishNexus 当前状态": "../status/current.md", "RadishNexus Golden Path": "../golden-path.md"}},
+    {"id": "plugins", "parent": "delivery", "title": "插件平台与外部扩展", "status": "规划", "stage": "M3 / M6", "note": "内建 Jenkins 接入为首个边界样本。独立可安装插件、通用 Host API 和生态按后续阶段形成。", "upstream": ["receiver"], "sources": {"RadishNexus 插件系统": "plugin-system.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "plugin-host", "parent": "plugins", "title": "Manifest、Host API 与隔离", "status": "规划", "stage": "M3 / M6", "note": "规划声明权限、Secrets 使用、网络和任务调度能力；声明式、WASM 或 sidecar 的通用运行模型待冻结。", "upstream": ["access", "audit"], "sources": {"RadishNexus 插件系统": "plugin-system.md"}},
+    {"id": "extensions", "parent": "plugins", "title": "Bot、命令与订阅扩展点", "status": "规划", "stage": "M3 / M6", "note": "拟提供 Bot 身份、Slash Command、受控事件订阅、消息卡片和后台任务注册，权限由 Host 检查。", "upstream": ["plugin-host", "events"], "sources": {"插件系统": "plugin-system.md"}},
+    {"id": "plugin-install", "parent": "plugins", "title": "安装、升级与 SDK", "status": "规划", "stage": "M3 / M6", "note": "Jenkins 实例配置、连接检查与独立启停升级先验证，再提供公开 SDK、示例、签名和兼容测试。", "upstream": ["plugin-host"], "sources": {"RadishNexus 插件系统": "plugin-system.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "integrations", "parent": "plugins", "title": "SCM 连接器与自动化", "status": "规划", "stage": "M6", "note": "GitLab、GitHub、Gitea 连接器和 Trigger / Action 属候选；重新构建、取消、审批与生产操作各需独立权限及审计。", "upstream": ["plugin-host"], "sources": {"RadishNexus 产品路线图": "../roadmap.md", "RadishNexus 插件系统": "plugin-system.md"}},
+    {"id": "ai", "parent": "plugins", "title": "AI 草案与其他扩展", "status": "规划", "stage": "后续候选", "note": "可选 AI 插件基于有权读取的来源生成发布说明或事故复盘草案，由成员复核。音视频集成和插件市场也列为后续候选。", "upstream": ["plugin-host", "links"], "sources": {"RadishNexus 产品路线图": "../roadmap.md", "RadishNexus 插件系统": "plugin-system.md"}},
+    {"id": "runtime", "parent": "platform", "title": "应用与数据架构", "status": "部分交付", "stage": "M0 / M0.5 / M1", "note": "同源 Web 通过 Go HTTP 入口访问业务用例与 PostgreSQL。首期使用共享事务，隔离实验位于 experiments。", "upstream": [], "sources": {"RadishNexus 总体架构": "overview.md"}},
+    {"id": "monolith", "parent": "runtime", "title": "Go 模块化单体", "status": "已接通", "stage": "M0.5 / M1", "note": "server/cmd/radishnexus 装配服务。internal/goldenpath 集中实现纵向用例与 PostgreSQL 事务，internal/platform 提供共享边界。", "upstream": ["postgres"], "sources": {"RadishNexus 总体架构": "overview.md", "RadishNexus Go Server": "../../server/README.md"}},
+    {"id": "http", "parent": "runtime", "title": "HTTP transport 与命令", "status": "已接通", "stage": "M0.5 / M1", "note": "platform/httptransport 处理 Session、Origin、CSRF 和响应。写请求进入用例事务，支持的命令通过 receipt 精确重试。", "upstream": ["monolith", "login"], "sources": {"ADR-0013：公共认证 Transport 与可信代理边界": "../adr/0013-public-authentication-transport.md", "ADR-0019：Session 作用域下的 Thread、Decision 与 Ticket 协作 Transport": "../adr/0019-session-scoped-thread-decision-ticket-transport.md", "RadishNexus Go Server": "../../server/README.md"}},
+    {"id": "postgres", "parent": "runtime", "title": "PostgreSQL 事务存储", "status": "已接通", "stage": "M0 / M1", "note": "核心实体、关系、事件与命令记录进入 PostgreSQL。Go 使用 pgx 与手写 SQL，迁移通过独立命令执行。", "upstream": [], "sources": {"ADR-0003：Go 服务端基础栈与数据访问": "../adr/0003-go-service-foundation.md", "ADR-0005：Forward-only PostgreSQL migration runner": "../adr/0005-forward-only-postgresql-migrations.md"}},
+    {"id": "shell", "parent": "runtime", "title": "React + TypeScript 工作台", "status": "切片已验", "stage": "M0.5 / M1", "note": "web/ 提供同源登录、导航与详情，Go 交付 production build 和 API。桌面及窄屏代表页面已有隔离浏览器证据。", "upstream": ["http"], "sources": {"ADR-0015：同源 Authenticated Web Shell 与显式静态资源装配": "../adr/0015-same-origin-authenticated-web-shell.md", "2026-09-26 工作台与 Document 视觉落地": "../status/reviews/2026-09-26-workbench-ui.md", "RadishNexus Web": "../../web/README.md"}},
+    {"id": "audit", "parent": "runtime", "title": "安全 Audit 与数据保留", "status": "部分交付", "stage": "M0.5 / M1", "note": "配置、身份恢复与交接已有窄审计。面向运营的查询、保留、受控脱敏和数据生命周期仍待定义。", "upstream": ["postgres"], "sources": {"核心实体、授权与事件契约": "core-contracts.md", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "files", "parent": "runtime", "title": "文件与对象存储", "status": "规划", "stage": "M1 / M2", "note": "附件、图片、文档资源与可选构建制品进入实施时评估 S3 兼容存储；当前首片使用 PostgreSQL。", "upstream": ["access"], "sources": {"RadishNexus 总体架构": "overview.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "future-runtime", "parent": "runtime", "title": "双向实时、协调与检索", "status": "规划", "stage": "M2 / M5 候选", "note": "WebSocket 按 presence、typing 或协作需求冻结；Redis、消息中间件和独立检索集群取决于实测规模。", "upstream": ["sse"], "sources": {"RadishNexus 总体架构": "overview.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "rust", "parent": "runtime", "title": "Rust 隔离组件", "status": "规划", "stage": "条件候选", "note": "仅在隔离、性能或跨端复用有明确收益时评估，用途候选包括 WASM 运行时、同步内核与 Flutter FFI。", "upstream": [], "sources": {"RadishNexus 总体架构": "overview.md"}},
+    {"id": "operations", "parent": "platform", "title": "自部署与运维", "status": "部分交付", "stage": "M0.5 / M1", "note": "首个正式拓扑是单宿主 Caddy、Go 与 PostgreSQL 17。安装、健康、停机升级和空库恢复均有对应手册。", "upstream": [], "sources": {"Docker Compose 自部署开发拓扑": "../../deploy/README.md", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "compose", "parent": "operations", "title": "Docker Compose 与 HTTPS", "status": "切片已验", "stage": "M0.5 / M1", "note": "Caddy 是唯一宿主入口，Go 同源提供 Web 与 API，PostgreSQL 位于内部网络。指定候选已验全新装配。", "upstream": ["monolith", "shell"], "sources": {"ADR-0016：最小 Docker Compose 自部署开发拓扑": "../adr/0016-minimal-docker-compose-self-hosting.md", "Docker Compose 自部署开发拓扑": "../../deploy/README.md", "M1 候选 127ba0c 工件登记与目标宿主验收": "../status/reviews/2026-11-08-m1-candidate-127ba0c.md"}},
+    {"id": "migrations", "parent": "operations", "title": "迁移、存活与就绪检查", "status": "切片已验", "stage": "M1", "note": "nexus-migrate 显式执行 forward-only 迁移；业务 readiness 只读比对完整 migration history，缺失或漂移时停止接流。", "upstream": ["postgres"], "sources": {"ADR-0005：Forward-only PostgreSQL migration runner": "../adr/0005-forward-only-postgresql-migrations.md", "2026-09-10 schema readiness": "../status/reviews/2026-09-10-schema-readiness.md"}},
+    {"id": "db-roles", "parent": "operations", "title": "单宿主数据库身份", "status": "切片已验", "stage": "M1", "note": "专用 PostgreSQL 17 Compose 按运行、迁移、备份和恢复职责限制角色，旧实例切换与独立空目标已在隔离环境验证。", "upstream": ["postgres"], "sources": {"单宿主数据库身份拆分验收": "../status/reviews/2026-11-08-single-host-database-roles.md", "单宿主数据库权限与旧实例切换": "../../deploy/database-roles.md"}},
+    {"id": "restore", "parent": "operations", "title": "整库备份与空目标恢复", "status": "切片已验", "stage": "M0.5 / M1", "note": "nexus-backup 输出 manifest 与 archive，nexus-restore 在匹配的全新空目标恢复权威事实，再验证迁移与 Activity 重建。", "upstream": ["migrations", "activity"], "sources": {"ADR-0010：可验证 PostgreSQL 备份与全新实例恢复": "../adr/0010-verified-postgresql-backup-and-restore.md", "Ticket Activity 历史分页技术验收": "../status/reviews/2026-11-23-ticket-activity-pagination.md"}},
+    {"id": "upgrade", "parent": "operations", "title": "停机升级与故障恢复", "status": "切片已验", "stage": "M1", "note": "单宿主在停写后辨认失败阶段，按手册续迁或用旧工件和备份恢复到空目标。现有证据限隔离演练。", "upstream": ["migrations", "restore"], "sources": {"2026-10-24 单机停机升级与失败恢复": "../status/reviews/2026-10-24-upgrade-failure-recovery.md", "单宿主停机升级与失败恢复手册": "../../deploy/upgrade-recovery.md"}},
+    {"id": "operator", "parent": "operations", "title": "独立操作者走查 U27", "status": "暂缓", "stage": "M1 验收", "note": "由另一名操作者按明确目标环境、匹配工件与数据取舍复验升级失败恢复，待所有者恢复安排。", "upstream": ["upgrade"], "sources": {"RadishNexus 当前状态": "../status/current.md", "ADR-0043：单机停机升级与失败恢复": "../adr/0043-single-host-upgrade-failure-recovery.md"}},
+    {"id": "production", "parent": "operations", "title": "容量、可观测性与高可用", "status": "规划", "stage": "生产准备", "note": "支持版本、跨 schema 兼容窗口、forward repair、日志指标追踪与容量基线待建立。高可用和 Kubernetes 随规模需求评估。", "upstream": ["operations", "db-roles"], "sources": {"RadishNexus 总体架构": "overview.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "portability", "parent": "platform", "title": "迁移与数据取回", "status": "部分交付", "stage": "M1 及后续", "note": "项目级可移植包与同版本整库恢复各有用途，前者在新实例映射历史身份与授权。", "upstream": ["access"], "sources": {"ADR-0044：Project 结构化上下文导出与新实例导入": "../adr/0044-portable-project-context-package.md", "Project 上下文包迁移": "../../deploy/context-package.md"}},
+    {"id": "portable", "parent": "portability", "title": "单 Project 协作上下文包", "status": "切片已验", "stage": "M1", "note": "nexus-context 导出后导入全新业务目标，映射历史身份、关系与来源。已覆盖协作首片及 v9 工单分类，持续按版本验证。", "upstream": ["links", "markdown", "ticket-origin"], "sources": {"2026-10-24 Project 上下文包首片实施与验证": "../status/reviews/2026-10-24-portable-context-package.md", "2026-10-28 上下文迁移有界补验": "../status/reviews/2026-10-28-context-package-supplement.md", "工单分类与项目内查找技术验收": "../status/reviews/2026-11-15-ticket-classification.md"}},
+    {"id": "full-export", "parent": "portability", "title": "更广 .nexus 迁移与脱敏", "status": "规划", "stage": "M1 后续", "note": "Workspace 全量、研发交付对象、更广数据 profile、附件和受控脱敏仍待设计及独立往返验收。", "upstream": ["portable"], "sources": {"RadishNexus 总体架构": "overview.md", "RadishNexus 当前状态": "../status/current.md"}},
+    {"id": "clients", "parent": "platform", "title": "安装客户端与官方端点", "status": "规划", "stage": "M7", "note": "Web 协议稳定后，以同一 Flutter 安装包覆盖移动端与 PC。运行时识别目标实例，按实例隔离凭据与缓存。", "upstream": ["shell"], "sources": {"官方客户端与实例连接规划": "client-server-connection-plan.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "flutter-mobile", "parent": "clients", "title": "Flutter 移动端与实例选择", "status": "规划", "stage": "M7", "note": "选择官方或自部署的兼容端点，先覆盖消息、通知、工单快速操作与文档阅读；需独立验证切换与重启。", "upstream": ["http", "offline"], "sources": {"官方客户端与实例连接规划": "client-server-connection-plan.md", "ADR-0036：同一官方客户端连接官方与自部署实例": "../adr/0036-official-client-instance-connection.md"}},
+    {"id": "flutter-pc", "parent": "clients", "title": "Flutter PC 端", "status": "规划", "stage": "M7", "note": "沿同一客户端方案适配桌面，验证平台的凭据、缓存、实时连接及离线草稿隔离。", "upstream": ["flutter-mobile"], "sources": {"官方客户端与实例连接规划": "client-server-connection-plan.md", "RadishNexus 产品路线图": "../roadmap.md"}},
+    {"id": "official", "parent": "clients", "title": "官方服务端点", "status": "规划", "stage": "M7", "note": "官方端点的域名、运营和开放范围待确认。自部署实例的核心使用与恢复可独立运行。", "upstream": ["compose"], "sources": {"官方客户端与实例连接规划": "client-server-connection-plan.md"}},
+    {"id": "engineering", "parent": "platform", "title": "工程验证与发布治理", "status": "已接通", "stage": "跨阶段", "note": "scripts/ 与 PR 检查共用仓库、Go、PostgreSQL、Web 等验证入口，dev 集成后按阶段晋级 master。", "upstream": [], "sources": {"仓库脚本": "../../scripts/README.md", "RadishNexus 仓库治理基线": "../governance/repository-governance.md"}},
+    {"id": "experiments", "parent": "engineering", "title": "M0 可丢弃实验", "status": "切片已验", "stage": "M0", "note": "experiments/ 保留核心契约、文档编辑与 Jenkins 实验。早期消息实时实验的结论见 ADR-0017，正式 SSE 的实现范围见 ADR-0020。", "upstream": [], "sources": {"M0 核心契约实验": "../../experiments/m0-core-contracts/README.md", "ADR-0017：Channel / Message 边界与单进程实时收发实验": "../adr/0017-channel-message-boundary-and-single-process-realtime.md", "Document editor 可丢弃实验": "../../experiments/document-editor/README.md", "真实 Jenkins 隔离联调记录": "../status/reviews/2026-09-26-real-jenkins-lab.md", "ADR-0020：Session 作用域的单进程实时消息": "../adr/0020-session-scoped-single-process-message-realtime.md"}},
+    {"id": "licensing", "parent": "platform", "title": "许可与试用支持", "status": "部分交付", "stage": "M1 交付准备", "note": "核心许可与支持范围有正式文件。评估授权专业复核挂起，实际主体的书面授权尚未签发。", "upstream": [], "sources": {"RadishNexus 许可与分发策略": "../licensing-strategy.md", "受控试用支持说明": "../trial-support.md", "RadishNexus 当前状态": "../status/current.md"}}
+  ]
+}
+</script>
+<script>
+"use strict";
+
+const map = JSON.parse(document.getElementById("map-data").textContent);
+const byId = new Map(map.nodes.map(node => [node.id, node]));
+const children = new Map(map.nodes.map(node => [node.id, []]));
+const downstream = new Map(map.nodes.map(node => [node.id, []]));
+for (const node of map.nodes) {
+  if (node.parent) children.get(node.parent).push(node.id);
+  for (const id of node.upstream) downstream.get(id).push(node.id);
+}
+const root = map.nodes.find(node => node.parent === null);
+const overview = [root.id, ...children.get(root.id)];
+const opened = new Set(overview);
+const get = id => document.getElementById(id);
+const viewport = get("viewport");
+const tree = get("tree");
+const detail = get("detail");
+const search = get("search");
+const statusFilter = get("status");
+const narrowScreen = matchMedia("(max-width: 680px)");
+let selected = root.id;
+let zoom = 100;
+
+function element(tag, text, className) {
+  const item = document.createElement(tag);
+  if (text) item.textContent = text;
+  if (className) item.className = className;
+  return item;
+}
+
+function button(text, className, action) {
+  const item = element("button", text, className);
+  item.addEventListener("click", action);
+  return item;
+}
+
+function badge(status) {
+  const item = element("span", status, "status");
+  item.dataset.status = status;
+  return item;
+}
+
+function lineage(id) {
+  const path = [];
+  for (let node = byId.get(id); node; node = byId.get(node.parent)) path.unshift(node);
+  return path;
+}
+
+function section(heading) {
+  const area = element("section", "", "section");
+  area.append(element("h3", heading));
+  detail.append(area);
+  return area;
+}
+
+function relationList(heading, ids) {
+  if (!ids.length) return;
+  const list = element("div", "", "relations");
+  for (const id of ids) list.append(button(byId.get(id).title, "relation", () => jump(id)));
+  section(heading).append(list);
+}
+
+function showDetails() {
+  detail.replaceChildren();
+  const node = byId.get(selected);
+  if (!node) {
+    detail.append(element("p", "清除或调整筛选后可查看节点。", "note"));
+    return;
+  }
+  const heading = element("h2", node.title);
+  heading.tabIndex = -1;
+  const ancestors = lineage(node.id).slice(0, -1);
+  if (ancestors.length) detail.append(element("div", ancestors.map(item => item.title).join(" › "), "path"));
+  detail.append(heading);
+  const meta = element("div", "", "metadata");
+  meta.append(badge(node.status), element("span", node.stage, "meta-label"));
+  detail.append(meta, element("p", node.note, "note"));
+  if (node === root) {
+    relationList("近期建议", map.nodes.filter(item => item.status === "待定合同").map(item => item.id));
+  }
+  relationList("上游 · 此节点依赖", node.upstream);
+  relationList("下游 · 使用此节点", downstream.get(node.id));
+  relationList("下级模块", children.get(node.id));
+  const sources = element("ul", "", "sources");
+  for (const [title, href] of Object.entries(node.sources)) {
+    const link = element("a", title);
+    link.href = href;
+    const row = element("li");
+    row.append(link);
+    sources.append(row);
+  }
+  section("依据与范围").append(sources);
+  const back = button("回到树中", "relation back", () => {
+    const pick = get("node-" + selected).querySelector(".pick");
+    pick.focus();
+    pick.scrollIntoView({block: "nearest", inline: "nearest"});
+  });
+  detail.append(back);
+  detail.scrollTop = 0;
+}
+
+function choose(id) {
+  const previous = tree.querySelector('[data-selected="true"]');
+  if (previous) {
+    previous.dataset.selected = "false";
+    previous.querySelector(".pick").removeAttribute("aria-current");
+  }
+  selected = id;
+  const card = get("node-" + id);
+  card.dataset.selected = "true";
+  card.querySelector(".pick").setAttribute("aria-current", "true");
+  showDetails();
+  if (narrowScreen.matches) detail.querySelector("h2").focus();
+}
+
+// Keep navigation inside the scrollable board so the page controls stay in place.
+function reveal(id, focusSelector) {
+  const card = get("node-" + id);
+  if (!card) return;
+  const box = card.getBoundingClientRect();
+  const frame = viewport.getBoundingClientRect();
+  if (box.left < frame.left || box.right > frame.left + viewport.clientWidth) {
+    viewport.scrollLeft += box.left - frame.left - (viewport.clientWidth - box.width) / 2;
+  }
+  if (box.top < frame.top || box.bottom > frame.top + viewport.clientHeight) {
+    viewport.scrollTop += box.top - frame.top - (viewport.clientHeight - box.height) / 2;
+  }
+  if (focusSelector) card.querySelector(focusSelector).focus({preventScroll: true});
+}
+
+function jump(id) {
+  search.value = "";
+  statusFilter.value = "";
+  for (const ancestor of lineage(id).slice(0, -1)) opened.add(ancestor.id);
+  selected = id;
+  render();
+  reveal(id, ".pick");
+  if (narrowScreen.matches) detail.querySelector("h2").focus();
+}
+
+function toggle(id) {
+  if (opened.has(id)) {
+    opened.delete(id);
+    if (lineage(selected).some(node => node.id === id)) selected = id;
+  } else {
+    opened.add(id);
+  }
+  render();
+  reveal(id, ".fold");
+}
+
+function render() {
+  const query = search.value.trim().toLocaleLowerCase();
+  const filtering = Boolean(query || statusFilter.value);
+  const matches = map.nodes.filter(node =>
+    (!statusFilter.value || node.status === statusFilter.value) &&
+    [node.title, node.stage, node.note, node.id, ...Object.keys(node.sources)].some(value => value.toLocaleLowerCase().includes(query))
+  );
+  const hitIds = new Set(matches.map(node => node.id));
+  const visible = filtering ? new Set(matches.flatMap(node => lineage(node.id).map(item => item.id))) : null;
+  if (!selected || (filtering && !hitIds.has(selected))) selected = matches[0]?.id ?? null;
+  tree.replaceChildren();
+  let count = 0;
+  function branch(id, level) {
+    count++;
+    const node = byId.get(id);
+    const group = element("div", "", "branch");
+    const card = element("div", "", "card");
+    card.id = "node-" + id;
+    card.dataset.level = level;
+    card.dataset.selected = id === selected;
+    card.dataset.match = hitIds.has(id);
+    const pick = button("", "pick", () => choose(id));
+    if (id === selected) pick.setAttribute("aria-current", "true");
+    const meta = element("span", "", "node-meta");
+    meta.append(badge(node.status), element("span", node.stage, "node-stage"));
+    pick.append(element("strong", node.title), meta);
+    card.append(pick);
+    group.append(card);
+    const kids = children.get(id).filter(child => !visible || visible.has(child));
+    if (kids.length) {
+      const expanded = filtering || opened.has(id);
+      const fold = button(expanded ? "−" : "+", "fold", () => toggle(id));
+      fold.setAttribute("aria-expanded", String(expanded));
+      fold.setAttribute("aria-label", (expanded ? "收起" : "展开") + node.title);
+      fold.disabled = filtering;
+      card.append(fold);
+      if (expanded) {
+        const list = element("div", "", "children");
+        for (const child of kids) {
+          const limb = element("div", "", "limb");
+          limb.append(branch(child, level + 1));
+          list.append(limb);
+        }
+        group.append(list);
+      }
+    }
+    return group;
+  }
+  if (matches.length) tree.append(branch(root.id, 0));
+  else tree.append(element("p", "没有匹配的节点。可更换关键词或选择「全部状态」。", "empty"));
+  get("count").textContent = filtering
+    ? "命中 " + matches.length + " / " + map.nodes.length + " 个节点"
+    : "显示 " + count + " / " + map.nodes.length + " 个节点";
+  get("expand").disabled = filtering || count === map.nodes.length;
+  showDetails();
+}
+
+function setZoom(value) {
+  zoom = Math.max(55, Math.min(160, value));
+  tree.style.zoom = zoom + "%";
+  get("scale").textContent = zoom + "%";
+  get("smaller").disabled = zoom === 55;
+  get("larger").disabled = zoom === 160;
+  if (selected) reveal(selected);
+}
+
+for (const [status, description] of Object.entries(map.statuses)) {
+  statusFilter.add(new Option(status, status));
+  const term = element("dt");
+  term.append(badge(status));
+  get("legend").append(term, element("dd", description));
+}
+get("reviewed").dateTime = map.reviewed;
+get("reviewed").textContent = map.reviewed;
+get("baseline").textContent = map.baseline;
+function changeFilter() {
+  // Searches may select a leaf outside the previously opened branches.
+  if (!search.value.trim() && !statusFilter.value && selected) {
+    for (const node of lineage(selected).slice(0, -1)) opened.add(node.id);
+  }
+  render();
+  if (selected) reveal(selected);
+}
+search.addEventListener("input", changeFilter);
+statusFilter.addEventListener("change", changeFilter);
+get("expand").addEventListener("click", () => {
+  for (const node of map.nodes) opened.add(node.id);
+  render();
+  reveal(selected);
+});
+get("reset").addEventListener("click", () => {
+  opened.clear();
+  for (const id of overview) opened.add(id);
+  search.value = "";
+  statusFilter.value = "";
+  selected = root.id;
+  render();
+  setZoom(100);
+  viewport.scrollTo(0, 0);
+});
+get("smaller").addEventListener("click", () => setZoom(zoom - 15));
+get("larger").addEventListener("click", () => setZoom(zoom + 15));
+render();
+</script>
+</body>
+</html>

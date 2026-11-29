@@ -10,6 +10,7 @@ import (
 
 	"github.com/laugh0608/RadishNexus/server/internal/goldenpath"
 	"github.com/laugh0608/RadishNexus/server/internal/platform/authz"
+	"github.com/laugh0608/RadishNexus/server/internal/platform/entityref"
 )
 
 func (store *Store) CreateMessage(
@@ -20,7 +21,7 @@ func (store *Store) CreateMessage(
 		return result, err
 	}
 
-	tx, err := store.pool.Begin(ctx)
+	tx, err := store.beginAdmission(ctx, command.Principal, pgx.TxOptions{})
 	if err != nil {
 		return result, fmt.Errorf("begin create Message transaction: %w", err)
 	}
@@ -143,7 +144,7 @@ func (store *Store) ListChannelMessages(
 		return page, err
 	}
 
-	tx, err := store.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	tx, err := store.beginAdmission(ctx, principal, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		return page, fmt.Errorf("begin list Channel Messages transaction: %w", err)
 	}
@@ -152,6 +153,37 @@ func (store *Store) ListChannelMessages(
 	if _, err := readableChannel(ctx, tx, principal, input.ChannelID); err != nil {
 		return page, err
 	}
+
+	page, err = queryMessagePage(ctx, tx, principal, input, nil)
+	if err != nil {
+		return page, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return goldenpath.MessagePage{}, fmt.Errorf("commit list Channel Messages: %w", err)
+	}
+	return page, nil
+}
+
+func (store *Store) ListExecutionReplies(ctx context.Context, principal authz.Principal, thread string, input goldenpath.ListChannelMessagesInput) (page goldenpath.MessagePage, channelID string, canReply bool, err error) {
+	tx, err := store.beginAdmission(ctx, principal, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return page, "", false, err
+	}
+	defer rollback(ctx, tx, &err)
+	channel, access, err := executionThreadAccess(ctx, tx, principal, thread)
+	if err != nil {
+		return page, "", false, err
+	}
+	input.ChannelID = channel
+	page, err = queryMessagePage(ctx, tx, principal, input, &thread)
+	if err != nil {
+		return page, "", false, err
+	}
+	err = tx.Commit(ctx)
+	return page, channel, access.status == "active" && access.project.active && access.project.role.CanContribute(), err
+}
+
+func queryMessagePage(ctx context.Context, tx pgx.Tx, principal authz.Principal, input goldenpath.ListChannelMessagesInput, thread *string) (page goldenpath.MessagePage, err error) {
 
 	var beforeTime any
 	var beforeMessageID any
@@ -165,6 +197,7 @@ func (store *Store) ListChannelMessages(
 		FROM radishnexus.messages AS message
 		WHERE message.workspace_id = $1
 		  AND message.channel_id = $2
+		  AND ($7::text IS NULL OR message.thread_id=$7)
 		  AND (
 			message.thread_id IS NULL
 			OR EXISTS (
@@ -192,7 +225,7 @@ func (store *Store) ListChannelMessages(
 		ORDER BY message.created_at DESC, message.id DESC
 		LIMIT $6
 	`, principal.WorkspaceID, input.ChannelID, principal.ID,
-		beforeTime, beforeMessageID, input.Limit+1)
+		beforeTime, beforeMessageID, input.Limit+1, thread)
 	if err != nil {
 		return page, fmt.Errorf("list canonical Channel Messages: %w", err)
 	}
@@ -239,10 +272,47 @@ func (store *Store) ListChannelMessages(
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return goldenpath.MessagePage{}, fmt.Errorf("commit list Channel Messages: %w", err)
-	}
 	return page, nil
+}
+
+func (store *Store) GetMessageStartedThread(
+	ctx context.Context, principal authz.Principal, channelID, messageID string,
+) (thread *goldenpath.SubjectProjection, err error) {
+	if err := principal.ValidateUser(); err != nil {
+		return nil, err
+	}
+	tx, err := store.beginAdmission(ctx, principal, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return nil, fmt.Errorf("begin Message started Thread lookup: %w", err)
+	}
+	defer rollback(ctx, tx, &err)
+	source, err := readableMessage(ctx, tx, principal, messageID)
+	if err != nil {
+		return nil, err
+	}
+	if source.channelID != channelID {
+		return nil, authz.ErrNotFound
+	}
+	var threadID string
+	err = tx.QueryRow(ctx, `
+		SELECT link.from_id FROM radishnexus.entity_links AS link
+		JOIN radishnexus.threads AS thread ON thread.workspace_id = link.workspace_id AND thread.id = link.from_id
+		WHERE link.workspace_id = $1 AND link.to_type = 'message' AND link.to_id = $2
+		  AND link.from_type = 'thread' AND link.relation_type = 'started-from' AND link.state = 'active'
+		  AND thread.origin_channel_id = $3
+	`, principal.WorkspaceID, messageID, channelID).Scan(&threadID)
+	if err == nil {
+		thread, err = visibleSubjectProjection(ctx, tx, principal, entityref.Ref{Type: "thread", ID: threadID})
+		if err != nil && !errors.Is(err, authz.ErrNotFound) {
+			return nil, err
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("look up Thread started from Message: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit Message started Thread lookup: %w", err)
+	}
+	return thread, nil
 }
 
 func (store *Store) StartThreadFromMessage(
@@ -253,7 +323,7 @@ func (store *Store) StartThreadFromMessage(
 		return thread, err
 	}
 
-	tx, err := store.pool.Begin(ctx)
+	tx, err := store.beginAdmission(ctx, command.Principal, pgx.TxOptions{})
 	if err != nil {
 		return thread, fmt.Errorf("begin start Thread transaction: %w", err)
 	}
@@ -312,8 +382,8 @@ func (store *Store) StartThreadFromMessage(
 	if command.Visibility == "restricted" {
 		_, err = tx.Exec(ctx, `
 			INSERT INTO radishnexus.thread_memberships (
-				workspace_id, thread_id, user_id, created_at
-			) VALUES ($1, $2, $3, $4)
+				workspace_id, thread_id, user_id, created_at, management_role
+			) VALUES ($1, $2, $3, $4, 'manager')
 		`, command.Principal.WorkspaceID, command.ThreadID,
 			command.Principal.ID, command.OccurredAt)
 		if err != nil {

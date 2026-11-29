@@ -6,7 +6,7 @@
 - 基于原生 `pgx/v5`、连续编号与 SHA-256 漂移检测的显式 PostgreSQL migration；
 - Channel / Message / messaging-origin Thread 的正式 schema、权限和幂等 application service；
 - 权限过滤、稳定 keyset 分页的 Project / Channel 发现和 canonical Channel Message application query；
-- Thread → Decision → Ticket 的幂等 application service 与 immutable command receipt；
+- Thread → Decision、Decision 或 Message → Ticket 的幂等 application service 与 immutable command receipt；
 - 受控 Jenkins HMAC delivery → 完成态 CI Run 的 HTTP adapter、application service 与有限重试发送命令；
 - 独立 Jenkins 快照持久发送 worker、重启预算、精确恢复与双边确认后的显式 payload 清理；
 - 显式授权用户记录终态 staging Deployment 的 application service、Session 目标查询 / 写入与精确重试 receipt；
@@ -14,7 +14,7 @@
 - 与业务状态同事务写入的不可变领域事件与 Outbox 投递状态；
 - 正式 Component、CI Run 与不可变 inbound delivery receipt schema；
 - 正式 Environment、环境级部署授权与不可变 Deployment schema；
-- 在业务事务内正常更新、并可从领域事件原子重建的 Activity projection version 5；
+- 在业务事务内正常更新、并可从领域事件原子重建的 Activity projection version 17；
 - 为 Thread、Decision、Ticket、Document、CI Run 和 Deployment 返回 Current、Relations 和 Timeline 的权限过滤 Nexus View query；
 - 一次性本地管理员 bootstrap、Argon2id credential、账号锁定、opaque Session、CSRF digest 与当前 Workspace membership resolver；
 - 把已验证 Session 用户转换为 application `Principal` 的认证 adapter；
@@ -29,15 +29,15 @@
 - Repository 映射与 Component 人工关系、Ticket 与 Component 人工关系、精确解除和按当前权限过滤的双向分页；
 - PostgreSQL 17 同 major 的版本化备份、全新空目标恢复、migration 校验与 Activity 重建命令。
 
-公共 transport 已开放 `/api/v1/auth/sessions` 与 `/api/v1/auth/session` 的 login / resolve / logout 闭环、Deployment / CI Run Nexus View 读取、staging 目标查询与显式记录、Document 创建 / 读取 / 保存 / 恢复、单 Channel Message 历史 / 发送 / Message → Thread、单进程 Message SSE、Thread → Decision → Ticket 协作短请求、Repository 配置 / 组件关系与 Ticket / Component 人工关联；同一个 Go server 从显式 Web build root 交付 authenticated shell 和已注册页面。认证入口要求精确 HTTPS public origin、精确 Host、显式可信代理链、客户端 IP 限流、受控 JSON、Secure Cookie 和 CSRF，不接受可信用户 Header、insecure Cookie 或 credentialed CORS。Jenkins 核心同样不读取请求或验证签名；只有完成来源认证、重放校验和字段映射的调用方才能构造 `VerifiedJenkinsDelivery`。inbound 与 collaboration command receipt 只保存规范化 SHA-256 和最终引用，不保存 Secret、原始 webhook body 或业务正文。
+公共 transport 已开放 `/api/v1/auth/sessions` 与 `/api/v1/auth/session` 的 login / resolve / logout 闭环、Deployment / CI Run Nexus View 读取、staging 目标查询与显式记录、Document 创建 / 读取 / 保存 / 恢复、单 Channel Message 历史 / 发送 / Message → Thread、单进程 Message SSE、Thread → Decision → Ticket 协作短请求、Ticket 状态 / 负责人 / 优先级动作与 Project 工单筛选、Repository 配置 / 组件关系与 Ticket / Component 人工关联；同一个 Go server 从显式 Web build root 交付 authenticated shell 和已注册页面。认证入口要求精确 HTTPS public origin、精确 Host、显式可信代理链、客户端 IP 限流、受控 JSON、Secure Cookie 和 CSRF，不接受可信用户 Header、insecure Cookie 或 credentialed CORS。Jenkins 核心同样不读取请求或验证签名；只有完成来源认证、重放校验和字段映射的调用方才能构造 `VerifiedJenkinsDelivery`。inbound 与 collaboration command receipt 只保存规范化 SHA-256 和最终引用，不保存 Secret、原始 webhook body 或业务正文。
 
 Channel / Message migration 006 固化 Channel membership、Message 不可变和幂等唯一范围、同 Channel reply、messaging-origin Thread 的 `origin_channel_id` 与唯一 `started-from` Message 来源；创建 Message 或 Thread 时，业务事实、安全最小化事件与 `realtime-dispatcher` Outbox 在同一事务提交。canonical query 返回最新一页并按 `(created_at, message_id)` 以 exclusive keyset 向更旧内容翻页，先过滤当前不可读 Thread 回复，且不返回 `client_operation_id`。短请求用版本 1 opaque cursor 封装 keyset；正式 SSE 另用绑定当前进程 generation 与 Channel scope 的有界 opaque cursor，只缓存 Message ID，并在每次发送和 heartbeat 重新验证 Session、Workspace、Channel 与 Thread 权限。两种 cursor 都不是授权能力，SSE 丢失或重启必须回到 canonical history。
 
 collaboration migration 007 以 `(workspace, actor, command, target, client_operation_id)` 固化 Proposed Decision、Decision acceptance 与 Ticket 创建的幂等范围。首次命令在同一事务写入 immutable receipt、业务状态、关系、事件和 Outbox；相同 canonical payload 返回原结果，变化重放冲突。每次 retry 仍重新授权，receipt 不进入领域事件、Activity、普通 DTO 或客户端可见状态，但属于必须备份恢复的权威事实。
 
-协作 Nexus View 的 readable relation 明确 `direction: outgoing | incoming`，支持 Thread 发现后续 Decision、Decision 发现后续 Ticket；不可读反向目标完全隐藏，原 evidence 占位不带方向。完整合同、全量关系读取限制与 Go / Web 同步升级要求见 [ADR-0022](../docs/adr/0022-transactional-activity-and-incoming-relations.md)。
+协作 Nexus View 的 readable relation 明确 `direction: outgoing | incoming`，支持 Thread 发现后续 Decision、Decision 发现后续 Ticket；不可读反向目标完全隐藏，原 evidence 占位不带方向。旧详情继续提供完整关系，新 Web 通过精简详情和独立关系页读取。 [反向关系](../docs/adr/0022-transactional-activity-and-incoming-relations.md) · [核心关系分页](../docs/adr/0058-nexus-view-relation-pagination.md)
 
-当前 Activity 白名单包含 `project.created`、`channel.created`、`decision.proposed`、`decision.accepted`、`ticket.created`、`ci-run.recorded`、`deployment.recorded`、`document.created`、`document.revised`、`component.created`、`environment.created`、`repository.created`、`component.repository-linked`、`component.repository-unlinked`、`ticket.component-linked` 和 `ticket.component-unlinked`。正常写入在同一事务投影，并将对应 `activity-projector` delivery 标记完成；命令成功返回后的重新读取立即可见，投影错误整单回滚。重建通过 `postgres.Store.RebuildActivityProjection` 显式触发，先锁定投影表再取得源事件快照，不依赖 Outbox 投递状态；当前不需要常驻 projector worker。Activity 只保存引用和状态等最小安全事实；Nexus View 在读取时按当前权限重新解析 subject，不能读取的目标只形成通用 restricted 占位。
+Activity 17 投影覆盖 Decision 的提案、接受、拒绝、替代及复核，也覆盖工单状态、负责人、优先级、截止日期、执行讨论、分类及构建关联。正常写入在同一事务投影，并将对应 `activity-projector` delivery 标记完成。命令成功返回后可重新读取，投影错误会回滚整单。显式重建先锁定投影表，再读取源事件和导入历史快照。Nexus View 按当前权限解析投影目标，复核历史和工单构建关联历史经专用入口按当前权限过滤。 [投影实现](internal/goldenpath/postgres/activity.go) · [复核合同](../docs/adr/0050-decision-manual-review.md)
 
 CI Run 的 M0 用户读取由所属 Component 控制：同一 Workspace 的活跃成员可读，非成员、暂停成员和跨 Workspace 主体得到 not-found；owner Team 和 Jenkins source 都不授予读取权。CI Run Current 返回 status、受控时间、当前 Component 与按当前 Repository 权限过滤的 checkout 摘要，Timeline 隐藏 plugin/source ID，并且不返回 external run key、receipt、digest、Secret、原始 payload 或外部 URL。该 query 已按 ADR-0029 接入 Session 作用域的正式 HTTP DTO 与 Web 页面。
 
@@ -45,7 +45,7 @@ staging Deployment 只记录外部已经完成的终态事实，不执行部署�
 
 Deployment 的 M0 读取与写授权分离：同一 Workspace 的 active 成员只有同时能读取目标 Environment 与来源 CI Run 时才可读取；非成员、暂停成员和跨 Workspace 主体得到 not-found，Environment 归档不隐藏既有历史。Current 只返回终态、受控时间、Environment 与来源 CI Run；Relations 和 Timeline 复用当前权限，不返回 authorization ID、调用 source、Jenkins receipt、digest、Secret、原始 payload 或外部 URL。该 query 已通过独立公共 DTO 开放为第一个只读业务端点；环境授权管理入口已按 ADR-0032 接通；production、审批、回滚和执行引擎仍未建立。
 
-本地认证以规范化私有邮箱、Argon2id verifier、5 次失败后 15 分钟账号锁定和 24 小时绝对有效的服务端 Session 为基线。数据库只保存 Session / CSRF token 的 SHA-256 digest；Session 不固定 Workspace，业务调用必须以当前 active membership 解析 `VerifiedUser`。登录 transport 另按客户端 IP 每分钟限制 5 次尝试、每进程最多并发 4 个密码校验并有界跟踪 4096 个客户端；多副本或公网部署仍必须在 reverse proxy / gateway 增加全局限流。成员准入使用一次性邀请；OIDC 状态与外部绑定事务已实现，真实 provider adapter 按当前计划延后，Radish 登录保持关闭。密码重置与 MFA 尚未建立。不可读资源由 application service 返回 `not found`，Deployment handler 还会把不可用 membership 收敛为同形 `not_found`。
+本地认证以规范化私有邮箱、Argon2id verifier、5 次失败后 15 分钟账号锁定和 24 小时绝对有效的服务端 Session 为基线。数据库只保存 Session / CSRF token 的 SHA-256 digest；Session 不固定 Workspace，业务调用必须以当前 active membership、生命周期代次与 Session 有效起点解析 `VerifiedUser`，业务事务继续复查 Session 撤销和到期。登录 transport 另按客户端 IP 每分钟限制 5 次尝试、每进程最多并发 4 个密码校验并有界跟踪 4096 个客户端；多副本或公网部署仍必须在 reverse proxy / gateway 增加全局限流。成员准入使用一次性邀请；OIDC 状态与外部绑定事务已实现，真实 provider adapter 按当前计划延后，Radish 登录保持关闭。密码重置与 MFA 尚未建立。不可读资源由 application service 返回 `not found`，Deployment handler 还会把不可用 membership 收敛为同形 `not_found`。
 
 ## 存活与业务就绪
 
@@ -94,7 +94,7 @@ python3 -c 'import getpass,json; print(json.dumps({"email":getpass.getpass("Emai
 
 [ADR-0041](../docs/adr/0041-controlled-local-account-recovery.md) 的 `nexus-account-recover` 是显式部署运维命令，常驻 server 不装配恢复 HTTP / Web 路由。仅支持已有 active 账户及 active、已映射邮箱的本地凭证；disabled、OIDC-only、legacy 未映射、目标不存在或预期邮箱 / 密码版本不一致均拒绝。暂时锁定可在成功恢复时解除。操作者须拥有目标实例运维授权，独立核实账户归属，确认影响同一 user 的所有 Workspace；产品 owner 身份本身不提供这个权限。
 
-先部署匹配当前 migration 018（含 017 恢复审计）的服务与 operations 工件，显式迁移，再按 `inspect → apply → status` 使用。三个子命令均要求 `--request-stdin`，最多 8 KiB 的单个 UTF-8 JSON object；未知 / 重复字段、null、尾随 JSON、错误类型、未配对 surrogate 和不规范标识均拒绝。不得把邮箱或密码放进 shell 参数、环境变量、普通文件、历史或日志。Compose 的无回显操作示例见[部署说明](../deploy/README.md#本地账户受控恢复)。
+先部署匹配当前 migrations（含 017 恢复审计）的服务与 operations 工件，显式迁移，再按 `inspect → apply → status` 使用。三个子命令均要求 `--request-stdin`，最多 8 KiB 的单个 UTF-8 JSON object；未知 / 重复字段、null、尾随 JSON、错误类型、未配对 surrogate 和不规范标识均拒绝。不得把邮箱或密码放进 shell 参数、环境变量、普通文件、历史或日志。Compose 的无回显操作示例见[部署说明](../deploy/README.md#本地账户受控恢复)。
 
 | 命令 | JSON 字段 | 返回 |
 | --- | --- | --- |
@@ -152,7 +152,7 @@ go run ./cmd/nexus-identity-migrate --mapping-stdin < /path/to/private-identity-
 
 命令只处理尚未映射的旧凭证；重复邮箱、重复用户、无效邮箱或未知 / 已映射用户使整批回滚。它不重置密码、不激活禁用账户、不改变业务关联，不在成功或失败输出中打印邮箱。妥善删除不再需要的私有输入材料，不将其提交或放入可移植导出。
 
-新成员由 owner 在 `/account` 创建邀请码，24 小时内单次兑换为 `member`；兑换时重查创建者当前 active 账户、owner membership 和邀请绑定的 role_revision，旧任期邀请不会因重新接任而复活。已有账户应先登录再接受邀请；未登录创建账户时，重复邮箱只返回冲突，不把请求登录为已有用户。无公开注册或自动授予 Project / Environment 权限。
+新成员由 owner 在 `/account` 创建邀请码，24 小时内单次兑换为 `member`；兑换时重查创建者当前 active 账户、owner membership 和邀请绑定的 role_revision 与 lifecycle_revision，旧任期邀请不会因重新接任而复活。已有账户应先登录再接受邀请；未登录创建账户时，重复邮箱只返回冲突，不把请求登录为已有用户。无公开注册或自动授予 Project / Environment 权限。
 
 本地账户与邀请入口为 `GET /api/v1/auth/methods`、`GET /api/v1/auth/account`、`POST /api/v1/workspaces/{workspace_id}/invitations` 与 `POST /api/v1/auth/invitations/accept`；精确合同见 [ADR-0023](../docs/adr/0023-local-account-and-radish-oidc-login.md)。当前装配只开放本地方式，`methods` 的 `radish` 为 `false`；真实 OIDC provider 与 Radish 联调属于未来规划，当前不新增相关依赖；测试 provider 只验证内部事务边界。
 
@@ -188,6 +188,7 @@ migration 018 与 Go / Web 配套升级，旧 schema readiness 不通过。角�
 - `/workspaces/{workspace_id}/documents/{document_id}`：文档阅读、编辑、预览、保存与历史恢复；
 - `/workspaces/{workspace_id}/projects/{project_id}/documents`：当前 Project 可读文档分页列表；
 - `/workspaces/{workspace_id}/projects/{project_id}/tickets`：当前 Project 可读工单分页列表；
+- `/workspaces/{workspace_id}/my-tickets`：当前 Workspace 分配给自己的待处理工单；
 - `/workspaces/{workspace_id}/projects/{project_id}/decisions`：当前 Project 可读决策分页列表；
 - `/prototype/nexus-view`：与真实入口隔离的静态代表状态检视器。
 
@@ -211,13 +212,17 @@ Deployment Nexus View 只读路由为：
 
 [ADR-0038](../docs/adr/0038-project-ticket-discovery.md) 增加 `GET /api/v1/workspaces/{workspace_id}/projects/{project_id}/tickets`，复用 `DiscoveryService`、repeatable-read 查询与同源 Session 边界。按 Ticket 的 governing Project 当前权限发现，来源 Thread 权限不决定 Ticket 可读性；restricted Project 不允许 owner 绕过 membership，归档仍可读。
 
-响应为 `data.items[{ref,title,status}] / next_cursor`，接受 ADR-0039 的四状态，不展开来源或返回总数。仅接受 `limit`（默认 25、最大 50）与作用域绑定的 `after`，稳定 Ticket ID 升序、排他边界；不与 Component 反向列表共享 cursor。非法状态或数据拒绝整页，不静默筛除。不可读为 404、失效 Session 为 401，所有响应沿用 `private, no-store` 与 `Vary: Cookie`。现有索引满足本轮代表性查询，无新增 migration、依赖或写命令；查询与验收证据见[实施记录](../docs/status/reviews/2026-10-13-project-ticket-discovery.md)。
+响应为 `data.items[{ref,title,status,assignee,priority}] / next_cursor`，其中负责人摘要按 ADR-0046 返回 null 或最小身份；接受 ADR-0039 的四状态，不展开来源或返回总数。接受 `limit`（默认 25、最大 50）、`after` 及 ADR-0047 的 `status / assignee / priority` 三组单选 AND 条件；Ticket v2 cursor 绑定操作者、作用域与规范筛选，旧 Ticket cursor 明确失效。稳定 Ticket ID 升序、排他边界；不与 Component 反向列表共享 cursor。非法状态或数据拒绝整页，不静默筛除。不可读为 404、失效 Session 为 401，所有响应沿用 `private, no-store` 与 `Vary: Cookie`。原发现切片复用既有索引；负责人摘要由 migration 021 配套补充，原查询与验收证据见[实施记录](../docs/status/reviews/2026-10-13-project-ticket-discovery.md)。
+
+## Workspace 我的工单
+
+`GET /api/v1/workspaces/{workspace_id}/my-tickets` 分页读取当前 Workspace 中分配给登录用户、属于活跃可读 Project 的待处理工单。响应展示工单标题、状态、优先级和所属 Project，接受 `limit / after`。筛选、游标和兼容约定见 [ADR-0052](../docs/adr/0052-workspace-my-tickets.md#http-合同)。
 
 ## Project 决策只读发现
 
 [ADR-0040](../docs/adr/0040-project-decision-discovery.md) 增加 `GET /api/v1/workspaces/{workspace_id}/projects/{project_id}/decisions`。复用 `DiscoveryService`、同源 Session 与 repeatable-read 事务；按 governing Project 当前权限读取，与 evidence Thread / origin Channel 的可读性独立。active Workspace 成员可读 workspace 可见项目，restricted Project 必须有当前 membership，owner 不穿透；归档仍可读。
 
-响应仅为 `data.items[{ref,title,status}] / next_cursor`，title 保留 question 原文，状态严格为 `proposed / accepted`。仅接受 `limit`（默认 25、最大 50）与 `after`；v1 cursor 绑定 Workspace、Project、kind=`decision`，按稳定 ID 升序、排他边界翻页，不与其他列表互用。待返回页含非法状态、ref、问题或顺序时整页失败；不以状态过滤隐藏异常。列表不展开来源、结论、理由、能力或计数，不改变业务事实。401 / 404、错误 envelope、`private, no-store` 与 `Vary: Cookie` 沿用发现合同。
+响应为 `data.items[{ref,title,status}] / next_cursor`，title 保留 question 原文。查询接受 `limit`（默认 25、最大 50）、`after` 和可选的单一 `status`（`proposed / accepted / rejected / superseded`）。每页按当前状态筛选，再按稳定 ID 升序取数，游标边界排他。省略筛选沿用原 v1 游标。指定筛选时，游标同时绑定 Workspace、Project、列表类型和状态，混用返回 400。待返回页的状态、ref、问题或顺序违反合同时整页失败。401 / 404、错误 envelope、`private, no-store` 与 `Vary: Cookie` 沿用发现合同。[ADR-0063](../docs/adr/0063-project-decision-status-filter.md)
 
 独立查询测量支持本片不新增索引或 migration，无依赖和写入协议变化；规模、权限与浏览器证据见[实施记录](../docs/status/reviews/2026-10-18-project-decision-discovery.md)。
 
@@ -227,11 +232,13 @@ Deployment Nexus View 只读路由为：
 
 - `GET /api/v1/workspaces/{workspace_id}/channels/{channel_id}/messages`：读取 canonical history，`limit` 缺省 `50`、范围 `1..100`，可用版本化 opaque `before` cursor 向更旧消息翻页；
 - `POST /api/v1/workspaces/{workspace_id}/channels/{channel_id}/messages`：用 `client_operation_id`、`body` 和可选 `thread_id` 创建 Message，首次返回 `201`，完全相同重试返回 `200`，变化重放返回 `409`；
+- `GET /api/v1/workspaces/{workspace_id}/channels/{channel_id}/messages/{message_id}/threads` 按当前读权返回这条消息发起的讨论。源消息可读且没有可打开的讨论时返回 `{"data":{"thread":null}}`。源消息不可读或不在路径内时返回 `404`。[ADR-0060](../docs/adr/0060-message-started-thread-lookup.md)
+- `GET /api/v1/workspaces/{workspace_id}/channels/{channel_id}/threads` 在频道内按当前源消息和目标 Thread 的双端读权分页，默认 25 条。私密回复还要检查所属讨论，翻页失去频道访问权返回 `404`。[ADR-0061](../docs/adr/0061-channel-thread-discovery.md)
 - `POST /api/v1/workspaces/{workspace_id}/channels/{channel_id}/messages/{message_id}/threads`：用 `title` 和 `project / restricted` visibility 从路径 Channel 内的 Source Message 创建 Thread。
 
-三个路由均通过当前 Session 与 Workspace / Channel / Thread 权限；两个 POST 还同时要求精确 `Origin`、CSRF Cookie / Header 一致和数据库 CSRF digest。成功与错误统一使用 `Cache-Control: private, no-store` 和 `Vary: Cookie`；显式 DTO 不返回 `client_operation_id`、membership、事件或内部 keyset。完整 cursor、JSON 上限、状态码、最小化和跨 Channel 来源边界见 [ADR-0018](../docs/adr/0018-session-scoped-channel-message-transport.md)。
+上述读写均通过当前 Session 与 Workspace / Channel / Thread 权限；两个 POST 还同时要求精确 `Origin`、CSRF Cookie / Header 一致和数据库 CSRF digest。成功与错误统一使用 `Cache-Control: private, no-store` 和 `Vary: Cookie`；显式 DTO 不返回 `client_operation_id`、membership、事件或内部 keyset。完整 cursor、JSON 上限、状态码、最小化和跨 Channel 来源边界见 [ADR-0018](../docs/adr/0018-session-scoped-channel-message-transport.md)。
 
-同源 Web Shell 已把这三个短请求接入 canonical Channel 页面。浏览器会在模糊发送失败后为未变化正文保留同一幂等键；Session 失效回到登录态，后续 `404` 清除已显示正文。production Web handler 只额外开放精确 Channel 页面路径，不把未知嵌套路由变成任意 SPA fallback。
+同源 Web Shell 已把这些短请求接入 canonical Channel 页面。浏览器会在模糊发送失败后为未变化正文保留同一幂等键；Session 失效回到登录态，后续 `404` 清除已显示正文。production Web handler 只额外开放精确 Channel 页面路径，不把未知嵌套路由变成任意 SPA fallback。
 
 ## Channel Message 实时增量
 
@@ -254,9 +261,37 @@ Deployment Nexus View 只读路由为：
 - `POST /api/v1/workspaces/{workspace_id}/decisions/{decision_id}/tickets`；
 - `GET /api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/nexus-view`。
 
-三个 GET 每次重新检查当前 Workspace、Project、Channel 与 restricted Thread 权限；三个 POST 还要求精确 Origin、double-submit + 存储态 CSRF。写请求携带 printable ASCII `client_operation_id`；首次 Decision / Ticket 创建返回 `201`，精确重试返回 `200`，变化重放返回 `409`。acceptance 只允许 decider / admin、要求当前可读全部 evidence 和显式 `confirmed=true`，首次与精确重试均返回 `200`。
+首批三个 GET 每次重新检查当前 Workspace、Project、Channel 与 restricted Thread 权限；首批三个 POST 还要求精确 Origin、double-submit + 存储态 CSRF，后续 rejection / supersession 复用相同边界。写请求携带 printable ASCII `client_operation_id`；首次 Decision / Ticket 创建返回 `201`，精确重试返回 `200`，变化重放返回 `409`。acceptance 只允许 decider / admin、要求当前可读全部 evidence 和显式 `confirmed=true`，首次与精确重试均返回 `200`。
 
 Thread DTO 只通过结构化 ref 返回 origin Channel 和 `started-from` Message，不返回 Message 正文；Decision restricted evidence 只形成无类型、ID、关系名、标题和时间的占位；Ticket 通过 `implements` 保留 Source Decision。所有响应均为 `private, no-store`，不返回 receipt、digest、operation ID、角色、membership、事件或 Outbox。完整边界见 [ADR-0019](../docs/adr/0019-session-scoped-thread-decision-ticket-transport.md)。同源 Web Shell 已接入三个 canonical 页面与对应写动作；production Web handler 只开放精确协作路径，未知或多余嵌套路由继续 `404`。
+
+## Decision 最小拒绝
+
+[ADR-0048](../docs/adr/0048-decision-lifecycle-and-rejection.md)增加 `POST /api/v1/workspaces/{workspace_id}/decisions/{decision_id}/rejection`，严格必填 client_operation_id、rejection_reason、confirmed=true；理由 trim 后保存为纯文本，原始值上限 32 KiB、body 64 KiB。当前 active Project 的 decider / admin 且全部 evidence 可读才可拒绝；accepted 不能拒绝，rejected 不重新打开或修改理由，不影响已有 Ticket / Document。
+
+接受 / 拒绝共用授权、Decision 排他锁和原子 receipt / 事件 / Outbox / Activity。旧 acceptance body / digest 保留，精确重试先复核当前权限；新提案返回 proposed，提案重试返回同一 Decision 的真实当前状态。新决定时间在锁内取数据库时间，旧事件和时间不重写。
+
+ADR-0048 引入必填 nullable rejection_reason 和三状态；schema 1 decision.rejected 只含 status、无 subject、只投影到 Decision，理由不进入事件。该切片的原始验证见[实施记录](../docs/status/reviews/2026-11-02-decision-rejection.md)，当前完整 DTO、版本及兼容增量以下节为准。
+
+## Decision 最小替代
+
+[ADR-0049](../docs/adr/0049-decision-supersession.md) 增加 `POST /api/v1/workspaces/{workspace_id}/decisions/{old_decision_id}/supersession`。严格六字段：client_operation_id、replacement_decision_id、base_decision_revision、base_replacement_revision、supersession_reason、confirmed=true；body 64 KiB，理由按 Go TrimSpace 规范化，原始与规范值均不超过 32 KiB、有效 Unicode 且无 NUL。双方必须为同 Project 的不同 accepted Decision，当前 active decider / admin 且双方全部 evidence 可读；按 ID 排序锁住双方，单链无分叉、无环，不允许撤销或改写。
+
+完整 Decision DTO 包含必填 decision_revision 和 proposed / accepted / rejected / superseded。proposed 为 1、接受 / 拒绝为 2，替代双方各 +1；原接受内容、deciders 与 decided_at 保留。Nexus View 六能力为 accept / reject / create_ticket / supersede / retry_decision / retry_ticket_creation，后两项只服务页面内已有的未知原请求。原 acceptance body / digest 不变，精确重试可返回当前 superseded；原 Ticket 创建 receipt 先于新请求 accepted 资格检查，已有 Ticket / Document 独立维护。
+
+200 替代响应只返回原操作的双方 ref、relation ref、规范理由、双方前后版本和时间，不冒充当前快照。原子写入旧状态、双方版本、不可变 link / metadata、receipt、单条 schema 1 decision.superseded、Outbox 和双方 Activity；理由只在双方均可读的 relation 返回，不复制到事件。正常投影、导入和重建复用相同分支。
+
+migration 024 / Activity 12 / 默认 v5 包须与 Go / Web / CLI 配套停写升级；严格读取 v1～v4，旧版本与 Link 理由在内部转换，不改源 digest。023 备份须以匹配工件恢复全新空目标，再显式迁移。原生 / 导入继续替代、整库恢复与 CLI 验证见[实施记录](../docs/status/reviews/2026-11-02-decision-supersession.md)。
+
+## Decision 最小人工复核
+
+`GET /api/v1/workspaces/{workspace_id}/decisions/{decision_id}/reviews` 返回按当前证据权限过滤的历史和 `next_after`。同一路径的 `POST` 记录人工复核，首次成功返回 201，精确重试返回 200。接受版本、补充 Thread、说明、结论和显式确认按严格合同校验。人工复核首次交付采用 schema 025、Activity 13 和 v6，上线时须配套 Go、Web 与 CLI。 [ADR-0050](../docs/adr/0050-decision-manual-review.md)
+
+## Ticket 最小负责人
+
+[ADR-0046](../docs/adr/0046-ticket-assignee.md) 由 `TicketAssignmentService` 承载 Ticket 作用域的读取、候选分页和显式写入。详情支持设置、改派、清空、由我负责及原操作重试；Project 列表显示相同摘要。仅 open / in-progress 接受新分配，关闭工单保留责任；成员暂停、退出或失权显示不可执行，不自动清空或授予权限。
+
+migration 021 与 Activity v9 配套部署；负责人字段和不可变历史随备份恢复。当前源码默认导出 `project-collaboration-v9`，严格读取 v1～v8；历史身份不绑定登录账户。接口字段、并发代次和精确重试见 ADR，验收范围见[本轮记录](../docs/status/reviews/2026-10-28-ticket-assignee.md)。
 
 ## Ticket 最小状态流转
 
@@ -271,6 +306,24 @@ migration 016 只为合法旧 open 基线建立版本 1，不虚构事件；异�
 [ADR-0026](../docs/adr/0026-foundation-configuration-and-membership.md) 给出专用 API 路由、严格字段、角色与成员边界。migration 009 新增不可变配置 Audit / receipt，纳入备份与恢复；业务对象仍沿用既有表。`ConfigurationService` 负责规范化命令，PostgreSQL 事务重新验证当前权限并按 Project 串行配置；撤权清理下属显式授权，旧 receipt 不重新授予权限。Project / Channel 创建事件与 Activity 同事务更新，成员明细不进入普通读取。
 
 首次初始化可使用上文 `nexus-bootstrap`，或按 [ADR-0027](../docs/adr/0027-first-visit-administrator-setup.md) 配置 `RADISHNEXUS_SETUP_CODE_FILE`，通过 `GET /api/v1/setup` 和 `POST /api/v1/setup` 完成网页初始化。均创建 Workspace owner，复用唯一 bootstrap 事务锁，不建立全局超级权限或默认业务对象。Secret 文件须为绝对路径，保存 32 随机字节的 43 字符 base64url 编码；启动读取失败或格式错误直接失败。未配置且无账户时返回 unavailable，已有账户始终 complete。readiness 错误不能当作空实例；POST 同源、限流、4 KiB 严格正文，成功后由用户正式登录。
+
+## 成员生命周期与管理交接
+
+[ADR-0045](../docs/adr/0045-membership-lifecycle-and-management-handoff.md) 与 migration 020 增加 `ManagementService`、专用 HTTP handler 和 Workspace 事务准入。Workspace owner 可暂停 / 恢复 / 移除成员、签发绑定本人及退出代次的再邀请；Project admin 与可读私密对象的局部 manager 可管理本作用域成员和交接责任。没有 Workspace owner 对私密内容的绕过。
+
+路由基于 `/api/v1/workspaces/{workspace_id}`，Workspace 使用 `/management`，Project / Channel / Thread 分别使用 `/{collection}/{id}/management`；每个作用域提供 `members / candidates / audit` GET，以及动作的 `/{action}/preview` 和 `/{action}` POST。Workspace 另有本人 `responsibilities` GET。精确动作、必填 JSON、计划字段和枚举见 [ADR 路由附表](../docs/adr/0045-membership-lifecycle-and-management-handoff.md#已实现的路由与严格-dto)。原成员 PUT / DELETE 返回 410，避免旧无确认写路径绕开新合同；对象创建与原只读合同保留。
+
+apply 只接受已确认 proposal、UUID operation ID 与计划摘要；等待后重新核对所有可见代次与管理责任，变更、Deployment 撤销、Audit / receipt 同事务提交。503 未确认时用原 operation 查询 `/api/v1/auth/management-results/{workspace_id}/{client_operation_id}`；本人退出后可凭有效全局 Session 查询固定历史摘要。邀请明文仅首次返回，查询与重试不重放 token。
+
+暂停保留尚存协作授权，正式退出清空对象授权，二者均撤销 Deployment 授权；恢复及再加入要求重新认证。本 Workspace 的旧 Session 永久失效，其他 Workspace 继续可用；Session context 标记 `requires_authentication`，不伪造全账户退出。普通业务共享、权限写入排他 Workspace 协调，schema 锁在前，5 秒锁等待；SSE 每次输出与 15 秒 heartbeat 复权。
+
+`./scripts/check-server-membership.sh` 运行隔离 PostgreSQL 专项；`--browser-review` 构建并冻结对应 Web 产物，启动本轮回环 HTTPS fixture，使用状态文件中的完成标记结束并自动清理。只使用已安装镜像 / 依赖，不操作真实数据或系统信任。正式验证记录见[实施记录](../docs/status/reviews/2026-10-24-membership-lifecycle.md)。
+
+## Project 上下文包
+
+[ADR-0044](../docs/adr/0044-portable-project-context-package.md) 的 migration 019、`internal/contextpackage`、`goldenpath.ContextService` 与受认证 HTTP 入口提供单 Project 协作导出 / 空业务实例导入。`go build ./cmd/nexus-context` 构建独立 CLI，使用 HTTPS Session 和私有凭据文件，不读取数据库 DSN；操作、协议路由和限制见[迁移手册](../deploy/context-package.md)。该 CLI 当前面向 macOS / Linux，不包含在 Compose operations 工件中。
+
+历史身份不可登录，初始 Project restricted 并仅授予导入负责人；真实导入操作与源事实分开保存。来源 API 先验证当前对象读取权限，Web 仅展示安全导入标识。当前默认导出 v9，严格读取 v1～v8。Activity 17 支持权威协作历史的重建，导入历史、映射和审计随整库备份保存。具体取回范围见迁移手册。 [v9 格式与恢复](../deploy/context-package.md) · [首片隔离验收](../docs/status/reviews/2026-10-24-portable-context-package.md) · [v5 替代历史证据](../docs/status/reviews/2026-11-02-decision-supersession.md) · [v6 复核往返与恢复证据](../docs/status/reviews/2026-11-08-decision-manual-review.md)
 
 ## 最小备份与恢复
 
@@ -304,7 +357,7 @@ go run ./cmd/nexus-restore --input /path/to/completed-backup-directory
 
 ## 最小 Markdown Document
 
-[ADR-0028](../docs/adr/0028-minimal-markdown-document.md) 的正式实现由 `goldenpath/DocumentService`、PostgreSQL store 和 `httptransport/DocumentHandler` 承载。migration 010 注册 Document / Ticket `relates-to`，新增 `documents` 与不可变 `document_revisions`，扩展既有协作 receipt 的 `result_revision`。两表与 receipt 都属于备份权威事实；Document 切片将 Activity projection 升至版本 2；当前已由 ADR-0039 扩展为版本 7，新增事件可全量重建，旧投影不改变原有语义。升级需要显式迁移并配套更新 Go / Web，无跨 schema 兼容窗口。
+[ADR-0028](../docs/adr/0028-minimal-markdown-document.md) 的正式实现由 `goldenpath/DocumentService`、PostgreSQL store 和 `httptransport/DocumentHandler` 承载。migration 010 注册 Document / Ticket `relates-to`，新增 `documents` 与不可变 `document_revisions`，扩展既有协作 receipt 的 `result_revision`。两表与 receipt 都属于备份权威事实。Document 切片引入 Activity projection 版本 2，文档事件可从领域事件全量重建。升级需要显式迁移并配套更新 Go / Web，无跨 schema 兼容窗口。[当前投影版本](internal/goldenpath/query.go)
 
 所有端点在 `/api/v1/workspaces/{workspace_id}` 下，要求当前 Session 与 Workspace membership；POST 另要求同源 CSRF。查询返回 `private, no-store`，不能通过引用授予权限。
 
@@ -353,7 +406,7 @@ migration 011 扩展既有协作 receipt 的 CHECK，保留 revision 合同。re
 
 migration 012 保留 revoked 授权，重新授予追加新 ID 与 generation，并保持每个环境 / 用户至多一条 active 记录。历史 Deployment 始终关联原授权；旧授予或撤销 receipt 不重新改变权限。事务按账户、membership、Environment、授权记录的顺序加锁；Deployment 同步重查账户状态。撤销允许清理 archived staging 与失效成员，production 不开放管理写入。
 
-创建对象、Audit、receipt、领域事件、Outbox 和 Activity 同事务提交；授权只进入窄 Audit。此切片将 Activity projection 从 2 升至 3，新增 `component.created` / `environment.created`，migration 将现有 v2 投影标为 v3，重建与恢复继续从领域事件生成。当前版本已由 ADR-0034 扩展为 5；不补造历史对象创建事件。全代次授权、成功 Audit / receipt 与旧 Deployment 引用属于既有备份权威表；升级必须显式迁移，旧二进制拒绝新 schema，不能删历史授权降级。
+创建对象、Audit、receipt、领域事件、Outbox 和 Activity 同事务提交，授权只进入窄 Audit。此切片将 Activity projection 从 2 升至 3，新增 `component.created` / `environment.created`。migration 将既有 v2 投影标为 v3，重建与恢复只依据实际记录的领域事件。全代次授权、成功 Audit / receipt 与旧 Deployment 引用属于既有备份权威表。升级必须显式迁移，旧二进制拒绝新 schema，不能删历史授权降级。
 
 
 ## Repository 映射与 Component 关联
@@ -384,3 +437,40 @@ Session API 位于 `/api/v1/workspaces/{workspace_id}`：
 写入要求 `client_operation_id` 与 `confirmed=true`，关联另带 `component_id`；严格 JSON 上限 8 KiB。返回 `{link_id,applied:true}`，首次关联 201、重试及解除 200。关系列表默认 25、最大 50，按目标 ID 排序，反向先过滤当前不可读 Ticket，再占页配额和生成作用域游标；不返回隐藏目标或总数。Ticket 列表返回 `capabilities.can_link`，各项包含 `can_unlink`。
 
 migration 014 增加 `ticket --affects--> component`、来源约束、active 唯一 / 反向索引与精确协作 receipt 来源校验。Activity v5 只把两类关系事件投影到 Ticket，字段为 `relation_state`，不改 Ticket `status`、来源 Decision 或更新时间。关系、receipt、事件、Outbox、Activity 同事务；恢复权威表后显式重建投影。Go / schema / Web 配套升级，旧二进制 readiness 拒绝新 schema。自动化与浏览器证据边界见[实施记录](../docs/status/reviews/2026-10-06-ticket-component.md)。
+
+
+## Ticket 最小优先级与筛选
+
+[ADR-0047](../docs/adr/0047-ticket-priority-and-filtering.md) 定义固定五级优先级，旧行和新工单为 unset / 1。`GET / POST /api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/priority` 使用独立优先级版本与状态版本，沿用当前 Project 写权和精确 receipt；终态须先重新打开。migration 022 / Activity 10 / v3 包与 Go、Web、CLI 成套停写升级，旧工件不接受新 schema。旧 021 备份须用匹配工件恢复空目标后显式迁移。字段、严格查询与分页语义以 ADR 为准，验证见[实施记录](../docs/status/reviews/2026-10-28-ticket-priority.md)。
+
+
+## Ticket 最小截止日期
+
+[ADR-0053](../docs/adr/0053-ticket-due-date.md) 使用 `GET / POST /api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/due-date` 读取与写入可空日历日期。Project 工单、个人工单与 Ticket Nexus View 的 GET 使用 `include=due_date` 明确请求新增展示形状。migration 026、Activity 14 与 Project 上下文包 v7 配套交付。 [上下文迁移手册](../deploy/context-package.md#ticket-截止日期与-v7)
+
+
+## 消息转工单与执行讨论
+
+消息建单、来源定位、讨论回复与双向分页沿 [ADR-0054](../docs/adr/0054-message-to-ticket-and-execution-discussion.md) 的 Session API。配套 migration 027、Activity 15、上下文包 v8。使用本地 schema 026 工件复验备份后显式升级时，可从仓库根执行 `RADISHNEXUS_EXECUTION_LEGACY_REF=be1670c ./scripts/check-server-backup-restore.sh`。
+
+### 工单分类与项目内查找
+
+[ADR-0055](../docs/adr/0055-ticket-classification-and-project-search.md) 增加工单分类、项目标签目录以及类型、全匹配标签和字面标题筛选。分类写入与建单支持原操作重试。028、Activity 16、Web 和 v9 上下文包配套交付。本地验证 027 匹配工件的备份和恢复后升级可执行 `RADISHNEXUS_CLASSIFICATION_LEGACY_REF=85b0e52 ./scripts/check-server-backup-restore.sh`。
+
+### 工单与构建的可追溯关联
+
+[ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md) 增加 Ticket 与 Jenkins CI Run 的人工关联、解除与专用历史，CI Run 可分页反查当前可读 Ticket 和已有 staging 记录。029 与 Activity 17 配套。单 Project 取回沿 v9 的协作范围。可用 `RADISHNEXUS_CI_RUN_TRACE_LEGACY_REF=ad50ff1 ./scripts/check-server-backup-restore.sh` 验证本地 028 匹配工件恢复后升级。
+
+### 从原讨论追踪交付
+
+Thread 使用 `GET /api/v1/workspaces/{workspace_id}/threads/{thread_id}/delivery-tickets`，并在该路径下按工单分页读取 `/{ticket_id}/ci-runs`，按构建分页读取 `/{ticket_id}/ci-runs/{ci_run_id}/deployments`。每次读取在同一快照中复核当前 Session、Thread、工单来源和完整父级路径。失效路径返回 404。三页均只接受 `limit`、`after` 并使用 `private, no-store`。首次交付采用 schema 029、Activity 17 和单 Project v9。 [ADR-0057](../docs/adr/0057-thread-delivery-trace.md)
+
+### 协作 Nexus View 关系分页
+
+Thread、Decision 和 Ticket 的原 `nexus-view` 继续返回完整关系。通过 `relations=summary` 可独立精简关系并保留创建来源、直接替代关系和现有操作能力，再通过同一路径下的 `/relations` 读取关系页。分页使用 `limit` 和 `after`，可见边界失效返回 409。服务端每页重新校验 Session 和对象权限。 [ADR-0058](../docs/adr/0058-nexus-view-relation-pagination.md)
+
+schema 030 安装入向关系部分索引。复验 029 备份由匹配工件恢复到空目标并显式升级，可运行 `RADISHNEXUS_NEXUS_RELATIONS_LEGACY_REF=93c7095 ./scripts/check-server-backup-restore.sh`。 [升降级流程与证据](../docs/status/reviews/2026-11-15-nexus-view-relation-pagination.md#schema-030-升级与恢复)
+
+### 工单 Activity 历史分页
+
+Ticket 详情支持 `timeline=separate`，响应省略 `timeline` 并跳过全量历史查询。使用同一详情路径下的 `GET /timeline` 分页读历史，支持原有 `include` 组合、`limit` 和 `after`。默认 25 条，最多 50 条，按最近可读事件排序。 [ADR-0059](../docs/adr/0059-ticket-activity-pagination.md)

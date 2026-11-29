@@ -56,6 +56,7 @@
 | 核心对象、关系和权限语义 | [领域模型](docs/domain-model.md) |
 | Golden Path 与纵向原型 | [Golden Path](docs/golden-path.md) |
 | 架构、数据、事件和部署 | [总体架构](docs/architecture/overview.md) |
+| 模块全景、上下游与进度 | [架构与进度图](docs/architecture/architecture-map.html)，随相关变更同步，按[文档治理](docs/governance/documentation-governance.md#architecture-map)定期复核 |
 | 插件、Host API 和隔离 | [插件系统](docs/architecture/plugin-system.md) |
 | 路线图和阶段门槛 | [产品路线图](docs/roadmap.md) |
 | 分支、PR、CI 和 Ruleset | [仓库治理](docs/governance/repository-governance.md)、[ADR 0001](docs/adr/0001-branch-and-pr-governance.md) |

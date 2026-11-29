@@ -9,6 +9,10 @@ const ticket = {
   ref: { type: "ticket", id: "tkt_one" },
   title: "Work",
   status: "open",
+  assignee: null,
+  priority: "unset" as const,
+  due_date: null,
+  classification: { ticket_type: "unset", labels: [] },
 };
 function response(data: unknown, status = 200) {
   return new Response(JSON.stringify({ data }), {
@@ -33,11 +37,21 @@ describe("Project Ticket API", () => {
         signal,
       ),
     ).toEqual({
-      items: [{ id: "tkt_one", title: "Work", status: "open" }],
+      items: [
+        {
+          id: "tkt_one",
+          title: "Work",
+          status: "open",
+          assignee: null,
+          priority: "unset",
+          dueDate: null,
+          classification: { ticketType: "unset" as const, labels: [] },
+        },
+      ],
       nextCursor: null,
     });
     expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/workspaces/wrk_main/projects/prj_main/tickets?limit=25&after=opaque",
+      "/api/v1/workspaces/wrk_main/projects/prj_main/tickets?limit=25&after=opaque&include=due_date,classification",
       expect.objectContaining({
         method: "GET",
         credentials: "same-origin",
@@ -49,6 +63,8 @@ describe("Project Ticket API", () => {
   it("rejects unsupported states, private metadata and invalid pagination", async () => {
     for (const data of [
       { items: [{ ...ticket, status: "unknown" }], next_cursor: null },
+      { items: [{ ...ticket, priority: "p0" }], next_cursor: null },
+      { items: [{ ...ticket, priority: undefined }], next_cursor: null },
       {
         items: [{ ...ticket, ref: { type: "decision", id: "dec_one" } }],
         next_cursor: null,
@@ -105,5 +121,22 @@ describe("Project Ticket API", () => {
         projectTicketsClient.tickets("wrk_main", "prj_main"),
       ).rejects.toMatchObject({ status });
     }
+  });
+  it("sends the complete filter alongside a scoped cursor", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(response({ items: [], next_cursor: null }));
+    vi.stubGlobal("fetch", fetch);
+    await projectTicketsClient.tickets(
+      "wrk_main",
+      "prj_main",
+      "opaque",
+      undefined,
+      { status: "active", assignee: "me", priority: "unset" },
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/workspaces/wrk_main/projects/prj_main/tickets?limit=25&after=opaque&include=due_date,classification&status=active&assignee=me&priority=unset",
+      expect.objectContaining({ method: "GET" }),
+    );
   });
 });

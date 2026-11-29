@@ -25,12 +25,14 @@ const threadCurrent = {
 };
 
 const proposedDecision = {
+  decision_revision: 1,
   ref: { type: "decision", id: "dec_choice" },
   project: { type: "project", id: "prj_main" },
   question: "Adopt the collaboration boundary?",
   status: "proposed",
   outcome: null,
   rationale: null,
+  rejection_reason: null,
   proposer: { kind: "user", id: "usr_contributor" },
   deciders: [],
   decided_at: null,
@@ -41,8 +43,18 @@ const proposedDecision = {
 const acceptedDecision = {
   ...proposedDecision,
   status: "accepted",
+  decision_revision: 2,
   outcome: "Use the Session boundary.",
   rationale: "It preserves current authority.",
+  deciders: [{ kind: "user", id: "usr_decider" }],
+  decided_at: now,
+};
+
+const rejectedDecision = {
+  ...proposedDecision,
+  status: "rejected",
+  decision_revision: 2,
+  rejection_reason: "Reason",
   deciders: [{ kind: "user", id: "usr_decider" }],
   decided_at: now,
 };
@@ -91,6 +103,27 @@ describe("Collaboration API adapter", () => {
       "/workspaces/wrk_main/tickets/tkt_work",
     );
     expect(collaborationPagePath("wrong", "ticket", "tkt_work")).toBeNull();
+  });
+
+  it("accepts exactly one opaque source for a channel-origin Thread", () => {
+    const restricted = { visibility: "restricted" };
+    const parse = (relations: unknown[], current: unknown = threadCurrent) =>
+      parseCollaborationView(
+        { data: { current, relations, timeline: [] } },
+        "thread",
+        "thr_source",
+      );
+    expect(parse([restricted]).relations).toEqual([restricted]);
+    for (const relations of [
+      [],
+      [restricted, restricted],
+      [{ ...restricted, target: { type: "message", id: "msg_secret" } }],
+    ]) {
+      expect(() => parse(relations)).toThrow();
+    }
+    expect(() =>
+      parse([restricted], { ...threadCurrent, origin_channel: null }),
+    ).toThrow();
   });
 
   it("loads a messaging-origin Thread without accepting Message body", async () => {
@@ -239,6 +272,267 @@ describe("Collaboration API adapter", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("rejects malformed reasons locally and preserves normalized rejection retries", async () => {
+    setCSRFCookie();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    for (const reason of [
+      "",
+      " \n\u0085",
+      "bad\0",
+      "bad\ud800",
+      "bad\udc00",
+      "x".repeat(32769),
+    ]) {
+      await expect(
+        browserCollaborationClient.rejectDecision("wrk_main", "dec_choice", {
+          clientOperationID: "web:reject",
+          rejectionReason: reason,
+          confirmed: true,
+        }),
+      ).rejects.toMatchObject({ code: "invalid", status: 400 });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    for (const [raw, normalized] of [
+      ["\u0085 Reason 🥕 \u0085", "Reason 🥕"],
+      ["\ufeff", "\ufeff"],
+    ]) {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          data: { ...rejectedDecision, rejection_reason: normalized },
+        }),
+      );
+      const result = await browserCollaborationClient.rejectDecision(
+        "wrk_main",
+        "dec_choice",
+        {
+          clientOperationID: "web:reject",
+          rejectionReason: raw,
+          confirmed: true,
+        },
+      );
+      expect(result.rejectionReason).toBe(normalized);
+      expect(JSON.parse(fetchMock.mock.lastCall![1].body)).toEqual({
+        client_operation_id: "web:reject",
+        rejection_reason: raw,
+        confirmed: true,
+      });
+    }
+  });
+
+  it("reads rejected Decisions with opaque evidence and rejects incompatible capabilities", () => {
+    const parse = (current: unknown, capabilities: unknown) =>
+      parseCollaborationView(
+        {
+          data: {
+            current,
+            capabilities,
+            relations: [{ visibility: "restricted" }],
+            timeline: [],
+          },
+        },
+        "decision",
+        "dec_choice",
+      );
+    const capabilities = {
+      accept: false,
+      reject: false,
+      create_ticket: false,
+      supersede: false,
+      retry_decision: false,
+      review: false,
+      retry_ticket_creation: false,
+    };
+    expect(parse(rejectedDecision, capabilities).current).toMatchObject({
+      status: "rejected",
+      decisionRevision: 2,
+      rejectionReason: "Reason",
+    });
+    for (const invalid of [
+      { ...rejectedDecision, rejection_reason: null },
+      { ...rejectedDecision, rejection_reason: "bad\ud800" },
+      { ...rejectedDecision, outcome: "Cannot accept too" },
+      { ...rejectedDecision, status: "superseded" },
+      { ...rejectedDecision, deciders: [] },
+    ])
+      expect(() => parse(invalid, capabilities)).toThrow();
+    for (const invalid of [
+      { ...capabilities, accept: true, reject: true },
+      { ...capabilities, create_ticket: true },
+      { accept: false, reject: false },
+    ])
+      expect(() => parse(rejectedDecision, invalid)).toThrow();
+  });
+
+  it("preserves microsecond supersession history and independent replay capabilities", () => {
+    const current = {
+      ...acceptedDecision,
+      status: "superseded",
+      decision_revision: 3,
+      updated_at: "2026-09-02T03:04:05.123001Z",
+    };
+    const capabilities = {
+      accept: false,
+      reject: false,
+      create_ticket: false,
+      supersede: false,
+      retry_decision: true,
+      review: false,
+      retry_ticket_creation: true,
+    };
+    const relation = {
+      visibility: "readable",
+      direction: "incoming",
+      relation_type: "supersedes",
+      target: {
+        ref: { type: "decision", id: "dec_new" },
+        title: "New conclusion",
+      },
+      supersession: {
+        reason: "Reviewed replacement",
+        actor: { kind: "user", id: "usr_decider" },
+        occurred_at: current.updated_at,
+      },
+    };
+    const timeline = {
+      id: "evt_supersession",
+      activity_type: "decision.superseded",
+      actor: { kind: "user", id: "usr_decider" },
+      occurred_at: current.updated_at,
+      subjects: [{ visibility: "restricted" }],
+      supersession: { side: "superseded", from_revision: 2, to_revision: 3 },
+    };
+    const parse = (
+      item: unknown,
+      caps = capabilities,
+      event: unknown = timeline,
+    ) =>
+      parseCollaborationView(
+        {
+          data: {
+            current: item,
+            capabilities: caps,
+            relations: [{ visibility: "restricted" }, relation],
+            timeline: [event],
+          },
+        },
+        "decision",
+        "dec_choice",
+      );
+    expect(parse(current)).toMatchObject({
+      current: {
+        status: "superseded",
+        decisionRevision: 3,
+        outcome: acceptedDecision.outcome,
+      },
+      capabilities: { retryDecision: true, retryTicketCreation: true },
+      timeline: [
+        {
+          supersession: { side: "superseded", fromRevision: 2, toRevision: 3 },
+        },
+      ],
+    });
+    expect(() => parse({ ...current, updated_at: now })).toThrow();
+    expect(() =>
+      parse(current, { ...capabilities, create_ticket: true }),
+    ).toThrow();
+    expect(() =>
+      parse(current, capabilities, {
+        ...timeline,
+        supersession: { side: "superseded", from_revision: 2, to_revision: 4 },
+      }),
+    ).toThrow();
+    // Legacy proposed objects may have a later valid updated_at without a decision.
+    expect(
+      parseCollaborationView(
+        {
+          data: {
+            current: { ...proposedDecision, updated_at: current.updated_at },
+            capabilities: {
+              accept: false,
+              reject: false,
+              create_ticket: false,
+              supersede: false,
+              retry_decision: false,
+              review: false,
+              retry_ticket_creation: false,
+            },
+            relations: [{ visibility: "restricted" }],
+            timeline: [],
+          },
+        },
+        "decision",
+        "dec_choice",
+      ).current,
+    ).toMatchObject({ decisionRevision: 1 });
+  });
+
+  it("sends the exact paired operation and rejects a mismatched supersession receipt", async () => {
+    setCSRFCookie();
+    const input = {
+      clientOperationID: "web:supersession",
+      replacementDecisionID: "dec_new",
+      baseDecisionRevision: 2,
+      baseReplacementRevision: 2,
+      supersessionReason: "  Reviewed replacement  ",
+      confirmed: true as const,
+    };
+    const data = {
+      superseded: { type: "decision", id: "dec_choice" },
+      replacement: { type: "decision", id: "dec_new" },
+      relation: { type: "entity-link", id: "lnk_supersession" },
+      supersession_reason: "Reviewed replacement",
+      from_revision: 2,
+      to_revision: 3,
+      replacement_from_revision: 2,
+      replacement_to_revision: 3,
+      occurred_at: now,
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ data }))
+      .mockResolvedValueOnce(
+        jsonResponse({ data: { ...data, replacement_to_revision: 4 } }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    expect(
+      await browserCollaborationClient.supersedeDecision(
+        "wrk_main",
+        "dec_choice",
+        input,
+      ),
+    ).toMatchObject({
+      fromRevision: 2,
+      toRevision: 3,
+      supersessionReason: "Reviewed replacement",
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/workspaces/wrk_main/decisions/dec_choice/supersession",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ "X-CSRF-Token": csrfToken }),
+        body: JSON.stringify({
+          client_operation_id: input.clientOperationID,
+          replacement_decision_id: input.replacementDecisionID,
+          base_decision_revision: 2,
+          base_replacement_revision: 2,
+          supersession_reason: input.supersessionReason,
+          confirmed: true,
+        }),
+      }),
+    );
+    await expect(
+      browserCollaborationClient.supersedeDecision(
+        "wrk_main",
+        "dec_choice",
+        input,
+      ),
+    ).rejects.toMatchObject({
+      userMessage: "服务返回的替代结果不符合当前契约。",
+    });
+  });
+
   it("accepts incoming results and rejects direction, source and duplicate drift", () => {
     const incoming = {
       visibility: "readable",
@@ -251,6 +545,15 @@ describe("Collaboration API adapter", () => {
         {
           data: {
             current: proposedDecision,
+            capabilities: {
+              accept: true,
+              reject: true,
+              create_ticket: false,
+              supersede: false,
+              retry_decision: true,
+              review: false,
+              retry_ticket_creation: false,
+            },
             relations,
             timeline: [],
           },
@@ -285,6 +588,15 @@ describe("Collaboration API adapter", () => {
     const safe = {
       data: {
         current: proposedDecision,
+        capabilities: {
+          accept: true,
+          reject: true,
+          create_ticket: false,
+          supersede: false,
+          retry_decision: true,
+          review: false,
+          retry_ticket_creation: false,
+        },
         relations: [{ visibility: "restricted" }],
         timeline: [
           {
@@ -518,4 +830,164 @@ it("returns current Ticket state on create retry but rejects non-open first crea
       title: ticketCurrent.title,
     }),
   ).rejects.toThrow(/契约/);
+});
+
+it("strictly parses native and imported priority history", () => {
+  const event = {
+    id: "evt_priority",
+    activity_type: "ticket.priority-changed",
+    actor: { kind: "user", id: "usr_member" },
+    occurred_at: now,
+    subjects: [],
+    priority: { from: "unset", to: "normal", from_revision: 1, to_revision: 2 },
+  };
+  const data = {
+    current: ticketCurrent,
+    capabilities: { change_status: true },
+    relations: [
+      {
+        visibility: "readable",
+        direction: "outgoing",
+        relation_type: "implements",
+        target: {
+          ref: { type: "decision", id: "dec_source" },
+          title: "Source",
+        },
+      },
+    ],
+    timeline: [event],
+  };
+  for (const imported of [undefined, true]) {
+    const v = parseCollaborationView(
+      {
+        data: {
+          ...data,
+          timeline: [{ ...event, ...(imported ? { imported } : {}) }],
+        },
+      },
+      "ticket",
+      "tkt_work",
+    );
+    expect(v.timeline[0]).toMatchObject({
+      activityType: "ticket.priority-changed",
+      priority: { from: "unset", to: "normal", fromRevision: 1, toRevision: 2 },
+    });
+  }
+  for (const bad of [
+    { ...event, priority: { ...event.priority, from: "normal" } },
+    { ...event, priority: { ...event.priority, to: "p0" } },
+    { ...event, priority: { ...event.priority, to_revision: 3 } },
+    { ...event, priority: { ...event.priority, from: undefined } },
+    { ...event, priority: { ...event.priority, private: "hidden" } },
+    { ...event, subjects: [{ visibility: "restricted" }] },
+  ]) {
+    expect(() =>
+      parseCollaborationView(
+        { data: { ...data, timeline: [bad] } },
+        "ticket",
+        "tkt_work",
+      ),
+    ).toThrow();
+  }
+});
+
+it("requests and strictly reads nullable Ticket due date history", async () => {
+  const event = {
+    id: "evt_due",
+    activity_type: "ticket.due-date-changed",
+    actor: { kind: "user", id: "usr_member" },
+    occurred_at: now,
+    subjects: [],
+    imported: true,
+    due_date: {
+      from: "2032-02-29",
+      to: null,
+      from_revision: 2,
+      to_revision: 3,
+    },
+  };
+  const data = {
+    current: ticketCurrent,
+    capabilities: { change_status: true },
+    relations: [
+      {
+        visibility: "readable",
+        direction: "outgoing",
+        relation_type: "implements",
+        target: {
+          ref: { type: "decision", id: "dec_source" },
+          title: "Source",
+        },
+      },
+    ],
+    timeline: [event],
+  };
+  const fetch = vi.fn().mockResolvedValue(jsonResponse({ data }, 200));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const result = await browserCollaborationClient.loadView(
+      "wrk_main",
+      "ticket",
+      "tkt_work",
+    );
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "/api/v1/workspaces/wrk_main/tickets/tkt_work/nexus-view?include=due_date,execution_context,classification",
+    );
+    expect(result.timeline[0]).toMatchObject({
+      activityType: "ticket.due-date-changed",
+      imported: true,
+      dueDate: { from: "2032-02-29", to: null, fromRevision: 2, toRevision: 3 },
+    });
+    for (const from of [undefined, "", "2031-02-29", "2032-02-29T00:00:00Z"]) {
+      const invalid = { ...event, due_date: { ...event.due_date, from } };
+      expect(() =>
+        parseCollaborationView(
+          { data: { ...data, timeline: [invalid] } },
+          "ticket",
+          "tkt_work",
+        ),
+      ).toThrow();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("requires the negotiated Ticket history shape and rejects malformed or duplicate history", async () => {
+  const item = {
+    id: "evt_created",
+    activity_type: "ticket.created",
+    occurred_at: "2026-11-23T04:00:00Z",
+    actor: { kind: "user", id: "usr_one" },
+    status: "open",
+    subjects: [{ visibility: "restricted" }],
+  };
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const load = () =>
+    browserCollaborationClient.loadTicketTimeline(
+      "wrk_main",
+      "tkt_work",
+      undefined,
+      new AbortController().signal,
+    );
+  for (const items of [
+    [{ ...item, subjects: [] }],
+    [{ ...item, subjects: [{ visibility: "restricted", id: "msg_hidden" }] }],
+    [item, item],
+  ]) {
+    fetch.mockResolvedValueOnce(
+      jsonResponse({ data: { items, next_cursor: null } }),
+    );
+    await expect(load()).rejects.toThrow();
+  }
+  fetch.mockResolvedValueOnce(
+    jsonResponse({ data: { items: [item], next_cursor: null } }),
+  );
+  expect((await load()).items[0]?.subjects).toEqual([
+    { visibility: "restricted" },
+  ]);
+  expect(fetch.mock.calls[0]?.[0]).toContain(
+    "/nexus-view/timeline?limit=25&include=due_date,execution_context,classification",
+  );
 });

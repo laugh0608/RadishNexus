@@ -1,6 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CollaborationPage } from "./CollaborationPage";
+import { AuthRequestError } from "../auth/api";
 import {
   CollaborationRequestError,
   type CollaborationClient,
@@ -26,12 +34,14 @@ const thread: ThreadCurrent = {
 };
 
 const proposedDecision: DecisionCurrent = {
+  decisionRevision: 1,
   ref: { type: "decision", id: "dec_choice" },
   project: { type: "project", id: "prj_main" },
   question: "Adopt the collaboration boundary?",
   status: "proposed",
   outcome: null,
   rationale: null,
+  rejectionReason: null,
   proposer: { kind: "user", id: "usr_contributor" },
   deciders: [],
   decidedAt: null,
@@ -42,6 +52,7 @@ const proposedDecision: DecisionCurrent = {
 const acceptedDecision: DecisionCurrent = {
   ...proposedDecision,
   status: "accepted",
+  decisionRevision: 2,
   outcome: "Use the Session boundary.",
   rationale: "It preserves current authority.",
   deciders: [{ kind: "user", id: "usr_decider" }],
@@ -66,11 +77,180 @@ const threadView: CollaborationView<ThreadCurrent> = {
 
 const decisionView: CollaborationView<DecisionCurrent> = {
   current: proposedDecision,
+  capabilities: {
+    accept: true,
+    reject: true,
+    createTicket: false,
+    supersede: false,
+    retryDecision: true,
+    review: false,
+    retryTicketCreation: false,
+  },
   relations: [{ visibility: "restricted" }],
   timeline: [],
 };
 
 describe("CollaborationPage", () => {
+  it("requires a fresh evidence preview before confirmation and discards the draft if that access is lost", async () => {
+    const accepted = {
+      ...decisionView,
+      current: acceptedDecision,
+      capabilities: {
+        accept: false,
+        reject: false,
+        createTicket: false,
+        supersede: false,
+        retryDecision: true,
+        retryTicketCreation: false,
+        review: true,
+      },
+    };
+    let denyEvidence = false;
+    const loadView: CollaborationClient["loadView"] = async (
+      _workspace,
+      kind,
+    ) => {
+      if (kind === "decision") return accepted;
+      if (denyEvidence)
+        throw new CollaborationRequestError("不可读", { status: 404 });
+      return threadView;
+    };
+    const client = testClient({ loadView });
+    renderPage("decision", acceptedDecision.ref.id, client);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "记录人工复核" }),
+    );
+    const confirmation =
+      screen.getByLabelText("确认按所示版本保存本次人工复核");
+    fireEvent.change(screen.getByLabelText("复核说明"), {
+      target: { value: "合成草稿" },
+    });
+    fireEvent.change(screen.getByLabelText("补充 Thread 链接（可选）"), {
+      target: { value: "/workspaces/wrk_main/threads/thr_source" },
+    });
+    expect(confirmation).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "核对补充讨论" }));
+    await screen.findByText("补充讨论 · Choose the collaboration boundary");
+    fireEvent.click(confirmation);
+    denyEvidence = true;
+    fireEvent.click(screen.getByRole("button", { name: "核对补充讨论" }));
+    await screen.findByText("无法重新读取补充证据。");
+    await waitFor(() =>
+      expect(client.loadDecisionReviews).toHaveBeenCalledTimes(2),
+    );
+    expect(screen.queryByText(/补充讨论 ·/)).toBeNull();
+    expect(screen.queryByDisplayValue("合成草稿")).toBeNull();
+    expect(screen.queryByRole("button", { name: "保存复核" })).toBeNull();
+    expect(client.reviewDecision).not.toHaveBeenCalled();
+  });
+  it("retries an unknown review after its Decision is superseded", async () => {
+    const accepted = {
+      ...decisionView,
+      current: acceptedDecision,
+      capabilities: {
+        accept: false,
+        reject: false,
+        createTicket: false,
+        supersede: false,
+        retryDecision: true,
+        retryTicketCreation: false,
+        review: true,
+      },
+    };
+    const reviewDecision = vi
+      .fn()
+      .mockRejectedValueOnce(new CollaborationRequestError("连接中断"))
+      .mockResolvedValueOnce({});
+    const loadView = vi.fn().mockResolvedValue(accepted);
+    renderPage(
+      "decision",
+      "dec_choice",
+      testClient({ loadView, reviewDecision }),
+      {
+        createOperationID: () => "web:review",
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "记录人工复核" }),
+    );
+    fireEvent.change(screen.getByLabelText("复核结论"), {
+      target: { value: "reconsider" },
+    });
+    fireEvent.change(screen.getByLabelText("复核说明"), {
+      target: { value: "需要重评新约束。" },
+    });
+    fireEvent.click(screen.getByLabelText("确认按所示版本保存本次人工复核"));
+    fireEvent.click(screen.getByRole("button", { name: "保存复核" }));
+    await screen.findByText("复核结果暂未确认，可以重试原操作。");
+
+    loadView.mockResolvedValue({
+      ...accepted,
+      current: {
+        ...acceptedDecision,
+        status: "superseded",
+        decisionRevision: 3,
+      },
+      capabilities: { ...accepted.capabilities, review: false },
+    });
+    fireEvent.focus(window);
+    fireEvent.click(await screen.findByRole("button", { name: "重试原复核" }));
+    await waitFor(() => expect(reviewDecision).toHaveBeenCalledTimes(2));
+    const [first, retry] = reviewDecision.mock.calls;
+    expect(first?.slice(0, 3)).toEqual(retry?.slice(0, 3));
+    expect(retry?.[2]).toMatchObject({
+      clientOperationID: "web:review",
+      baseDecisionRevision: 2,
+    });
+    await screen.findByText("已确认复核记录。");
+    expect(screen.queryByRole("button", { name: "记录人工复核" })).toBeNull();
+  });
+
+  it("removes private review history when the refreshed read loses evidence access", async () => {
+    const loadDecisionReviews = vi
+      .fn()
+      .mockResolvedValueOnce({
+        nextAfter: null,
+        items: [
+          {
+            eventID: "evt_private",
+            decisionRevision: 2,
+            conclusion: "still_applicable",
+            reason: "私密复核说明",
+            actor: { kind: "user", id: "usr_decider" },
+            occurredAt: now,
+            originalEvidence: [{ type: "thread", id: "thr_source" }],
+            additionalEvidence: { type: "thread", id: "thr_private" },
+            imported: false,
+          },
+        ],
+      })
+      .mockResolvedValue({ items: [], nextAfter: null });
+    const loadView = vi.fn().mockImplementation(async () => ({
+      ...decisionView,
+      current: { ...acceptedDecision },
+      capabilities: {
+        accept: false,
+        reject: false,
+        createTicket: false,
+        supersede: false,
+        retryDecision: false,
+        retryTicketCreation: false,
+        review: false,
+      },
+    }));
+    renderPage(
+      "decision",
+      "dec_choice",
+      testClient({ loadView, loadDecisionReviews }),
+    );
+    await screen.findByText("私密复核说明");
+    expect(screen.getByRole("link", { name: "补充讨论" })).toBeTruthy();
+    fireEvent.focus(window);
+    await screen.findByText("暂无可读复核记录。");
+    expect(screen.queryByText("私密复核说明")).toBeNull();
+    expect(screen.queryByRole("link", { name: "补充讨论" })).toBeNull();
+  });
+
   it("returns to the current Decision's own Project list homepage", async () => {
     renderPage(
       "decision",
@@ -217,7 +397,22 @@ describe("CollaborationPage", () => {
       "decision",
       "dec_choice",
       testClient({
-        loadView: vi.fn().mockResolvedValue(decisionView),
+        loadView: vi
+          .fn()
+          .mockResolvedValueOnce(decisionView)
+          .mockResolvedValue({
+            ...decisionView,
+            current: acceptedDecision,
+            capabilities: {
+              accept: false,
+              reject: false,
+              createTicket: true,
+              supersede: false,
+              retryDecision: true,
+              review: false,
+              retryTicketCreation: true,
+            },
+          }),
         acceptDecision,
         createTicket,
       }),
@@ -248,14 +443,19 @@ describe("CollaborationPage", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "接受 Decision" }));
 
-    expect(await screen.findByText("Accepted outcome")).toBeDefined();
+    expect(await screen.findByText("已确认结论")).toBeDefined();
     expect(screen.getByText("Use the Session boundary.")).toBeDefined();
-    expect(acceptDecision).toHaveBeenCalledWith("wrk_main", "dec_choice", {
-      clientOperationID: "web:accept",
-      outcome: "Use the Session boundary.",
-      rationale: "It preserves current authority.",
-      confirmed: true,
-    });
+    expect(acceptDecision).toHaveBeenCalledWith(
+      "wrk_main",
+      "dec_choice",
+      {
+        clientOperationID: "web:accept",
+        outcome: "Use the Session boundary.",
+        rationale: "It preserves current authority.",
+        confirmed: true,
+      },
+      expect.any(AbortSignal),
+    );
 
     fireEvent.change(screen.getByLabelText("Ticket 标题"), {
       target: { value: "Implement collaboration UI" },
@@ -267,6 +467,123 @@ describe("CollaborationPage", () => {
         .getByRole("link", { name: "打开 canonical Ticket" })
         .getAttribute("href"),
     ).toBe("/workspaces/wrk_main/tickets/tkt_work");
+  });
+
+  it("preserves the exact rejected operation across an unknown result and focus refresh", async () => {
+    const rejected: DecisionCurrent = {
+      ...proposedDecision,
+      status: "rejected",
+      decisionRevision: 2,
+      rejectionReason: "Reason kept",
+      deciders: [{ kind: "user", id: "usr_decider" }],
+      decidedAt: now,
+    };
+    let committed = false;
+    const rejectDecision = vi
+      .fn()
+      .mockRejectedValueOnce(new CollaborationRequestError("unknown"))
+      .mockImplementation(async () => {
+        committed = true;
+        return rejected;
+      });
+    const loadView = vi.fn().mockImplementation(async () =>
+      committed
+        ? {
+            ...decisionView,
+            current: rejected,
+            capabilities: {
+              accept: false,
+              reject: false,
+              createTicket: false,
+              supersede: false,
+              retryDecision: true,
+              review: false,
+              retryTicketCreation: false,
+            },
+          }
+        : decisionView,
+    );
+    const id = vi.fn().mockReturnValue("web:rejection-stable");
+    renderPage(
+      "decision",
+      "dec_choice",
+      testClient({ loadView, rejectDecision }),
+      { createOperationID: id },
+    );
+    fireEvent.click(await screen.findByLabelText("拒绝提案"));
+    fireEvent.change(screen.getByLabelText(/拒绝理由/), {
+      target: { value: "Reason kept" },
+    });
+    fireEvent.click(
+      screen.getByLabelText("我正在以当前用户身份明确拒绝这个 Decision。"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "拒绝 Decision" }));
+    await screen.findByRole("button", { name: "重试原决定操作" });
+    expect(screen.queryByLabelText("拒绝提案")).toBeNull();
+    fireEvent.focus(window);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试原决定操作" }),
+    );
+    await screen.findByRole("heading", { name: "已拒绝" });
+    expect(id).toHaveBeenCalledOnce();
+    expect(rejectDecision).toHaveBeenCalledTimes(2);
+    for (const call of rejectDecision.mock.calls)
+      expect(call.slice(0, 3)).toEqual([
+        "wrk_main",
+        "dec_choice",
+        {
+          clientOperationID: "web:rejection-stable",
+          rejectionReason: "Reason kept",
+          confirmed: true,
+        },
+      ]);
+    expect(screen.queryByRole("button", { name: "创建 Ticket" })).toBeNull();
+  });
+
+  it("clears a rejection confirmation when the reason changes or evidence is revoked", async () => {
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(decisionView)
+      .mockResolvedValue({
+        ...decisionView,
+        capabilities: {
+          accept: false,
+          reject: false,
+          createTicket: false,
+          supersede: false,
+          retryDecision: false,
+          review: false,
+          retryTicketCreation: false,
+        },
+      });
+    const rejectDecision = vi.fn();
+    renderPage(
+      "decision",
+      "dec_choice",
+      testClient({ loadView, rejectDecision }),
+    );
+    fireEvent.click(await screen.findByLabelText("拒绝提案"));
+    fireEvent.change(screen.getByLabelText(/拒绝理由/), {
+      target: { value: "First reason" },
+    });
+    fireEvent.click(
+      screen.getByLabelText("我正在以当前用户身份明确拒绝这个 Decision。"),
+    );
+    fireEvent.change(screen.getByLabelText(/拒绝理由/), {
+      target: { value: "Changed reason" },
+    });
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "拒绝 Decision",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    fireEvent.focus(window);
+    await screen.findByText(/当前仅可读取提案/);
+    expect(screen.queryByRole("button", { name: "拒绝 Decision" })).toBeNull();
+    expect(screen.queryByDisplayValue("Changed reason")).toBeNull();
+    expect(rejectDecision).not.toHaveBeenCalled();
   });
 
   it("removes the rendered object and drafts when a write proves access revoked", async () => {
@@ -316,6 +633,146 @@ describe("CollaborationPage", () => {
   });
 });
 
+it("restarts relations at the first page after a stale cursor while keeping the source", async () => {
+  const row = (id: string, title: string) => ({
+    id,
+    relation: {
+      visibility: "readable" as const,
+      direction: "incoming" as const,
+      relationType: "derived-from" as const,
+      target: { ref: { type: "decision" as const, id }, title },
+    },
+  });
+  const loadRelations = vi
+    .fn<CollaborationClient["loadRelations"]>()
+    .mockResolvedValueOnce({
+      items: [row("dec_first", "Old related decision")],
+      nextCursor: "next",
+    })
+    .mockRejectedValueOnce(new AuthRequestError("Changed", { status: 409 }))
+    .mockResolvedValueOnce({
+      items: [row("dec_second", "Current related decision")],
+      nextCursor: null,
+    });
+  const client = testClient({ loadRelations });
+  renderPage("thread", thread.ref.id, client);
+  const found = await screen.findByRole("region", { name: "关联对象" });
+  fireEvent.click(await within(found).findByRole("button", { name: "下一页" }));
+  await within(found).findByText("Current related decision");
+  expect(loadRelations.mock.calls.map((args) => args[3])).toEqual([
+    undefined,
+    "next",
+    undefined,
+  ]);
+  expect(within(found).queryByText("Old related decision")).toBeNull();
+  expect(within(found).queryByRole("button", { name: "上一页" })).toBeNull();
+  expect(screen.getByText("entity://message/msg_source")).toBeTruthy();
+  expect(client.loadView).toHaveBeenCalledTimes(1);
+});
+
+it("removes the source link when revalidation returns a restricted source and keeps the readable Thread", async () => {
+  const client = testClient({
+    loadView: vi
+      .fn()
+      .mockResolvedValueOnce(threadView)
+      .mockResolvedValue({
+        ...threadView,
+        relations: [{ visibility: "restricted" }],
+      }),
+  });
+  renderPage("thread", thread.ref.id, client);
+  const link = await screen.findByRole("link", { name: "打开原消息" });
+  expect(link.getAttribute("href")).toBe(
+    "/workspaces/wrk_main/channels/chn_main?message=msg_source",
+  );
+  fireEvent.focus(window);
+  await screen.findByText("受限 evidence");
+  expect(screen.queryByRole("link", { name: "打开原消息" })).toBeNull();
+  expect(screen.queryByText("entity://message/msg_source")).toBeNull();
+  expect(screen.getByRole("heading", { name: thread.title })).toBeTruthy();
+});
+
+it("keeps the authoritative actions available while a relation request fails", async () => {
+  const loadRelations = vi
+    .fn<CollaborationClient["loadRelations"]>()
+    .mockRejectedValueOnce(new AuthRequestError("Unavailable", { status: 503 }))
+    .mockResolvedValueOnce({ items: [], nextCursor: null });
+  const client = testClient({ loadRelations });
+  renderPage("thread", thread.ref.id, client);
+  const found = await screen.findByRole("region", { name: "关联对象" });
+  const retry = await within(found).findByRole("button", {
+    name: "重新读取关联",
+  });
+  expect(
+    screen.getByRole("button", { name: "创建 Proposed Decision" }),
+  ).toBeTruthy();
+  fireEvent.click(retry);
+  await within(found).findByText("当前对象没有可展示的关联对象。");
+  expect(client.loadView).toHaveBeenCalledTimes(1);
+});
+
+it("aborts a pending relation page on a Workspace and Thread switch", async () => {
+  type Page = Awaited<ReturnType<CollaborationClient["loadRelations"]>>;
+  let resolveOld: (value: Page) => void = () => {};
+  const old = new Promise<Page>((resolve) => {
+    resolveOld = resolve;
+  });
+  const loadRelations = vi
+    .fn<CollaborationClient["loadRelations"]>()
+    .mockReturnValueOnce(old)
+    .mockResolvedValueOnce({ items: [], nextCursor: null });
+  const client = testClient({ loadRelations });
+  const onSessionExpired = vi.fn();
+  const ui = render(
+    <CollaborationPage
+      workspaceID="wrk_main"
+      entityType="thread"
+      entityID={thread.ref.id}
+      client={client}
+      onSessionExpired={onSessionExpired}
+    />,
+  );
+  await waitFor(() => expect(loadRelations).toHaveBeenCalledTimes(1));
+  ui.rerender(
+    <CollaborationPage
+      workspaceID="wrk_second"
+      entityType="thread"
+      entityID="thr_second"
+      client={client}
+      onSessionExpired={onSessionExpired}
+    />,
+  );
+  const region = await screen.findByRole("region", { name: "关联对象" });
+  await within(region).findByText("当前对象没有可展示的关联对象。");
+  expect(loadRelations.mock.calls[0]![4].aborted).toBe(true);
+  expect(loadRelations.mock.calls[1]!.slice(0, 4)).toEqual([
+    "wrk_second",
+    "thread",
+    "thr_second",
+    undefined,
+  ]);
+  await act(async () =>
+    resolveOld({
+      items: [
+        {
+          id: "dec_old",
+          relation: {
+            visibility: "readable",
+            direction: "incoming",
+            relationType: "derived-from",
+            target: {
+              ref: { type: "decision", id: "dec_old" },
+              title: "Stale old Workspace relation",
+            },
+          },
+        },
+      ],
+      nextCursor: null,
+    }),
+  );
+  expect(within(region).queryByText("Stale old Workspace relation")).toBeNull();
+});
+
 function renderPage(
   entityType: "thread" | "decision" | "ticket",
   entityID: string,
@@ -338,10 +795,20 @@ function testClient(
   overrides: Partial<CollaborationClient> = {},
 ): CollaborationClient {
   return {
+    reviewDecision: vi.fn(),
+    loadDecisionReviews: vi
+      .fn()
+      .mockResolvedValue({ items: [], nextAfter: null }),
     changeTicketStatus: vi.fn(),
     loadView: vi.fn().mockResolvedValue(threadView),
+    loadTicketTimeline: vi
+      .fn()
+      .mockResolvedValue({ items: [], nextCursor: null }),
+    loadRelations: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
     proposeDecision: vi.fn(),
     acceptDecision: vi.fn(),
+    rejectDecision: vi.fn(),
+    supersedeDecision: vi.fn(),
     createTicket: vi.fn(),
     ...overrides,
   };

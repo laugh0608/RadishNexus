@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	cp "github.com/laugh0608/RadishNexus/server/internal/contextpackage"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,6 +27,8 @@ type Invocation struct {
 }
 
 type Decision struct {
+	DecisionRevision   int
+	RejectionReason    string
 	ID                 string
 	WorkspaceID        string
 	GoverningProjectID string
@@ -43,6 +46,26 @@ type Decision struct {
 type CreateDecisionResult struct {
 	Decision Decision
 	Created  bool
+}
+
+type RejectDecisionResult struct {
+	Decision Decision
+	Rejected bool
+}
+
+type RejectDecisionInput struct {
+	DecisionID        string
+	ClientOperationID string
+	RejectionReason   string
+}
+
+type RejectDecisionCommand struct {
+	Invocation
+	DecisionID        string
+	ClientOperationID string
+	RejectionReason   string
+	PayloadSHA256     string
+	EventID           string
 }
 
 type AcceptDecisionResult struct {
@@ -77,7 +100,14 @@ const (
 
 // RelationProjection deliberately leaves all target fields empty when State
 // is restricted. Hidden relations are omitted by the Store.
+type SupersessionProjection struct {
+	Reason     string
+	Actor      ActorRef
+	OccurredAt time.Time
+}
+
 type RelationProjection struct {
+	Supersession *SupersessionProjection
 	Direction    string
 	State        ProjectionState
 	RelationType string
@@ -99,6 +129,7 @@ type AcceptDecisionInput struct {
 }
 
 type CreateTicketInput struct {
+	Classification    *cp.Classification
 	DecisionID        string
 	ClientOperationID string
 	Title             string
@@ -128,6 +159,8 @@ type AcceptDecisionCommand struct {
 }
 
 type CreateTicketCommand struct {
+	Classification        *cp.Classification
+	ClassificationEventID string
 	Invocation
 	TicketID          string
 	LinkID            string
@@ -146,9 +179,14 @@ type Store interface {
 	ListChannelMessages(context.Context, authz.Principal, ListChannelMessagesInput) (MessagePage, error)
 	AuthorizeChannelRead(context.Context, authz.Principal, string) error
 	GetChannelMessage(context.Context, authz.Principal, string, string) (MessageProjection, error)
+	GetMessageStartedThread(context.Context, authz.Principal, string, string) (*SubjectProjection, error)
 	StartThreadFromMessage(context.Context, StartThreadFromMessageCommand) (Thread, error)
 	CreateDecisionFromThread(context.Context, CreateDecisionCommand) (CreateDecisionResult, error)
 	AcceptDecision(context.Context, AcceptDecisionCommand) (AcceptDecisionResult, error)
+	RejectDecision(context.Context, RejectDecisionCommand) (RejectDecisionResult, error)
+	ReviewDecision(context.Context, ReviewDecisionCommand) (DecisionReviewRecord, bool, error)
+	ListDecisionReviews(context.Context, authz.Principal, string, DecisionReviewPageInput) (DecisionReviewPage, error)
+	SupersedeDecision(context.Context, SupersedeDecisionCommand) (SupersedeDecisionResult, error)
 	CreateTicketFromDecision(context.Context, CreateTicketCommand) (CreateTicketResult, error)
 	RecordCompletedCIRun(context.Context, RecordCompletedCIRunCommand) (CIRunReceipt, error)
 	ListRepositoryCIRuns(context.Context, authz.Principal, string, DiscoveryPageInput) (RepositoryCIRunPage, error)
@@ -156,6 +194,10 @@ type Store interface {
 	RecordStagingDeployment(context.Context, RecordStagingDeploymentCommand) (Deployment, error)
 	ListRelations(context.Context, authz.Principal, entityref.Ref) ([]RelationProjection, error)
 	GetNexusView(context.Context, authz.Principal, entityref.Ref) (NexusView, error)
+	GetTicketWithoutTimeline(context.Context, authz.Principal, string, bool) (NexusView, error)
+	ListTicketTimeline(context.Context, authz.Principal, string, TicketTimelineInput) (TicketTimelinePage, error)
+	GetNexusSummary(context.Context, authz.Principal, entityref.Ref) (NexusView, error)
+	ListNexusRelations(context.Context, authz.Principal, entityref.Ref, NexusRelationPageInput) (NexusRelationPage, error)
 }
 
 type IDGenerator interface {
@@ -290,9 +332,11 @@ func (service *Service) CreateTicketFromDecision(
 	if !validClientOperationID(input.ClientOperationID) || !validCollaborationText(input.Title, title) {
 		return CreateTicketResult{}, fmt.Errorf("%w: client operation ID and title are required", authz.ErrInvalid)
 	}
-	payloadSHA256 := collaborationPayloadDigest(struct {
-		Title string `json:"title"`
-	}{Title: title})
+	classification, classificationEvent, err := initialClassification(input.Classification, service.ids)
+	if err != nil {
+		return CreateTicketResult{}, err
+	}
+	payloadSHA256 := collaborationPayloadDigest(ticketCreationPayload{title, classification})
 
 	ticketID, err := service.ids.NewID("tkt_")
 	if err != nil {
@@ -308,15 +352,17 @@ func (service *Service) CreateTicketFromDecision(
 	}
 
 	return service.store.CreateTicketFromDecision(ctx, CreateTicketCommand{
-		Invocation:        invocation,
-		TicketID:          ticketID,
-		LinkID:            linkID,
-		EventID:           eventID,
-		DecisionID:        input.DecisionID,
-		ClientOperationID: input.ClientOperationID,
-		PayloadSHA256:     payloadSHA256,
-		Title:             title,
-		OccurredAt:        service.clock.Now().UTC(),
+		Invocation:            invocation,
+		Classification:        classification,
+		ClassificationEventID: classificationEvent,
+		TicketID:              ticketID,
+		LinkID:                linkID,
+		EventID:               eventID,
+		DecisionID:            input.DecisionID,
+		ClientOperationID:     input.ClientOperationID,
+		PayloadSHA256:         payloadSHA256,
+		Title:                 title,
+		OccurredAt:            service.clock.Now().UTC(),
 	})
 }
 

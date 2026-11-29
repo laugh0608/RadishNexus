@@ -2,7 +2,7 @@
 
 状态：M0 契约基线，已由 ADR-0002 接受
 
-日期：2026-09-26
+日期：2026-10-24
 
 [ADR-0032](../adr/0032-component-environment-configuration-and-authorization.md) 冻结 Component / Environment 创建、发现与 owner 环境授权管理：同环境 / 用户至多一条 active 授权，重新授予追加不可变代次，历史 Deployment 保留原授权 ID。命令沿用配置 receipt / Audit 与严格 Session 边界，expected ID / 状态防止旧页面覆盖；Component / Environment 创建事件同事务投影到主要对象，授权明细不进入普通 Activity。
 
@@ -12,7 +12,7 @@
 
 CI Run 公共 Current 的 `checkout` 是封闭联合：readable 的 not_collected、observed（Repository + revision）、unavailable（Repository + 受控 reason），或只有 visibility 的 restricted。Relations / Timeline 必须与之保持一致。`GET /api/v1/workspaces/{workspace_id}/repositories/{repository_id}/ci-runs` 按同源 Session 和当前对象权限返回稳定 ID 分页，不输出隐藏数量；cursor 绑定 Workspace / Repository。客户端与服务端同步升级。
 
-[ADR-0038](../adr/0038-project-ticket-discovery.md) 增加 Project 下 Ticket 只读分页：按 `governing_project_id` 与当前 Project 权限读取，引用来源不授予或削减 Ticket 权限。公共列表只返回 `ref / title / status`，与正式详情一致接受 ADR-0039 的四状态；异常状态拒绝整页，不通过过滤掩盖漂移。稳定 ID cursor 绑定 Workspace / Project / 列表种类，不是授权或固定结果快照。该读取不改变领域状态、事件、Activity 或 receipt。
+Project 工单列表按 `governing_project_id` 和当前 Project 权限读取。首版返回 `ref / title / status`。当前列表同时展示负责人、优先级和显式请求的截止日期及分类。四状态沿详情校验，异常状态拒绝整页。稳定 ID 游标绑定 Workspace、操作者、Project、列表种类和规范筛选，每页重新检查权限。 [工单发现](../adr/0038-project-ticket-discovery.md) · [负责人](../adr/0046-ticket-assignee.md) · [优先级与筛选](../adr/0047-ticket-priority-and-filtering.md) · [截止日期](../adr/0053-ticket-due-date.md) · [分类与查找](../adr/0055-ticket-classification-and-project-search.md)
 
 [ADR-0039](../adr/0039-ticket-status-transitions.md) 增加唯一 `ticket.status.change` 命令与 migration 016。Ticket 独立 `status_revision` 防止并发覆盖和重新打开后的旧请求；先按当前账户 / Workspace / Project 重新授权，再匹配 receipt，最后检查新转换。receipt 返回原 applied 状态与版本，Nexus View 同事务读取 Current 和 `capabilities.change_status`；客户端成功后重新读取当前事实。状态、receipt、schema 1 `ticket.status-changed`、Outbox 与 Activity 7 原子提交。新事件无 subject，只投影到 Ticket 并记录四个前后状态 / 版本字段；旧创建仍为 open，组件事件仍为 relation_state。创建首次 201 为 open / 1，200 精确重试返回原 Ticket 的真实当前状态 / 版本。Go、schema、Web 必须配套升级；旧非 open 基线拒绝迁移，备份恢复保留状态版本与 receipt 后显式重建投影。
 
@@ -114,6 +114,51 @@ entity://decision/dec_01K4EXAMPLE
 - 进入 Nexus View 和 Activity 的投影规则。
 
 注册表只统一解析，不提供通用写接口。创建、修改和状态转换仍由原领域模块验证业务不变量。未注册类型、前缀不匹配、Workspace 不匹配和不允许的关系方向必须失败，不能降级成普通 URL 或无类型 metadata。
+
+## Ticket 负责人合同
+
+[ADR-0046](../adr/0046-ticket-assignee.md) 增加 migration 021、独立 `assignment_revision`、`ticket.assignee.set` receipt 和 `ticket.assignee-changed` schema 1。`GET / POST /api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/assignee` 与 `/assignee/candidates` 复用当前 Workspace / Project 准入、严格 JSON、CSRF 和 no-store；候选 cursor 绑定操作者、Workspace 与 Ticket。Project Ticket 发现行增加必填可空 `assignee`，与详情使用相同资格谓词。旧创建与状态响应不承担分配响应职责。
+
+新动作绑定两个 Ticket 版本及目标 lifecycle / Project management 代次；清空明确传 null 与目标代次字符串 `"0"`。精确重试重查操作者当前写权后只返回原事实，后续终态和目标失权不重演旧分配。真实变更与事件、receipt、Outbox、Activity 原子提交。原始事件只保存前后身份与相邻版本，时间线仅位于 Ticket。成员失权保留记录与历史，不授予任何权限。负责人切片首次采用 Activity 9 与 v2 包。 · [上下文迁移手册](../../deploy/context-package.md)
+
+## Ticket 优先级与筛选合同
+
+[ADR-0047](../adr/0047-ticket-priority-and-filtering.md) 增加 migration 022、独立 `priority_revision`、`ticket.priority.set` receipt 和 `ticket.priority-changed` schema 1。优先级 GET / POST 复用当前准入、写权、严格 JSON、CSRF 与 no-store；POST 绑定优先级和状态版本，原子写入事件 / receipt / Outbox / Activity 10，精确重试只确认原 applied 事实。事件 `priority` 四字段保存前后枚举与相邻版本；详情、列表和导出均严格校验枚举。
+
+Project 工单列表增加必填 `priority`，支持 `status / assignee / priority` 三组单选 AND 条件，先 SQL 筛选再按 ID 升序分页。Ticket 专用 v2 cursor 绑定 Workspace、Project、操作者及规范筛选；旧 Ticket cursor 失效，其它 discovery cursor 保持原合同。cursor 不能代替当前授权，跨页不是冻结快照。Go / Web / CLI / schema 与 v3 包配套升级，严格读取旧 v1 / v2，不降级丢失历史。
+
+Workspace「我的工单」按当前 Session 的用户和 Project 可读权限筛选活跃项目中的待处理工单，再按稳定 ID 分页。游标绑定 Workspace、操作者和列表类型。项目状态看板按四种状态分别调用 Project 工单列表，沿用各自游标与既有筛选合同。 [我的工单合同](../adr/0052-workspace-my-tickets.md) · [看板实现](../../web/README.md#project-工单浏览)
+
+## Ticket 截止日期合同
+
+[ADR-0053](../adr/0053-ticket-due-date.md) 通过 migration 026 增加 PostgreSQL `DATE` 与独立 `due_date_revision`。详情 GET / POST 复用 Session、当前 Project 准入和写权，使用公历 `YYYY-MM-DD` 或显式 `null`。POST 比较日期和状态版本，在 Ticket 锁内提交 `ticket.due-date.set` receipt、`ticket.due-date-changed` schema 1、Outbox 和 Activity 14。精确重试检查当前写权后核验原回执。
+
+Project 与「我的工单」列表只在 `include=due_date` 时返回必填可空字段。Ticket Nexus View 使用同一参数加入当前权限可见的变更历史。Go / Web / CLI 配套交付，v7 包承载当前日期和连续历史，v1～v6 按原 profile 校验后归一化为空 / 1。 [上下文迁移手册](../../deploy/context-package.md)
+
+## 消息来源与工单执行讨论
+
+[ADR-0054](../adr/0054-message-to-ticket-and-execution-discussion.md) 增加 `Ticket --started-from--> Message` 和 `Ticket --relates-to--> Thread`。原 Decision 来源采用 `ticket.created` schema 1，Message 来源采用 schema 2。创建、关联和解除各有独立 receipt，写入关联、事件、Outbox 和 Activity 同事务提交。两端权限决定关联读取和讨论历史可见性。migration 027、Activity 15 和 v8 单 Project 包配套交付。 [上下文迁移手册](../../deploy/context-package.md#消息转工单与执行讨论)
+
+## Decision 最小拒绝
+
+[ADR-0048](../adr/0048-decision-lifecycle-and-rejection.md)增加唯一 decision.reject 命令与 migration 023，复用现有 rejection_reason；接受 / 拒绝先按当前账户、Workspace、Project 与全部 evidence 重新授权，再以同一 Decision 排他锁和 proposed 状态裁决。该切片无内容修改、重开或回转，旧接受 body / canonical digest / receipt 不变；提案精确重试返回同一 Decision 的真实当前状态。决定时间在锁内取数据库时间并严格递增，原状态、receipt、schema 1 decision.rejected、Outbox 与 Activity 11 原子提交。
+
+ADR-0048 引入 nullable rejection_reason、三状态和 v4 拒绝历史；拒绝事件只含 status，无 subject，只投影到 Decision，理由按 Decision 当前权限读取。当前完整读取与迁移增量以下节 ADR-0049 为准；复核继续独立设计。
+
+## Decision 最小替代
+
+[ADR-0049](../adr/0049-decision-supersession.md) 增加 migration 024 和唯一 `decision.supersede` 命令。`POST /api/v1/workspaces/{workspace_id}/decisions/{old_decision_id}/supersession` 严格绑定 operation、新 Decision、双方 base revision、理由和明确确认。同 Workspace / Project 的两个 accepted Decision 通过当前决策权与双方全部 evidence 权限后，按 ID 升序锁住双方；新 → 旧建立不可变 active supersedes，旧变 superseded、新保持 accepted，双方 decision_revision 各 +1。每个端点至多一个前驱 / 后继，不分叉、成环、移除或改写。
+
+proposed / accepted / rejected 初始版本分别为 1 / 2 / 2；参与替代后 accepted 为 3，superseded 为 3 或 4。原接受字段与 decided_at 不改，updated_at 由替代历史解释。理由权威存于 EntityLink 严格 metadata，双方可读才展示；不进入事件。旧状态、双方版本、link / metadata、receipt、单条 schema 1 decision.superseded、Outbox 与双方 Activity 12 原子提交。事件 primary 为旧 Decision，显式投影双方各自版本和另一端 subject，不向其它邻居传播。
+
+完整 DTO 增必填 decision_revision 和第四状态；Nexus View 六能力为 accept / reject / create_ticket / supersede / retry_decision / retry_ticket_creation。首次资格与原未知请求重试权限独立；每次写入仍检查当前权限。原接受 body / digest 不变，精确重试可返回当前 superseded；Ticket 创建先核验原 receipt，新 operation 才要求 accepted。已有执行对象不换来源，新创建 / 替代的事实时间在 Decision 锁内确定。
+
+ADR-0049 的 v5 包保留版本、关系理由、双对象历史和创建时有效的 Ticket 来源，严格读取旧 v1～v4，原 digest 不变；历史导入不伪造原生 receipt 或 Outbox。Go / Web / CLI / schema 024 / Activity 12 配套停写升级，旧 023 备份只能使用匹配工件恢复空目标后再显式迁移。验证与限制见[实施记录](../status/reviews/2026-11-02-decision-supersession.md)。
+
+
+## Decision 最小人工复核
+
+`decision.review` 在原 Decision 锁内绑定 accepted 版本和全部当前可读证据，并原子提交 receipt、不可变 `decision.reviewed`、Outbox 与 Activity 13。复核追加历史，原状态、版本与 `updated_at` 维持原值。精确重试以当前权限核验原事件，替代后仍可取回已提交的原事实。复核详情通过独立权限过滤分页读取，普通 Timeline 继续承载原有历史。v6 在事件重放中验证复核时点和证据闭包，导入保留原时间和历史身份。 [ADR-0050](../adr/0050-decision-manual-review.md)
 
 ## 授权解析
 
@@ -248,6 +293,12 @@ request_context
 
 外部 Webhook 的 delivery ID 是来源作用域内接收命令的幂等身份；只有首次有效处理才创建 CI Run 和领域事件。它不能替代平台 `event_id`，也不能直接成为 EntityID。同一 Workspace、source 与 delivery ID 的 payload digest 必须一致；不一致时 fail closed，不能覆盖 receipt 或把冲突伪装成成功重复。已验证 Jenkins delivery 的精确事务与停止线见 ADR-0006。
 
+### 导入历史与外部副作用
+
+[ADR-0044](../adr/0044-portable-project-context-package.md) 将导入事实封装为 `context.history-recorded` schema 1：actor 是本次真实导入负责人，source 为 import 批次，发生时间为本次接纳时间；原事件类型、作者、发生时间、事实及因果关系保存在受约束、不可变的历史来源中。目标 ID 全部映射，原 client operation / receipt 不进入目标幂等空间。导入 receipt 绑定包摘要、目标身份、操作者、operation 与权限计划。
+
+导入历史不写历史 Outbox，数据库禁止为这些事件添加投递；不会重新发通知、调用 provider 或执行历史命令。Activity projection 从 8 起在同事务导入和全量重建时读取来源事实（当前 12 同时支持负责人、优先级、Decision 拒绝与替代历史），并保留 `imported` 标识；原始作者 / 时间只用于历史解释。所有来源、时间线和关系读取继续验证当前对象权限。正常 web 事件与 receipt 保持既有约束，不以导入例外伪造原生动作。
+
 ## Activity 投影
 
 ### 职责
@@ -282,11 +333,15 @@ safe_facts
 
 查询时间线时先确认 `target_ref` 可读，再对每个 `subject_ref` 使用当前权限重新判定。权限已撤销时，旧投影中的引用不能继续暴露缓存标题或摘要。对象页可以按授权解析规则显示通用受限占位符；全局 Activity、通知、搜索和导出则隐藏不可读项或敏感关联。
 
+Ticket 通用历史支持独立分页，每页在同一快照内核验工单和 subject。不可读的执行讨论整条省略，再按时间和事件 ID 倒序取页。构建关联沿专用历史读取。[Ticket 历史分页](../adr/0059-ticket-activity-pagination.md)
+
 ### 正常更新与协作对象反向发现
 
-[ADR-0022](../adr/0022-transactional-activity-and-incoming-relations.md) 将首批五类 Activity 事件接入同一业务事务；投影完成与业务提交一致，失败整单回滚。显式重建先取得投影表写入排他锁，再读取新的源事件快照，保留完整版本并避免覆盖并发提交。后续基础配置与 Document 扩展事件映射；当前投影版本为 5，包含 `document.created` 与 `document.revised`，以及 ADR-0032 的 `component.created` / `environment.created`；恢复历史通过 revised 事件记录来源版本。ADR-0033 增加 `repository.created`、`component.repository-linked` 与 `component.repository-unlinked`；创建投影到 Repository，关系事件的主要对象为 Component，Activity 只投影状态与受控对象引用，精确 link ID 保存在源事件中，不复制外部 URL / 身份。ADR-0034 增加 `ticket.component-linked` 与 `ticket.component-unlinked`，只投影到 Ticket，使用 `relation_state` 和受控 Component subject，不扩散到共享组件时间线。授权管理明细只进入配置 Audit，不进入普通 Activity。旧数据仍由显式重建补齐，不随启动自动执行。
+[ADR-0022](../adr/0022-transactional-activity-and-incoming-relations.md) 将首批五类 Activity 事件接入同一业务事务；投影完成与业务提交一致，失败整单回滚。显式重建先取得投影表写入排他锁，再读取新的源事件快照，保留完整版本并避免覆盖并发提交。投影版本 5 时，事件映射已覆盖 `document.created` 与 `document.revised`，以及 ADR-0032 的 `component.created` / `environment.created`；恢复历史通过 revised 事件记录来源版本。ADR-0033 增加 `repository.created`、`component.repository-linked` 与 `component.repository-unlinked`；创建投影到 Repository，关系事件的主要对象为 Component，Activity 只投影状态与受控对象引用，精确 link ID 保存在源事件中，不复制外部 URL / 身份。ADR-0034 增加 `ticket.component-linked` 与 `ticket.component-unlinked`，只投影到 Ticket，使用 `relation_state` 和受控 Component subject，不扩散到共享组件时间线。授权管理明细只进入配置 Audit，不进入普通 Activity。旧数据仍由显式重建补齐，不随启动自动执行。
 
-Thread ← Decision、Decision ← Ticket 从同一权威 EntityLink 反向读取，不复制镜像关系。协作 readable relation 明确 `direction`，不可读反向目标完全隐藏；原 evidence restricted 占位不携带方向或目标信息。结果排序、全量读取成本和 Go / Web 同步升级边界见 ADR-0022。Timeline 仍投影到原事件主要对象，不自动向所有关系端点传播。
+当前投影版本为 17。工单截止日期、执行讨论、分类和构建关联分别保留其权威事件与回执。普通 Timeline 按各对象合同过滤事件和 subject。Decision 复核及工单的构建关联历史分别使用专用入口。投影默认面向事件主要对象，Decision 替代显式投影到双方。 [截止日期](../adr/0053-ticket-due-date.md) · [执行讨论](../adr/0054-message-to-ticket-and-execution-discussion.md) · [分类](../adr/0055-ticket-classification-and-project-search.md) · [构建关联](../adr/0056-ticket-ci-run-traceability.md)
+
+Thread ← Decision、Decision ← Ticket 从同一权威 EntityLink 反向读取。可读关系明确标注 `direction`。不可读反向目标完全隐藏，既有受限 evidence 占位省略方向与目标信息。旧详情返回完整关系。新 Web 使用精简详情保留来源和直接替代关系，再按 `(created_at, link_id)` 读取可增长的关联。入向页使用 schema 030 的部分索引。原讨论的交付查询逐跳检查当前可达性，沿独立入口读取。 [反向关系](../adr/0022-transactional-activity-and-incoming-relations.md) · [核心关系分页](../adr/0058-nexus-view-relation-pagination.md) · [原讨论的交付追溯](../adr/0057-thread-delivery-trace.md)
 
 ## Outbox、Activity 与 Audit 分工
 
@@ -312,6 +367,16 @@ Document / revision、关系、receipt、领域事件和必要 Outbox 纳入权�
 
 配置状态、不可变 Audit 与 receipt 在同一事务提交；Project / Channel 创建同时生成最小事件、Outbox 和 Activity。成员变更明细、初始授权与撤权清理只进入受控 Audit，不进入普通 Activity 或 DTO。成员写入使用预期状态检测并发变化，精确重试仅确认原操作已处理，前端随后读取当前状态。新表属于必须保留的权威备份数据，Session 和一次性邀请仍按既有恢复边界处理。
 
+## 成员准入与管理交接
+
+[ADR-0045](../adr/0045-membership-lifecycle-and-management-handoff.md) 与 migration 020 扩展成员生命周期、Project 管理员和 restricted Channel / Thread 局部 manager。管理动作先预览当前可见事实和代次，再凭明确确认与原计划摘要提交；apply 在事务中重新判定。普通成员增补、管理责任交接、退出清理使用同一组作用域约束，不把 Workspace owner、Project admin 或局部 manager 变成内容超级权限。精确字段和合法动作以 ADR 附表为准。
+
+Session adapter 产生携带 `MembershipRevision` 和 `SessionID` 的受验证主体，浏览器不能提交或选择准入代次。业务事务经 `workspaceauth` 先取得 schema 共享锁，再取得 Workspace 协调锁，最后复查账户、Session、membership 与对象权限；配置与成员写取排他协调，普通业务取共享协调。锁等待预算 5 秒；schema migration 排在 Workspace 锁之前。已持授权事务可以先结束，停权提交后迟到旧代次不能继续。SSE 每批短事务复权，空闲 heartbeat 保持 15 秒边界，不在长连接上持锁。
+
+暂停 / 退出递增生命周期并更新本 Workspace 的会话有效起点；恢复不让旧 Session 复活。协作授权保留或清除、Deployment 撤销、受控成功 Audit / receipt 同事务提交，不新增管理 Activity / Outbox。操作结果查询只以当前全局 Session 返回本人固定历史摘要，正式退出后仍可确认已提交事实，不恢复 Workspace 读取。管理审计在当前管理权和对象读取权过滤后分页，不返回隐藏总数。
+
+权威备份保存成员状态、代次、局部管理角色及 Audit / receipt；Session 和未兑换邀请仍排除。019 与 020 不滚动兼容，须停写升级；旧备份先以匹配旧工件恢复空目标，再显式迁移。该成员管理切片未改变 `.nexus` profile；当前格式由 ADR-0047 承接，仍不传递源 ACL；导入目标负责人取得初始管理责任，历史作者保持不可激活。
+
 ## Canonical Message query
 
 正式 application query 以 Channel 和当前用户 `Principal` 为作用域，直接读取权威 Message 表。它不是 Activity、实时 replay 或搜索投影：
@@ -332,7 +397,7 @@ Document / revision、关系、receipt、领域事件和必要 Outbox 纳入权�
 3. 用户从私密 Thread 创建 Proposed Decision。Decision、用户命令 receipt 与 `derived-from` EntityLink 在同一事务写入；该关系是 `asserted + user`，因为 `derived-from` 是业务语义，不代表自动推导。相同 target 与 operation ID 的相同 canonical payload 返回原 Decision，payload 变化冲突。
 4. Decision 草案必须保留 evidence 引用。当前正式写入产生 `decision.proposed`，在同事务投影到 Decision；Thread 通过 incoming Relations 发现该 Decision。`entity-link.created` 与向 Thread Timeline 投影后续事件仍未落地，扩展时另行冻结事件、correlation 与目标投影合同，不为反向读取复制关系事实。
 5. 有确认权限且能读取全部 evidence 的人通过显式确认接受 Decision，产生 `decision.accepted`。Project 管理角色不自动穿透 restricted Thread；系统生成内容只能保留为草案，不能作为 actor 完成接受。精确 retry 仍重新检查当前 evidence 权限，receipt 不授予能力。
-6. 从 Decision 创建 Ticket，Ticket、用户命令 receipt 与 `implements` 关系保留来源，不复制 Thread 正文。读取 Ticket 但不能读取 Thread 的用户只在对象页看到不可识别目标的通用受限占位。
+6. 从 Decision 创建 Ticket 时，Ticket、用户命令 receipt 与 `implements` 关系保留创建来源。成员打开 Decision 时，失去读权的证据 Thread 显示为通用受限占位。另行关联的执行讨论遵循双端读权，失权后整条关系从工单的讨论列表中隐藏，对应的讨论关联事件也从 Ticket Activity 中省略。[决策发现与证据读权](../adr/0040-project-decision-discovery.md) · [工单执行讨论](../adr/0054-message-to-ticket-and-execution-discussion.md)
 7. Jenkins 重复发送同一 delivery 时只产生一个 CI Run；相同幂等键的 digest 变化直接冲突。正式核心只接收已经完成来源验证与字段映射的 delivery，并把 receipt、CI Run、`ci-run.recorded` 和 Outbox 原子提交；[ADR-0030](../adr/0030-authenticated-jenkins-delivery-adapter.md) 的 adapter 负责受控来源、签名 / 重放、有限重试与脱敏运行记录，不阻塞聊天和 Decision 写入；持久采集与通用安全 Audit 仍未完成。
 8. 构建成功只更新 CI Run。只有 active 用户持有目标 Environment 的显式授权后，才能按 [ADR-0031](../adr/0031-session-scoped-staging-deployment-recording.md) 通过独立 Session command 原子记录 staging Deployment、receipt、`deploys` 关系、`deployment.recorded`、Outbox 和 Activity；精确重试复核当前读取与写授权后返回原结果，该 command 不执行外部部署。
 9. 备份恢复保留所有稳定 ID、关系来源、事件 correlation 和审计；Activity 可以重新投影且不产生重复项。
@@ -362,7 +427,7 @@ M0 实验与正式纵向切片累计必须证明：
 - 关系类型注册表的完整方向、基数和 metadata schema；
 - Team 角色继承、对象分享、跨 Project 转换和管理员 break-glass 策略；
 - 领域事件保留、压缩和 projection version 迁移策略；
-- Activity 异步消费的实际触发条件与多对象 Timeline；反向关系的分页、上限和索引，当前事务内更新与首批方向 DTO 已由 ADR-0022 冻结；
+- Activity 异步消费的实际触发条件、对象 Timeline 分页和跨对象分发，以及首批协作对象之外的关系分页；
 - 其余公共 HTTP / OpenAPI 契约和并发控制字段；canonical Message 列表 opaque cursor 已由 ADR-0018 冻结，ADR-0020 的进程内实时 cursor 不是公共列表游标，不能互换；
 - 消息、事件、receipt、Audit 与导出分别需要的保留、归档、受控脱敏和删除标记；在独立合同冻结前不修改现有不可变约束或清理权威数据。
 

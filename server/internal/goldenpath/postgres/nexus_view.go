@@ -18,12 +18,24 @@ func (store *Store) GetNexusView(
 	ctx context.Context,
 	principal authz.Principal,
 	target entityref.Ref,
-) (view goldenpath.NexusView, err error) {
+) (goldenpath.NexusView, error) {
+	return store.getNexusView(ctx, principal, target, false, false)
+}
+
+func (store *Store) GetNexusSummary(ctx context.Context, principal authz.Principal, target entityref.Ref) (goldenpath.NexusView, error) {
+	return store.getNexusView(ctx, principal, target, true, false)
+}
+
+func (store *Store) GetTicketWithoutTimeline(ctx context.Context, p authz.Principal, ticket string, summary bool) (goldenpath.NexusView, error) {
+	return store.getNexusView(ctx, p, entityref.Ref{Type: "ticket", ID: ticket}, summary, true)
+}
+
+func (store *Store) getNexusView(ctx context.Context, principal authz.Principal, target entityref.Ref, summary, separateTimeline bool) (view goldenpath.NexusView, err error) {
 	if err := principal.ValidateUser(); err != nil {
 		return view, err
 	}
 
-	tx, err := store.pool.BeginTx(ctx, pgx.TxOptions{
+	tx, err := store.beginAdmission(ctx, principal, pgx.TxOptions{
 		IsoLevel: pgx.RepeatableRead,
 	})
 	if err != nil {
@@ -31,7 +43,7 @@ func (store *Store) GetNexusView(
 	}
 	defer rollback(ctx, tx, &err)
 
-	if target.Type == "ticket" {
+	if target.Type == "ticket" || target.Type == "decision" {
 		if _, err = configurationActor(ctx, tx, principal); err != nil {
 			return view, err
 		}
@@ -49,6 +61,22 @@ func (store *Store) GetNexusView(
 		return view, err
 	}
 	if target.Type == "ticket" {
+		var messageID string
+		e := tx.QueryRow(ctx, `SELECT to_id FROM radishnexus.entity_links WHERE workspace_id=$1 AND from_type='ticket' AND from_id=$2 AND relation_type='started-from' AND to_type='message' AND state='active'`, principal.WorkspaceID, target.ID).Scan(&messageID)
+		if e == nil {
+			facts, readErr := readableMessage(ctx, tx, principal, messageID)
+			switch {
+			case readErr == nil:
+				view.TicketMessageSource = &goldenpath.MessageLocation{MessageID: messageID, ChannelID: facts.channelID, ThreadID: facts.threadID}
+			case errors.Is(readErr, authz.ErrNotFound):
+				view.TicketMessageSource = &goldenpath.MessageLocation{}
+			default:
+				return view, readErr
+			}
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return view, e
+		}
+
 		access, readable, e := readProjectAccess(ctx, tx, principal, view.Current.GoverningProjectID)
 		if e != nil {
 			return view, e
@@ -58,16 +86,46 @@ func (store *Store) GetNexusView(
 		}
 		view.TicketCapabilities = &goldenpath.TicketCapabilities{ChangeStatus: access.active && authz.RequireContribute(access.role) == nil && view.Current.StatusRevision < goldenpath.MaxTicketStatusRevision}
 	}
-	view.Relations, err = listRelationProjections(ctx, tx, principal, target)
+	if target.Type == "decision" {
+		access, readable, e := readProjectAccess(ctx, tx, principal, view.Current.GoverningProjectID)
+		if e != nil {
+			return view, e
+		}
+		if !readable {
+			return view, authz.ErrNotFound
+		}
+		contributes := access.active && access.role.CanContribute()
+		caps := &goldenpath.DecisionCapabilities{CreateTicket: view.Current.Status == "accepted" && contributes, RetryTicketCreation: (view.Current.Status == "accepted" || view.Current.Status == "superseded") && contributes}
+		if access.active && access.role.CanAcceptDecision() {
+			e = requireReadableDecisionEvidence(ctx, tx, principal, target.ID)
+			if e != nil && !errors.Is(e, authz.ErrForbidden) {
+				return view, e
+			}
+			caps.RetryDecision = e == nil
+			caps.Review = e == nil && view.Current.Status == "accepted"
+			caps.Accept, caps.Reject = e == nil && view.Current.Status == "proposed", e == nil && view.Current.Status == "proposed"
+			if e == nil && view.Current.Status == "accepted" && view.Current.DecisionRevision < goldenpath.MaxDecisionRevision {
+				var outgoing bool
+				if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM radishnexus.entity_links WHERE workspace_id=$1 AND from_type='decision' AND from_id=$2 AND relation_type='supersedes')`, principal.WorkspaceID, target.ID).Scan(&outgoing); e != nil {
+					return view, fmt.Errorf("read supersession capability: %w", e)
+				}
+				caps.Supersede = !outgoing
+			}
+		}
+		view.DecisionCapabilities = caps
+	}
+	view.Relations, err = listRelationProjections(ctx, tx, principal, target, summary)
 	if err != nil {
 		return view, err
 	}
 	if view.Current.Checkout != nil && view.Current.Checkout.Visibility == goldenpath.ProjectionRestricted {
 		view.Relations = []goldenpath.RelationProjection{{State: goldenpath.ProjectionRestricted}}
 	}
-	view.Timeline, err = listTimeline(ctx, tx, principal, target)
-	if err != nil {
-		return view, err
+	if !separateTimeline {
+		view.Timeline, err = listTimeline(ctx, tx, principal, target)
+		if err != nil {
+			return view, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -118,7 +176,7 @@ func loadCurrentProjection(
 		err = tx.QueryRow(ctx, `
 			SELECT governing_project_id, question, status,
 				COALESCE(outcome, ''), COALESCE(rationale, ''), proposer_id,
-				decider_ids, decided_at, created_at, updated_at
+				decider_ids, decided_at, created_at, updated_at, COALESCE(rejection_reason, ''),decision_revision
 			FROM radishnexus.decisions
 			WHERE workspace_id = $1 AND id = $2
 		`, principal.WorkspaceID, target.ID).Scan(
@@ -132,6 +190,8 @@ func loadCurrentProjection(
 			&current.DecidedAt,
 			&current.CreatedAt,
 			&current.UpdatedAt,
+			&current.RejectionReason,
+			&current.DecisionRevision,
 		)
 	case "ticket":
 		err = tx.QueryRow(ctx, `
@@ -268,6 +328,7 @@ func listTimeline(
 		  AND target_type = $2
 		  AND target_id = $3
 		  AND projection_version = $4
+		  AND activity_type NOT IN ('decision.reviewed','ticket.ci-run-linked','ticket.ci-run-unlinked')
 		ORDER BY occurred_at, event_id
 	`, principal.WorkspaceID, target.Type, target.ID, goldenpath.ActivityProjectionVersion)
 	if err != nil {
@@ -318,6 +379,11 @@ func listTimeline(
 		fact.item.Subjects, err = projectActivitySubjects(ctx, tx, principal, fact.subjects)
 		if err != nil {
 			return nil, fmt.Errorf("project Timeline subjects for event %s: %w", fact.item.EventID, err)
+		}
+		if fact.item.ActivityType == goldenpath.DiscussionLinked || fact.item.ActivityType == goldenpath.DiscussionUnlinked {
+			if len(fact.item.Subjects) != 1 || fact.item.Subjects[0].State != goldenpath.ProjectionVisible {
+				continue
+			}
 		}
 		if fact.item.ActivityType == "ci-run.recorded" && len(fact.subjects) == 2 {
 			// Do not disclose provenance availability when its Repository is

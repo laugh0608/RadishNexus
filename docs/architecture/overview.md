@@ -17,7 +17,7 @@ RadishNexus 首期架构必须同时服务于四个目标：
 
 采用模块化单体，而不是从微服务起步。
 
-下图表达目标职责，不是当前模块或插件运行时的实现清单；正式切片成熟度见[当前状态](../status/current.md)。
+下图表达目标职责。各模块的实现阶段、直接上下游与验收依据见[交互式架构与进度图](architecture-map.html)，现行顺位见[当前状态](../status/current.md)。
 
 ```text
 React + TypeScript Web App
@@ -164,7 +164,9 @@ Ticket 与 Component 已按 [ADR-0034](../adr/0034-ticket-component-relations.md
 
 Project 工单只读发现按 [ADR-0038](../adr/0038-project-ticket-discovery.md) 复用当前 Project 权限和稳定 ID 分页；[ADR-0039](../adr/0039-ticket-status-transitions.md) 以独立状态版本与精确 receipt 接通四状态流转。migration 016、Activity v7、HTTP 与 Web 配套升级，状态命令和原操作重试均重新授权；工单完成不触发 CI Run 或 Deployment。协议与投影细节见[核心契约](core-contracts.md)。
 
-Project 决策只读发现按 [ADR-0040](../adr/0040-project-decision-discovery.md) 在同一 repeatable-read 快照中复核 governing Project 当前权限并按稳定 ID 分页，只返回问题、引用与 proposed / accepted 状态；evidence Thread / origin Channel 权限独立。首页、Project 列表与详情返回使用既有 canonical 页面，元数据与列表在撤权或恢复时共同重读；未新增 migration、索引或 Decision 写入动作。
+Project 决策列表在每页的 repeatable-read 快照中复核 governing Project 当前权限，仅返回问题、引用与当前状态。可选的 `status` 在稳定 ID 分页前筛选 proposed、accepted、rejected 或 superseded。省略筛选时沿用原游标，指定状态时游标同时绑定该状态。evidence Thread 与来源 Channel 的读权独立。Web 在撤权或恢复时重新读取项目元数据与列表，决定动作仍在详情页显式确认。[项目决策发现](../adr/0040-project-decision-discovery.md) · [状态筛选](../adr/0063-project-decision-status-filter.md)
+
+[ADR-0048](../adr/0048-decision-lifecycle-and-rejection.md) 的拒绝与 [ADR-0049](../adr/0049-decision-supersession.md) 的同 Project 单链替代已接入正式 Go / Web。接受 / 拒绝锁住单个 Decision，替代按 ID 排序锁住双方并各推进 decision_revision；每次决定与原操作重试重新检查当前角色及全部 evidence。替代保留原接受事实和已有执行来源，理由仅存于不可变 EntityLink metadata；单事件显式投影双方，旧接受 / 已建 Ticket 原请求仍可核验。替代首次交付采用 schema 024、Activity 12 与 v5 包。人工复核追加独立历史，按证据当前权限分页读取，并随 schema 025、Activity 13 和 v6 包配套交付。 [核心契约](core-contracts.md#decision-最小替代) · [ADR-0050](../adr/0050-decision-manual-review.md)
 
 ## EntityLink 与 Nexus View
 
@@ -203,7 +205,7 @@ Activity 不是 Outbox 的副本。Outbox 用于可靠投递，Activity 是可�
 
 本地账户受控恢复按 [ADR-0041](../adr/0041-controlled-local-account-recovery.md) 由独立运维 CLI 执行：账户 → 凭证锁内复核版本与状态，密码更新、全账户旧 Session 撤销和 operator 成功审计原子提交。migration 017 扩展既有 `identity_audit`，保留旧 user actor，分离 operator / target、唯一 operation_id 与前后密码版本；恢复记录不可变并纳入权威备份。status 只证明历史提交，模糊提交不可当作回滚。失败登录按校验时的凭证版本匹配，恢复不改变授权、外部身份或业务 Activity；该能力依赖宿主 / 数据库运维授权，产品 owner 无对应 HTTP 权限。旧备份可能带回旧 verifier，必须在隔离目标重新核验和恢复。
 
-Workspace owner 主动交接按 [ADR-0042](../adr/0042-workspace-owner-handoff.md) 使用独立配置命令：排序锁定双方账户，再锁 Session、排序锁定双方 membership，最后锁 Workspace；全部等待后复核有效期、近期认证和预期代次。双角色 / revision、配置 Audit 和 receipt 原子提交，不获取邀请或业务对象锁。migration 018 增加角色代次、邀请任期绑定和交接审计形状；历史成功仅允许当前有效成员读取本人最小结果，其他配置命令仍按当前管理权检查。提交确认丢失通过原 operation ID 查询，不自动生成新操作；不新增 Activity / Outbox 或全局最后 owner 约束。
+Workspace owner 主动交接按 [ADR-0042](../adr/0042-workspace-owner-handoff.md) 使用独立配置命令，并由 [ADR-0045](../adr/0045-membership-lifecycle-and-management-handoff.md) 将 schema 共享锁、Workspace 排他协调锁置于行锁之前：排序锁定双方账户，再锁 Session、排序锁定双方 membership，最后锁 Workspace；全部等待后复核有效期、近期认证和预期代次。双角色 / revision、配置 Audit 和 receipt 原子提交，不获取邀请或业务对象锁。migration 018 增加角色代次、邀请任期绑定和交接审计形状；历史成功仅允许当前有效成员读取本人最小结果，其他配置命令仍按当前管理权检查。提交确认丢失通过原 operation ID 查询，不自动生成新操作；不新增 Activity / Outbox 或全局最后 owner 约束。
 
 
 当前白名单事件已在业务事务内同步投影，提交成功后重新读取即可看到对应对象的 Timeline；失败回滚整笔业务。显式全量重建与正常投影共用映射，并通过先锁定投影表、再取源事件快照避免丢失并发提交。Thread / Decision 的反向关系从同一 EntityLink 查询，继续复用当前权限；精确时效、方向、升级与运行成本见 [ADR-0022](../adr/0022-transactional-activity-and-incoming-relations.md)。
@@ -254,6 +256,8 @@ M0.5 已建立第一条可验证恢复路径：显式命令生成版本化 manif
 
 M0.5 / M1 已建立首个正式 Docker Compose 开发拓扑：固定 digest 的 Caddy 是唯一宿主 HTTPS 入口，Go server 同源交付 production Web build 与 API，PostgreSQL 只位于内部数据网络；migration、一次性 bootstrap、account-recover、backup 和 restore 继续使用现有显式 CLI，数据库密码通过按 service 挂载的文件 Secret 输入。该拓扑已经从全新命名 volume 验证 PostgreSQL readiness、migration、一次 bootstrap、重复 bootstrap 拒绝、HTTPS login / Session / logout、转发 Header 清洗和非公开应用/数据库端口；它仍不是公网证书、高可用或跨 major 升级方案。Go 业务就绪探针现按 [ADR-0024](../adr/0024-read-only-schema-readiness.md) 只读核对完整 migration history，缺失、漂移或版本不匹配返回不可用。2026-10-18 已验证 migration 017 工件的全新 Compose 装配、Secret 实际挂载、就绪探针、恢复 CLI 与 HTTPS / SSE；旧 016 工件备份在隔离空目标恢复后显式升级亦已验证。网页 setup overlay、Document / 交付全链、生产带流量升级和通用升级中断恢复不由本轮替代，精确范围见[恢复实施记录](../status/reviews/2026-10-18-controlled-account-recovery.md)。后续 migration 018 工件的 Compose HTTPS、owner 交接和旧 017 工件恢复证据见[交接实施记录](../status/reviews/2026-10-18-workspace-owner-handoff.md)。拓扑边界见 [ADR-0016](../adr/0016-minimal-docker-compose-self-hosting.md) 和 [`deploy/README.md`](../../deploy/README.md)。
 
+单宿主停写升级、合法 migration 前缀、提交确认丢失与旧工件空目标恢复已由 [ADR-0043](../adr/0043-single-host-upgrade-failure-recovery.md) 和[运维手册](../../deploy/upgrade-recovery.md) 承接；历史 017→018 Compose 演练与当前 019→020 数据库 / 恢复证据分别记录，独立操作者和生产环境仍另验。恢复后的成员 / 角色是备份快照，开放前须按 ADR-0045 核对人员变化，不以 schema ready 代替授权复核。
+
 ### 可移植上下文包
 
 除整库备份外，规划可移植 `.nexus` 导出包，用于项目迁移、归档和离线检查。建议包含：
@@ -264,7 +268,7 @@ M0.5 / M1 已建立首个正式 Docker Compose 开发拓扑：固定 digest 的 
 - 附件、校验和和导入报告；
 - 被省略或脱敏内容的明确清单。
 
-导出包默认不包含 Secrets、Token 和不可迁移的授权材料。正式交付前必须通过“导出 → 全新实例导入 → 关系与权限复核”的往返测试。
+导出包默认不包含 Secrets、Token 和不可迁移的授权材料。正式交付前必须通过“导出 → 全新实例导入 → 关系与权限复核”的往返测试。已接受的单 Project 协作首片、历史身份 / 来源映射与目标权限变化见 [ADR-0044](../adr/0044-portable-project-context-package.md)，首片已完成隔离往返与 Web 验证，证据及剩余限制见[实施记录](../status/reviews/2026-10-24-portable-context-package.md)；不替代本节长期范围。
 
 ## 安全原则
 
@@ -278,7 +282,7 @@ M0.5 / M1 已建立首个正式 Docker Compose 开发拓扑：固定 digest 的 
 
 ### Project / Channel 发现入口
 
-首页按 [ADR-0025](../adr/0025-project-and-channel-discovery.md) 提供 Workspace 内的 Project 与 Channel 只读发现。服务端在一致的当前权限快照中先过滤后分页，客户端只渲染安全条目并进入既有 canonical 页面；列表不增加角色能力，也不取代最终对象读取时的复权。[ADR-0026](../adr/0026-foundation-configuration-and-membership.md) 已接通 owner 创建 Team / Project、显式初始 admin、Project admin 创建 Channel 与配置普通成员；受限 Channel 管理仍要求明确成员资格。配置 Audit / receipt 随 migration 009 保留，撤权清理下属私密授权，精确重试不复权；Workspace owner 主动交接已按 ADR-0042 接通；Project admin / 私密对象管理权交接仍独立推进。
+首页按 [ADR-0025](../adr/0025-project-and-channel-discovery.md) 提供 Workspace 内的 Project 与 Channel 只读发现。服务端在一致的当前权限快照中先过滤后分页，客户端只渲染安全条目并进入既有 canonical 页面；列表不增加角色能力，也不取代最终对象读取时的复权。[ADR-0026](../adr/0026-foundation-configuration-and-membership.md) 已接通 owner 创建 Team / Project、显式初始 admin、Project admin 创建 Channel 与配置普通成员；受限 Channel 管理仍要求明确成员资格。配置 Audit / receipt 随 migration 009 保留，撤权清理下属私密授权，精确重试不复权；Workspace owner 主动交接已按 ADR-0042 接通；Project admin / 私密对象管理权交接及 Workspace 成员生命周期已按 ADR-0045 接通。统一事务准入、会话代次、锁顺序和恢复边界见[核心合同](core-contracts.md#成员准入与管理交接)；它们不增加 owner 对私密内容的访问。
 
 ## 当前仓库布局
 

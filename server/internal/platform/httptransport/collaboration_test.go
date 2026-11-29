@@ -17,24 +17,32 @@ import (
 )
 
 type fakeCollaborationApplication struct {
-	view             goldenpath.NexusView
-	decisionResult   goldenpath.CreateDecisionResult
-	acceptanceResult goldenpath.AcceptDecisionResult
-	ticketResult     goldenpath.CreateTicketResult
-	viewErr          error
-	decisionErr      error
-	acceptanceErr    error
-	ticketErr        error
-	viewCalls        int
-	decisionCalls    int
-	acceptanceCalls  int
-	ticketCalls      int
-	principal        authz.Principal
-	target           entityref.Ref
-	invocation       goldenpath.Invocation
-	decisionInput    goldenpath.CreateDecisionInput
-	acceptanceInput  goldenpath.AcceptDecisionInput
-	ticketInput      goldenpath.CreateTicketInput
+	supersessionResult goldenpath.SupersedeDecisionResult
+	supersessionInput  goldenpath.SupersedeDecisionInput
+	supersessionCalls  int
+	supersessionErr    error
+	rejectionResult    goldenpath.RejectDecisionResult
+	rejectionInput     goldenpath.RejectDecisionInput
+	rejectionCalls     int
+	rejectionErr       error
+	view               goldenpath.NexusView
+	decisionResult     goldenpath.CreateDecisionResult
+	acceptanceResult   goldenpath.AcceptDecisionResult
+	ticketResult       goldenpath.CreateTicketResult
+	viewErr            error
+	decisionErr        error
+	acceptanceErr      error
+	ticketErr          error
+	viewCalls          int
+	decisionCalls      int
+	acceptanceCalls    int
+	ticketCalls        int
+	principal          authz.Principal
+	target             entityref.Ref
+	invocation         goldenpath.Invocation
+	decisionInput      goldenpath.CreateDecisionInput
+	acceptanceInput    goldenpath.AcceptDecisionInput
+	ticketInput        goldenpath.CreateTicketInput
 }
 
 func (application *fakeCollaborationApplication) GetNexusView(
@@ -48,6 +56,22 @@ func (application *fakeCollaborationApplication) GetNexusView(
 	return application.view, application.viewErr
 }
 
+func (application *fakeCollaborationApplication) GetNexusSummary(ctx context.Context, p authz.Principal, target entityref.Ref) (goldenpath.NexusView, error) {
+	return application.GetNexusView(ctx, p, target)
+}
+
+func (s *fakeCollaborationApplication) GetTicketWithoutTimeline(ctx context.Context, p authz.Principal, ticket string, summary bool) (goldenpath.NexusView, error) {
+	view, err := s.GetNexusView(ctx, p, entityref.Ref{Type: "ticket", ID: ticket})
+	view.Timeline = nil
+	return view, err
+}
+func (*fakeCollaborationApplication) ListTicketTimeline(context.Context, authz.Principal, string, goldenpath.TicketTimelineInput) (goldenpath.TicketTimelinePage, error) {
+	return goldenpath.TicketTimelinePage{}, authz.ErrInvalid
+}
+func (*fakeCollaborationApplication) ListNexusRelations(context.Context, authz.Principal, entityref.Ref, goldenpath.NexusRelationPageInput) (goldenpath.NexusRelationPage, error) {
+	return goldenpath.NexusRelationPage{Items: []goldenpath.RelationProjection{}}, nil
+}
+
 func (application *fakeCollaborationApplication) CreateDecisionFromThread(
 	_ context.Context,
 	invocation goldenpath.Invocation,
@@ -57,6 +81,13 @@ func (application *fakeCollaborationApplication) CreateDecisionFromThread(
 	application.invocation = invocation
 	application.decisionInput = input
 	return application.decisionResult, application.decisionErr
+}
+
+func (application *fakeCollaborationApplication) RejectDecision(_ context.Context, invocation goldenpath.Invocation, input goldenpath.RejectDecisionInput) (goldenpath.RejectDecisionResult, error) {
+	application.rejectionCalls++
+	application.invocation = invocation
+	application.rejectionInput = input
+	return application.rejectionResult, application.rejectionErr
 }
 
 func (application *fakeCollaborationApplication) AcceptDecision(
@@ -127,6 +158,24 @@ func TestCollaborationHandlerReadsMessagingOriginThreadWithoutMessageBody(t *tes
 		response.Header().Get("Cache-Control") != "private, no-store" || response.Header().Get("Vary") != "Cookie" {
 		t.Fatalf("unsafe Thread response: headers %#v, body %s", response.Header(), response.Body.String())
 	}
+	// A readable child Thread may have a reply source whose parent is private.
+	opaque := goldenpath.RelationProjection{State: goldenpath.ProjectionRestricted}
+	application.view.Relations = []goldenpath.RelationProjection{opaque}
+	for _, query := range []string{"", "?relations=summary"} {
+		request := messagingRequest(http.MethodGet, "/api/v1/workspaces/wrk_main/threads/thr_source/nexus-view"+query, "")
+		w := httptest.NewRecorder()
+		testCollaborationHandler(t, validMessagingSessions(), application).ServeHTTP(w, request)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"relations":[{"visibility":"restricted"}]`) || strings.Contains(w.Body.String(), "msg_source") {
+			t.Fatalf("restricted source%s: %d %s", query, w.Code, w.Body)
+		}
+	}
+
+	for _, invalid := range [][]goldenpath.RelationProjection{nil, {opaque, opaque}, {{State: goldenpath.ProjectionRestricted, Target: entityref.Ref{Type: "message", ID: "msg_private"}}}} {
+		application.view.Relations = invalid
+		if _, err := publicCollaborationView(threadRef, application.view); err == nil {
+			t.Fatalf("accepted invalid source projection %+v", invalid)
+		}
+	}
 }
 
 func TestCollaborationHandlerProposesDecisionWithIdempotentWebCommand(t *testing.T) {
@@ -135,7 +184,7 @@ func TestCollaborationHandlerProposesDecisionWithIdempotentWebCommand(t *testing
 	application := &fakeCollaborationApplication{decisionResult: goldenpath.CreateDecisionResult{
 		Created: true,
 		Decision: goldenpath.Decision{
-			ID: "dec_created", WorkspaceID: "wrk_main", GoverningProjectID: "prj_main",
+			DecisionRevision: 1, ID: "dec_created", WorkspaceID: "wrk_main", GoverningProjectID: "prj_main",
 			Question: "Adopt Session collaboration?", Status: "proposed", ProposerID: "usr_reader",
 			DeciderIDs: []string{}, CreatedAt: now, UpdatedAt: now,
 		},
@@ -166,7 +215,7 @@ func TestCollaborationHandlerReturnsExistingDecisionForExactRetry(t *testing.T) 
 	now := time.Date(2026, 9, 2, 1, 4, 0, 0, time.UTC)
 	application := &fakeCollaborationApplication{decisionResult: goldenpath.CreateDecisionResult{
 		Decision: goldenpath.Decision{
-			ID: "dec_existing", WorkspaceID: "wrk_main", GoverningProjectID: "prj_main",
+			DecisionRevision: 2, ID: "dec_existing", WorkspaceID: "wrk_main", GoverningProjectID: "prj_main",
 			Question: "Adopt Session collaboration?", Outcome: "Yes", Rationale: "It preserves authority.",
 			Status: "accepted", ProposerID: "usr_reader", DeciderIDs: []string{"usr_reader"},
 			DecidedAt: &now, CreatedAt: now.Add(-time.Minute), UpdatedAt: now,
@@ -192,7 +241,7 @@ func TestCollaborationHandlerRequiresHumanConfirmationAndAcceptsDecision(t *test
 	application := &fakeCollaborationApplication{acceptanceResult: goldenpath.AcceptDecisionResult{
 		Accepted: true,
 		Decision: goldenpath.Decision{
-			ID: "dec_target", WorkspaceID: "wrk_main", GoverningProjectID: "prj_main",
+			DecisionRevision: 2, ID: "dec_target", WorkspaceID: "wrk_main", GoverningProjectID: "prj_main",
 			Question: "Adopt Session collaboration?", Outcome: "Yes", Rationale: "Keeps one authority.",
 			Status: "accepted", ProposerID: "usr_writer", DeciderIDs: []string{"usr_reader"},
 			DecidedAt: &now, CreatedAt: now.Add(-time.Minute), UpdatedAt: now,
@@ -279,8 +328,9 @@ func TestCollaborationHandlerKeepsRestrictedDecisionEvidenceOpaque(t *testing.T)
 	t.Parallel()
 	now := time.Date(2026, 9, 2, 1, 7, 0, 0, time.UTC)
 	application := &fakeCollaborationApplication{view: goldenpath.NexusView{
+		DecisionCapabilities: &goldenpath.DecisionCapabilities{},
 		Current: goldenpath.CurrentProjection{
-			Ref: entityref.Ref{Type: "decision", ID: "dec_target"}, GoverningProjectID: "prj_main",
+			DecisionRevision: 1, Ref: entityref.Ref{Type: "decision", ID: "dec_target"}, GoverningProjectID: "prj_main",
 			Title: "Adopt Session collaboration?", Status: "proposed", ProposerID: "usr_writer",
 			DeciderIDs: []string{}, CreatedAt: now, UpdatedAt: now,
 		},
@@ -308,8 +358,9 @@ func TestCollaborationViewIncomingContract(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
 	view := goldenpath.NexusView{
+		DecisionCapabilities: &goldenpath.DecisionCapabilities{},
 		Current: goldenpath.CurrentProjection{
-			Ref: entityref.Ref{Type: "decision", ID: "dec_target"}, GoverningProjectID: "prj_main",
+			DecisionRevision: 1, Ref: entityref.Ref{Type: "decision", ID: "dec_target"}, GoverningProjectID: "prj_main",
 			Title: "Choose boundary", Status: "proposed", ProposerID: "usr_writer",
 			CreatedAt: now, UpdatedAt: now,
 		},
@@ -509,4 +560,19 @@ func TestCollaborationHandlerMapsApplicationErrors(t *testing.T) {
 		strings.Contains(response.Body.String(), "database unavailable") {
 		t.Fatalf("response = %d %q", response.Code, response.Body.String())
 	}
+}
+
+func (a *fakeCollaborationApplication) SupersedeDecision(_ context.Context, inv goldenpath.Invocation, in goldenpath.SupersedeDecisionInput) (goldenpath.SupersedeDecisionResult, error) {
+	a.invocation = inv
+	a.supersessionInput = in
+	a.supersessionCalls++
+	return a.supersessionResult, a.supersessionErr
+}
+
+func (a *fakeCollaborationApplication) ReviewDecision(context.Context, goldenpath.Invocation, goldenpath.ReviewDecisionInput) (goldenpath.DecisionReviewRecord, bool, error) {
+	panic("unexpected Decision review")
+}
+
+func (a *fakeCollaborationApplication) ListDecisionReviews(context.Context, authz.Principal, string, goldenpath.DecisionReviewPageInput) (goldenpath.DecisionReviewPage, error) {
+	panic("unexpected Decision review listing")
 }

@@ -1,3 +1,11 @@
+import { parsePage, query, request } from "../workspace/configuration-api";
+import {
+  parseTicketType,
+  type ClassificationInput,
+} from "./ticket-classification-api";
+import { parseExecutionMessage } from "./execution-api";
+import { parseTicketDueDate } from "./ticket-due-date";
+import { parseTicketPriority, type TicketPriority } from "./ticket-priority";
 import {
   parseTicketStatus,
   parseTicketStatusRevision,
@@ -9,7 +17,8 @@ import { csrfTokenFromCookie } from "../auth/api";
 
 export type CollaborationEntityType = "thread" | "decision" | "ticket";
 export type ThreadVisibility = "project" | "restricted";
-export type DecisionStatus = "proposed" | "accepted";
+export type DecisionStatus =
+  "proposed" | "accepted" | "rejected" | "superseded";
 
 export interface EntityRef<T extends string = string> {
   type: T;
@@ -38,12 +47,14 @@ export interface ThreadCurrent {
 }
 
 export interface DecisionCurrent {
+  decisionRevision: number;
   ref: EntityRef<"decision">;
   project: EntityRef<"project">;
   question: string;
   status: DecisionStatus;
   outcome: string | null;
   rationale: string | null;
+  rejectionReason: string | null;
   proposer: UserActor;
   deciders: readonly UserActor[];
   decidedAt: string | null;
@@ -75,7 +86,9 @@ export type CollaborationRelation =
         | "derived-from"
         | "implements"
         | "relates-to"
-        | "affects";
+        | "affects"
+        | "supersedes";
+      supersession?: { reason: string; actor: UserActor; occurredAt: string };
       target: VisibleEntity;
     };
 
@@ -84,6 +97,7 @@ export type CollaborationSubject =
   | { visibility: "readable"; entity: VisibleEntity };
 
 interface TimelineBase {
+  imported?: true;
   id: string;
   actor: UserActor;
   occurredAt: string;
@@ -91,6 +105,51 @@ interface TimelineBase {
 }
 export type CollaborationTimelineItem = TimelineBase &
   (
+    | {
+        activityType: "decision.superseded";
+        supersession: {
+          side: "superseded" | "replacement";
+          fromRevision: number;
+          toRevision: number;
+        };
+      }
+    | {
+        activityType: "ticket.classification-changed";
+        classification: {
+          from: ClassificationInput;
+          to: ClassificationInput;
+          names: ReadonlyMap<string, string>;
+          fromRevision: number;
+          toRevision: number;
+        };
+      }
+    | {
+        activityType: "ticket.due-date-changed";
+        dueDate: {
+          from: string | null;
+          to: string | null;
+          fromRevision: number;
+          toRevision: number;
+        };
+      }
+    | {
+        activityType: "ticket.priority-changed";
+        priority: {
+          from: TicketPriority;
+          to: TicketPriority;
+          fromRevision: number;
+          toRevision: number;
+        };
+      }
+    | {
+        activityType: "ticket.assignee-changed";
+        assignment: {
+          fromUserID: string | null;
+          toUserID: string | null;
+          fromRevision: number;
+          toRevision: number;
+        };
+      }
     | {
         activityType: "ticket.status-changed";
         fromStatus: TicketStatus;
@@ -100,11 +159,18 @@ export type CollaborationTimelineItem = TimelineBase &
       }
     | {
         activityType:
-          "decision.proposed" | "decision.accepted" | "ticket.created";
-        status: "proposed" | "accepted" | "open";
+          | "decision.proposed"
+          | "decision.accepted"
+          | "decision.rejected"
+          | "ticket.created";
+        status: "proposed" | "accepted" | "rejected" | "open";
       }
     | {
-        activityType: "ticket.component-linked" | "ticket.component-unlinked";
+        activityType:
+          | "ticket.component-linked"
+          | "ticket.component-unlinked"
+          | "ticket.discussion-linked"
+          | "ticket.discussion-unlinked";
         relationState: "active" | "removed";
       }
   );
@@ -113,7 +179,28 @@ export interface CollaborationView<
   T extends CollaborationCurrent = CollaborationCurrent,
 > {
   current: T;
-  capabilities?: { changeStatus: boolean };
+  sourceMessage?: ReturnType<typeof parseExecutionMessage> | null;
+  capabilities?:
+    | {
+        changeStatus: boolean;
+        accept?: never;
+        reject?: never;
+        createTicket?: never;
+        supersede?: never;
+        retryDecision?: never;
+        review?: never;
+        retryTicketCreation?: never;
+      }
+    | {
+        accept: boolean;
+        reject: boolean;
+        createTicket: boolean;
+        supersede: boolean;
+        retryDecision: boolean;
+        review: boolean;
+        retryTicketCreation: boolean;
+        changeStatus?: never;
+      };
   relations: readonly CollaborationRelation[];
   timeline: readonly CollaborationTimelineItem[];
 }
@@ -136,7 +223,33 @@ export interface AcceptDecisionInput {
   confirmed: true;
 }
 
+export interface RejectDecisionInput {
+  clientOperationID: string;
+  rejectionReason: string;
+  confirmed: true;
+}
+
+export interface SupersedeDecisionInput {
+  clientOperationID: string;
+  replacementDecisionID: string;
+  baseDecisionRevision: number;
+  baseReplacementRevision: number;
+  supersessionReason: string;
+  confirmed: true;
+}
+export interface SupersedeDecisionOutcome {
+  superseded: EntityRef<"decision">;
+  replacement: EntityRef<"decision">;
+  relation: EntityRef<"entity-link">;
+  supersessionReason: string;
+  fromRevision: number;
+  toRevision: number;
+  replacementFromRevision: number;
+  replacementToRevision: number;
+  occurredAt: string;
+}
 export interface CreateTicketInput {
+  classification?: ClassificationInput;
   clientOperationID: string;
   title: string;
 }
@@ -158,7 +271,56 @@ export interface TicketStatusOutcome {
   appliedStatus: TicketStatus;
   appliedStatusRevision: number;
 }
+export type ReviewConclusion = "still_applicable" | "reconsider";
+
+export interface ReviewDecisionInput {
+  clientOperationID: string;
+  baseDecisionRevision: number;
+  conclusion: ReviewConclusion;
+  reason: string;
+  additionalEvidence: EntityRef<"thread"> | null;
+  confirmed: true;
+}
+
+export interface DecisionReview {
+  eventID: string;
+  decisionRevision: number;
+  conclusion: ReviewConclusion;
+  reason: string;
+  actor: UserActor;
+  occurredAt: string;
+  originalEvidence: readonly EntityRef<"thread">[];
+  additionalEvidence: EntityRef<"thread"> | null;
+  imported: boolean;
+}
+
+export interface DecisionReviewPage {
+  items: readonly DecisionReview[];
+  nextAfter: string | null;
+}
+
+type CollaborationReadMode = "full" | "summary" | "ticket-page";
+const ticketViewInclude = "due_date,execution_context,classification";
+
 export interface CollaborationClient {
+  reviewDecision(
+    workspaceID: string,
+    decisionID: string,
+    input: ReviewDecisionInput,
+    signal?: AbortSignal,
+  ): Promise<DecisionReview>;
+  loadDecisionReviews(
+    workspaceID: string,
+    decisionID: string,
+    after: string | null,
+    signal?: AbortSignal,
+  ): Promise<DecisionReviewPage>;
+  supersedeDecision(
+    workspaceID: string,
+    decisionID: string,
+    input: SupersedeDecisionInput,
+    signal?: AbortSignal,
+  ): Promise<SupersedeDecisionOutcome>;
   changeTicketStatus(
     workspaceID: string,
     ticketID: string,
@@ -171,13 +333,39 @@ export interface CollaborationClient {
     entityType: CollaborationEntityType,
     entityID: string,
     signal?: AbortSignal,
+    mode?: CollaborationReadMode,
   ): Promise<CollaborationView>;
+  loadTicketTimeline(
+    workspaceID: string,
+    ticketID: string,
+    after: string | undefined,
+    signal: AbortSignal,
+  ): Promise<{
+    items: readonly CollaborationTimelineItem[];
+    nextCursor: string | null;
+  }>;
+  loadRelations(
+    workspaceID: string,
+    entityType: CollaborationEntityType,
+    entityID: string,
+    after: string | undefined,
+    signal: AbortSignal,
+  ): Promise<{
+    items: readonly { id: string; relation: CollaborationRelation }[];
+    nextCursor: string | null;
+  }>;
   proposeDecision(
     workspaceID: string,
     threadID: string,
     input: ProposeDecisionInput,
     signal?: AbortSignal,
   ): Promise<ProposeDecisionOutcome>;
+  rejectDecision(
+    workspaceID: string,
+    decisionID: string,
+    input: RejectDecisionInput,
+    signal?: AbortSignal,
+  ): Promise<DecisionCurrent>;
   acceptDecision(
     workspaceID: string,
     decisionID: string,
@@ -224,6 +412,7 @@ const entityPrefixes: Readonly<Record<string, string>> = {
   ticket: "tkt_",
   document: "doc_",
   component: "cmp_",
+  "entity-link": "lnk_",
 };
 
 const pageSegments: Readonly<Record<CollaborationEntityType, string>> = {
@@ -239,10 +428,16 @@ const segmentTypes: Readonly<Record<string, CollaborationEntityType>> = {
 };
 
 export const browserCollaborationClient: CollaborationClient = {
+  reviewDecision,
+  loadDecisionReviews,
   changeTicketStatus,
   loadView,
+  loadRelations,
+  loadTicketTimeline,
   proposeDecision,
   acceptDecision,
+  rejectDecision,
+  supersedeDecision,
   createTicket,
 };
 
@@ -301,10 +496,19 @@ async function loadView(
   entityType: CollaborationEntityType,
   entityID: string,
   signal?: AbortSignal,
+  mode: CollaborationReadMode = "full",
 ): Promise<CollaborationView> {
   requireLocation(workspaceID, entityType, entityID);
+  const parameters: string[] = [];
+  if (entityType === "ticket") parameters.push(`include=${ticketViewInclude}`);
+  if (mode !== "full") parameters.push("relations=summary");
+  if (mode === "ticket-page") {
+    if (entityType !== "ticket") throw new TypeError("Expected Ticket");
+    parameters.push("timeline=separate");
+  }
+  const suffix = parameters.length ? `?${parameters.join("&")}` : "";
   const response = await collaborationFetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceID)}/${pageSegments[entityType]}/${encodeURIComponent(entityID)}/nexus-view`,
+    `/api/v1/workspaces/${encodeURIComponent(workspaceID)}/${pageSegments[entityType]}/${encodeURIComponent(entityID)}/nexus-view${suffix}`,
     {
       method: "GET",
       headers: { Accept: "application/json" },
@@ -318,7 +522,7 @@ async function loadView(
   }
   const payload = await responseJSON(response, "协作 Nexus View");
   try {
-    return parseCollaborationView(payload, entityType, entityID);
+    return parseCollaborationView(payload, entityType, entityID, mode);
   } catch (error) {
     throw contractError(
       "服务返回的协作对象不符合当前契约，请稍后重试。",
@@ -326,6 +530,91 @@ async function loadView(
       error,
     );
   }
+}
+
+async function loadTicketTimeline(
+  workspace: string,
+  ticket: string,
+  after: string | undefined,
+  signal: AbortSignal,
+) {
+  requireLocation(workspace, "ticket", ticket);
+  const data = await request(
+    workspace,
+    `/tickets/${encodeURIComponent(ticket)}/nexus-view/timeline${query(after)}&include=${ticketViewInclude}`,
+    "GET",
+    undefined,
+    signal,
+  );
+  const seen = new Set<string>();
+  return parsePage(
+    data,
+    (raw) => {
+      const item = parseTimelineItem(raw, seen.size, "ticket");
+      if (item.activityType === "ticket.created") {
+        const source = item.subjects[0];
+        if (
+          item.subjects.length !== 1 ||
+          !source ||
+          (source.visibility === "readable" &&
+            source.entity.ref.type !== "decision" &&
+            source.entity.ref.type !== "message")
+        )
+          throw new TypeError("Invalid Ticket creation history source");
+      }
+      if (seen.has(item.id))
+        throw new TypeError("Duplicate Ticket history event");
+      seen.add(item.id);
+      return item;
+    },
+    after,
+    (previous, current) =>
+      compareTimestamps(previous.occurredAt, current.occurredAt) >= 0,
+  );
+}
+
+async function loadRelations(
+  workspace: string,
+  kind: CollaborationEntityType,
+  id: string,
+  after: string | undefined,
+  signal: AbortSignal,
+) {
+  requireLocation(workspace, kind, id);
+  const data = await request(
+    workspace,
+    `/${pageSegments[kind]}/${encodeURIComponent(id)}/nexus-view/relations${query(after)}`,
+    "GET",
+    undefined,
+    signal,
+  );
+  const seen = new Set<string>();
+  return parsePage(
+    data,
+    (value) => {
+      const relation = parseRelation(value, seen.size, kind);
+      if (relation.visibility !== "readable" || !isPagedRelation(relation))
+        throw new TypeError("Unexpected paged Nexus View relation");
+      const key = `${relation.target.ref.type}/${relation.target.ref.id}`;
+      if (seen.has(key))
+        throw new TypeError("Duplicate paged Nexus View relation");
+      seen.add(key);
+      return { id: key, relation };
+    },
+    after,
+    // Ordering uses link timing and ID, which are internal to the server.
+    () => true,
+  );
+}
+
+function isPagedRelation(relation: CollaborationRelation): boolean {
+  return (
+    relation.visibility === "readable" &&
+    ((relation.direction === "incoming" &&
+      relation.relationType !== "supersedes") ||
+      relation.relationType === "relates-to" ||
+      relation.relationType === "affects")
+  );
 }
 
 async function proposeDecision(
@@ -378,6 +667,317 @@ async function proposeDecision(
   }
 }
 
+function decisionReviewsPath(workspaceID: string, decisionID: string): string {
+  requireLocation(workspaceID, "decision", decisionID);
+  return `/api/v1/workspaces/${encodeURIComponent(workspaceID)}/decisions/${encodeURIComponent(decisionID)}/reviews`;
+}
+
+export function validReviewReason(value: string): boolean {
+  return (
+    new TextEncoder().encode(value).length <= 4096 &&
+    validRejectionReason(value)
+  );
+}
+
+async function reviewDecision(
+  workspaceID: string,
+  decisionID: string,
+  input: ReviewDecisionInput,
+  signal?: AbortSignal,
+): Promise<DecisionReview> {
+  const path = decisionReviewsPath(workspaceID, decisionID);
+  if (
+    !validOperationID(input.clientOperationID) ||
+    input.confirmed !== true ||
+    !validReviewReason(input.reason) ||
+    (input.baseDecisionRevision !== 2 && input.baseDecisionRevision !== 3)
+  ) {
+    throw new CollaborationRequestError("请核对结论、复核说明与版本后确认。", {
+      code: "invalid",
+      status: 400,
+    });
+  }
+  const response = await collaborationFetch(
+    path,
+    writeRequest(
+      {
+        client_operation_id: input.clientOperationID,
+        base_decision_revision: input.baseDecisionRevision,
+        conclusion: input.conclusion,
+        reason: input.reason,
+        additional_evidence: input.additionalEvidence,
+        confirmed: true,
+      },
+      signal,
+    ),
+  );
+  if (response.status !== 201 && response.status !== 200) {
+    throw contractError("复核服务返回意外状态。", response.status);
+  }
+  const payload = await responseJSON(response, "Decision 复核");
+  try {
+    const { data } = exactRecord(payload, "response", ["data"]);
+    const result = parseDecisionReview(data, decisionID);
+    if (
+      result.imported ||
+      result.decisionRevision !== input.baseDecisionRevision ||
+      result.conclusion !== input.conclusion ||
+      result.reason !== trimRejectionReason(input.reason) ||
+      result.additionalEvidence?.id !== input.additionalEvidence?.id
+    )
+      throw new TypeError("Unexpected review result");
+    return result;
+  } catch (error) {
+    throw contractError(
+      "无法核对复核结果，仍可重试原操作。",
+      response.status,
+      error,
+    );
+  }
+}
+
+async function loadDecisionReviews(
+  workspaceID: string,
+  decisionID: string,
+  after: string | null,
+  signal?: AbortSignal,
+): Promise<DecisionReviewPage> {
+  const query = after === null ? "" : `?after=${encodeURIComponent(after)}`;
+  const response = await collaborationFetch(
+    decisionReviewsPath(workspaceID, decisionID) + query,
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    },
+  );
+  const payload = await responseJSON(response, "Decision 复核历史");
+  try {
+    const envelope = exactRecord(payload, "response", ["data"]);
+    const page = exactRecord(envelope.data, "response.data", [
+      "items",
+      "next_after",
+    ]);
+    if (
+      !Array.isArray(page.items) ||
+      page.items.length > 20 ||
+      (page.next_after !== null &&
+        (typeof page.next_after !== "string" ||
+          !/^[A-Za-z0-9_-]{1,1024}$/u.test(page.next_after) ||
+          page.next_after === after ||
+          page.items.length !== 20))
+    ) {
+      throw new TypeError("Invalid review page");
+    }
+    const items = page.items.map((item: unknown) =>
+      parseDecisionReview(item, decisionID),
+    );
+    if (new Set(items.map((item) => item.eventID)).size !== items.length) {
+      throw new TypeError("Duplicate review event");
+    }
+    return { items, nextAfter: page.next_after };
+  } catch (error) {
+    throw contractError("无法解析复核历史。", response.status, error);
+  }
+}
+
+function parseDecisionReview(
+  value: unknown,
+  decisionID: string,
+): DecisionReview {
+  const review = exactRecord(value, "review", [
+    "event_id",
+    "decision",
+    "decision_revision",
+    "trigger",
+    "conclusion",
+    "reason",
+    "actor",
+    "occurred_at",
+    "original_evidence",
+    "additional_evidence",
+    "imported",
+  ]);
+  const reason = string(review.reason, "reason");
+  if (
+    parseRef(review.decision, "decision", "decision").id !== decisionID ||
+    (review.decision_revision !== 2 && review.decision_revision !== 3) ||
+    review.trigger !== "manual" ||
+    (review.conclusion !== "still_applicable" &&
+      review.conclusion !== "reconsider") ||
+    !validReviewReason(reason) ||
+    reason !== trimRejectionReason(reason) ||
+    !Array.isArray(review.original_evidence) ||
+    review.original_evidence.length === 0 ||
+    typeof review.imported !== "boolean"
+  )
+    throw new TypeError("Invalid review facts");
+  const originalEvidence = review.original_evidence.map((ref: unknown) =>
+    parseRef(ref, "original_evidence", "thread"),
+  );
+  const additionalEvidence =
+    review.additional_evidence === null
+      ? null
+      : parseRef(review.additional_evidence, "additional_evidence", "thread");
+  if (originalEvidence.some((ref) => ref.id === additionalEvidence?.id)) {
+    throw new TypeError("Duplicate review evidence");
+  }
+  return {
+    eventID: scopedID(review.event_id, "event_id", "evt_"),
+    decisionRevision: review.decision_revision,
+    conclusion: review.conclusion,
+    reason,
+    actor: parseActor(review.actor, "actor"),
+    occurredAt: timestamp(review.occurred_at, "occurred_at"),
+    originalEvidence,
+    additionalEvidence,
+    imported: review.imported,
+  };
+}
+
+async function supersedeDecision(
+  workspaceID: string,
+  decisionID: string,
+  input: SupersedeDecisionInput,
+  signal?: AbortSignal,
+): Promise<SupersedeDecisionOutcome> {
+  requireLocation(workspaceID, "decision", decisionID);
+  requireLocation(workspaceID, "decision", input.replacementDecisionID);
+  if (
+    !validOperationID(input.clientOperationID) ||
+    input.confirmed !== true ||
+    !validRejectionReason(input.supersessionReason) ||
+    !Number.isInteger(input.baseDecisionRevision) ||
+    input.baseDecisionRevision < 1 ||
+    input.baseDecisionRevision > 2147483647 ||
+    !Number.isInteger(input.baseReplacementRevision) ||
+    input.baseReplacementRevision < 1 ||
+    input.baseReplacementRevision > 2147483647
+  )
+    throw new CollaborationRequestError("请核对双方版本并明确确认替代理由。", {
+      code: "invalid",
+      status: 400,
+    });
+  const response = await collaborationFetch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceID)}/decisions/${encodeURIComponent(decisionID)}/supersession`,
+    writeRequest(
+      {
+        client_operation_id: input.clientOperationID,
+        replacement_decision_id: input.replacementDecisionID,
+        base_decision_revision: input.baseDecisionRevision,
+        base_replacement_revision: input.baseReplacementRevision,
+        supersession_reason: input.supersessionReason,
+        confirmed: true,
+      },
+      signal,
+    ),
+  );
+  if (response.status !== 200)
+    throw contractError("替代服务返回意外状态。", response.status);
+  const payload = await responseJSON(response, "Decision 替代");
+  try {
+    const envelope = exactRecord(payload, "response", ["data"]),
+      data = exactRecord(envelope.data, "response.data", [
+        "superseded",
+        "replacement",
+        "relation",
+        "supersession_reason",
+        "from_revision",
+        "to_revision",
+        "replacement_from_revision",
+        "replacement_to_revision",
+        "occurred_at",
+      ]);
+    const result: SupersedeDecisionOutcome = {
+      superseded: parseRef(data.superseded, "superseded", "decision"),
+      replacement: parseRef(data.replacement, "replacement", "decision"),
+      relation: parseRef(data.relation, "relation", "entity-link"),
+      supersessionReason: string(
+        data.supersession_reason,
+        "supersession_reason",
+      ),
+      fromRevision: parseTicketStatusRevision(data.from_revision),
+      toRevision: parseTicketStatusRevision(data.to_revision),
+      replacementFromRevision: parseTicketStatusRevision(
+        data.replacement_from_revision,
+      ),
+      replacementToRevision: parseTicketStatusRevision(
+        data.replacement_to_revision,
+      ),
+      occurredAt: timestamp(data.occurred_at, "occurred_at"),
+    };
+    if (
+      result.superseded.id !== decisionID ||
+      result.replacement.id !== input.replacementDecisionID ||
+      result.supersessionReason !==
+        trimRejectionReason(input.supersessionReason) ||
+      result.fromRevision !== input.baseDecisionRevision ||
+      result.replacementFromRevision !== input.baseReplacementRevision ||
+      result.toRevision !== result.fromRevision + 1 ||
+      result.replacementToRevision !== result.replacementFromRevision + 1
+    )
+      throw new TypeError("Supersession result differs from original request");
+    return result;
+  } catch (error) {
+    throw contractError(
+      "服务返回的替代结果不符合当前契约。",
+      response.status,
+      error,
+    );
+  }
+}
+
+async function rejectDecision(
+  workspaceID: string,
+  decisionID: string,
+  input: RejectDecisionInput,
+  signal?: AbortSignal,
+): Promise<DecisionCurrent> {
+  requireLocation(workspaceID, "decision", decisionID);
+  if (
+    !validOperationID(input.clientOperationID) ||
+    input.confirmed !== true ||
+    !validRejectionReason(input.rejectionReason)
+  )
+    throw new CollaborationRequestError("请明确确认有效的拒绝理由。", {
+      code: "invalid",
+      status: 400,
+    });
+  const response = await collaborationFetch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceID)}/decisions/${encodeURIComponent(decisionID)}/rejection`,
+    writeRequest(
+      {
+        client_operation_id: input.clientOperationID,
+        rejection_reason: input.rejectionReason,
+        confirmed: true,
+      },
+      signal,
+    ),
+  );
+  if (response.status !== 200)
+    throw contractError("拒绝服务返回了意外状态。", response.status);
+  const payload = await responseJSON(response, "Decision 拒绝");
+  try {
+    const envelope = exactRecord(payload, "response", ["data"]);
+    const decision = parseDecisionCurrent(envelope.data, "response.data");
+    if (
+      decision.ref.id !== decisionID ||
+      decision.status !== "rejected" ||
+      decision.rejectionReason !== trimRejectionReason(input.rejectionReason)
+    )
+      throw new TypeError("rejected Decision does not match request");
+    return decision;
+  } catch (error) {
+    throw contractError(
+      "服务返回的拒绝结果不符合当前契约。",
+      response.status,
+      error,
+    );
+  }
+}
+
 async function acceptDecision(
   workspaceID: string,
   decisionID: string,
@@ -412,7 +1012,10 @@ async function acceptDecision(
   try {
     const envelope = exactRecord(payload, "response", ["data"]);
     const decision = parseDecisionCurrent(envelope.data, "response.data");
-    if (decision.ref.id !== decisionID || decision.status !== "accepted") {
+    if (
+      decision.ref.id !== decisionID ||
+      (decision.status !== "accepted" && decision.status !== "superseded")
+    ) {
       throw new TypeError(
         "accepted Decision does not match requested Decision",
       );
@@ -500,6 +1103,7 @@ async function createTicket(
       {
         client_operation_id: input.clientOperationID,
         title: input.title,
+        classification: input.classification,
       },
       signal,
     ),
@@ -541,13 +1145,19 @@ export function parseCollaborationView(
   payload: unknown,
   expectedType: CollaborationEntityType,
   expectedID: string,
+  mode: CollaborationReadMode = "full",
 ): CollaborationView {
+  if (mode === "ticket-page" && expectedType !== "ticket")
+    throw new TypeError("Expected Ticket");
   const envelope = exactRecord(payload, "response", ["data"]);
-  const data = exactRecord(envelope.data, "response.data", [
+  const fields = record(envelope.data, "response.data");
+  const hasSource = expectedType === "ticket" && "source_message" in fields;
+  const data = exactRecord(fields, "response.data", [
     "current",
+    ...(hasSource ? ["source_message"] : []),
     "relations",
-    "timeline",
-    ...(expectedType === "ticket" ? ["capabilities"] : []),
+    ...(mode === "ticket-page" ? [] : ["timeline"]),
+    ...(expectedType !== "thread" ? ["capabilities"] : []),
   ]);
   const current = parseCurrent(data.current, expectedType);
   if (current.ref.id !== expectedID) {
@@ -556,10 +1166,20 @@ export function parseCollaborationView(
   const relations = array(data.relations, "response.data.relations").map(
     (relation, index) => parseRelation(relation, index, expectedType),
   );
-  const timeline = array(data.timeline, "response.data.timeline").map(
-    (item, index) => parseTimelineItem(item, index, expectedType),
-  );
-  validateViewShape(current, relations, timeline);
+  if (mode !== "full" && relations.some(isPagedRelation))
+    throw new TypeError("Unexpected paged relation in Nexus View summary");
+  const timeline =
+    mode === "ticket-page"
+      ? []
+      : array(data.timeline, "response.data.timeline").map((item, index) =>
+          parseTimelineItem(item, index, expectedType),
+        );
+  const sourceMessage = hasSource
+    ? data.source_message === null
+      ? null
+      : parseExecutionMessage(data.source_message)
+    : undefined;
+  validateViewShape(current, relations, timeline, sourceMessage);
   if (expectedType === "ticket") {
     const cap = exactRecord(data.capabilities, "response.data.capabilities", [
       "change_status",
@@ -576,6 +1196,56 @@ export function parseCollaborationView(
       relations,
       timeline,
       capabilities: { changeStatus: cap.change_status },
+      ...(hasSource ? { sourceMessage } : {}),
+    };
+  }
+  if (expectedType === "decision") {
+    const cap = exactRecord(data.capabilities, "response.data.capabilities", [
+      "accept",
+      "reject",
+      "create_ticket",
+      "supersede",
+      "retry_decision",
+      "review",
+      "retry_ticket_creation",
+    ]);
+    if (
+      typeof cap.accept !== "boolean" ||
+      typeof cap.reject !== "boolean" ||
+      typeof cap.create_ticket !== "boolean" ||
+      typeof cap.supersede !== "boolean" ||
+      typeof cap.retry_decision !== "boolean" ||
+      typeof cap.review !== "boolean" ||
+      typeof cap.retry_ticket_creation !== "boolean" ||
+      cap.accept !== cap.reject ||
+      !("status" in current) ||
+      ((cap.accept || cap.reject) && current.status !== "proposed") ||
+      ((cap.create_ticket || cap.review) && current.status !== "accepted") ||
+      ((cap.accept || cap.reject || cap.supersede || cap.review) &&
+        !cap.retry_decision) ||
+      (cap.create_ticket && !cap.retry_ticket_creation) ||
+      (cap.supersede &&
+        (current.status !== "accepted" ||
+          !("decisionRevision" in current) ||
+          current.decisionRevision !== 2)) ||
+      (cap.retry_ticket_creation &&
+        current.status !== "accepted" &&
+        current.status !== "superseded")
+    )
+      throw new TypeError("Invalid Decision capability");
+    return {
+      current,
+      relations,
+      timeline,
+      capabilities: {
+        accept: cap.accept,
+        reject: cap.reject,
+        createTicket: cap.create_ticket,
+        supersede: cap.supersede,
+        retryDecision: cap.retry_decision,
+        review: cap.review,
+        retryTicketCreation: cap.retry_ticket_creation,
+      },
     };
   }
   return { current, relations, timeline };
@@ -637,6 +1307,8 @@ function parseDecisionCurrent(value: unknown, path: string): DecisionCurrent {
     "status",
     "outcome",
     "rationale",
+    "rejection_reason",
+    "decision_revision",
     "proposer",
     "deciders",
     "decided_at",
@@ -644,36 +1316,78 @@ function parseDecisionCurrent(value: unknown, path: string): DecisionCurrent {
     "updated_at",
   ]);
   const status = string(current.status, `${path}.status`);
-  if (status !== "proposed" && status !== "accepted") {
+  if (
+    status !== "proposed" &&
+    status !== "accepted" &&
+    status !== "rejected" &&
+    status !== "superseded"
+  ) {
     throw new TypeError(`${path}.status is invalid`);
   }
   const outcome = nullableText(current.outcome, `${path}.outcome`);
   const rationale = nullableText(current.rationale, `${path}.rationale`);
+  const rejectionReason =
+    current.rejection_reason === null
+      ? null
+      : string(current.rejection_reason, `${path}.rejection_reason`);
   const deciders = array(current.deciders, `${path}.deciders`).map(
     (actor, index) => parseActor(actor, `${path}.deciders[${index}]`),
   );
   const decidedAt = nullableTimestamp(current.decided_at, `${path}.decided_at`);
   if (
     (status === "proposed" &&
-      (outcome !== null ||
+      (rejectionReason !== null ||
+        outcome !== null ||
         rationale !== null ||
         deciders.length !== 0 ||
         decidedAt !== null)) ||
-    (status === "accepted" &&
-      (outcome === null ||
+    ((status === "accepted" || status === "superseded") &&
+      (rejectionReason !== null ||
+        outcome === null ||
         rationale === null ||
         deciders.length === 0 ||
+        decidedAt === null)) ||
+    (status === "rejected" &&
+      (outcome !== null ||
+        rationale !== null ||
+        rejectionReason === null ||
+        !validRejectionReason(rejectionReason) ||
+        deciders.length !== 1 ||
         decidedAt === null))
   ) {
     throw new TypeError(`${path} acceptance fields do not match status`);
   }
+  const decisionRevision = parseTicketStatusRevision(current.decision_revision);
+  const createdAt = timestamp(current.created_at, `${path}.created_at`),
+    updatedAt = timestamp(current.updated_at, `${path}.updated_at`);
+  const same =
+    updatedAt === decidedAt ||
+    (decidedAt !== null && compareTimestamps(updatedAt, decidedAt) === 0);
+  if (!(
+    (status === "proposed" &&
+      decisionRevision === 1 &&
+      compareTimestamps(updatedAt, createdAt) >= 0) ||
+    (status === "rejected" && decisionRevision === 2 && same) ||
+    (status === "accepted" &&
+      ((decisionRevision === 2 && same) ||
+        (decisionRevision === 3 &&
+          decidedAt !== null &&
+          compareTimestamps(updatedAt, decidedAt) > 0))) ||
+    (status === "superseded" &&
+      (decisionRevision === 3 || decisionRevision === 4) &&
+      decidedAt !== null &&
+      compareTimestamps(updatedAt, decidedAt) > 0)
+  ))
+    throw new TypeError("Decision revision or time mismatch");
   return {
+    decisionRevision,
     ref: parseRef(current.ref, `${path}.ref`, "decision"),
     project: parseRef(current.project, `${path}.project`, "project"),
     question: nonEmptyText(current.question, `${path}.question`),
     status,
     outcome,
     rationale,
+    rejectionReason,
     proposer: parseActor(current.proposer, `${path}.proposer`),
     deciders,
     decidedAt,
@@ -714,9 +1428,6 @@ function parseRelation(
   const relation = record(value, path);
   if (relation.visibility === "restricted") {
     exactKeys(relation, path, ["visibility"]);
-    if (expectedType !== "decision" && expectedType !== "ticket") {
-      throw new TypeError(`${path} cannot be restricted for ${expectedType}`);
-    }
     return { visibility: "restricted" };
   }
   exactKeys(relation, path, [
@@ -724,6 +1435,7 @@ function parseRelation(
     "direction",
     "relation_type",
     "target",
+    ...(relation.relation_type === "supersedes" ? ["supersession"] : []),
   ]);
   if (relation.visibility !== "readable") {
     throw new TypeError(`${path}.visibility is invalid`);
@@ -731,6 +1443,32 @@ function parseRelation(
   const direction = relation.direction;
   if (direction !== "outgoing" && direction !== "incoming") {
     throw new TypeError(`${path}.direction is invalid`);
+  }
+  if (relation.relation_type === "supersedes") {
+    if (expectedType !== "decision")
+      throw new TypeError("Supersession only belongs to Decision");
+    const sup = exactRecord(relation.supersession, `${path}.supersession`, [
+      "reason",
+      "actor",
+      "occurred_at",
+    ]);
+    const reason = string(sup.reason, `${path}.supersession.reason`);
+    if (!validRejectionReason(reason))
+      throw new TypeError("Invalid supersession reason");
+    return {
+      visibility: "readable",
+      direction,
+      relationType: "supersedes",
+      target: parseVisibleEntity(relation.target, `${path}.target`, "decision"),
+      supersession: {
+        reason,
+        actor: parseActor(sup.actor, `${path}.supersession.actor`),
+        occurredAt: timestamp(
+          sup.occurred_at,
+          `${path}.supersession.occurred_at`,
+        ),
+      },
+    };
   }
   if (direction === "incoming" && expectedType === "ticket") {
     throw new TypeError(`${path} cannot be incoming for Ticket`);
@@ -761,6 +1499,18 @@ function parseRelation(
         "component",
       ),
     };
+  if (
+    expectedType === "ticket" &&
+    direction === "outgoing" &&
+    relation.relation_type === "started-from"
+  ) {
+    return {
+      visibility: "readable",
+      direction,
+      relationType: "started-from",
+      target: parseVisibleEntity(relation.target, `${path}.target`, "message"),
+    };
+  }
   const expectedRelation =
     direction === "incoming"
       ? expectedType === "thread"
@@ -803,6 +1553,238 @@ function parseTimelineItem(
 ): CollaborationTimelineItem {
   const path = `response.data.timeline[${index}]`;
   const raw = record(value, path);
+  if (raw.imported !== undefined && raw.imported !== true)
+    throw new TypeError("Invalid import marker");
+  const provenance = raw.imported === true ? { imported: true as const } : {};
+  const nativeFields = { ...raw };
+  delete nativeFields.imported;
+  value = nativeFields;
+  if (raw.activity_type === "decision.superseded") {
+    const item = exactRecord(value, path, [
+      "id",
+      "activity_type",
+      "actor",
+      "occurred_at",
+      "subjects",
+      "supersession",
+    ]);
+    const sup = exactRecord(item.supersession, `${path}.supersession`, [
+      "side",
+      "from_revision",
+      "to_revision",
+    ]);
+    const from = parseTicketStatusRevision(sup.from_revision),
+      to = parseTicketStatusRevision(sup.to_revision);
+    if (
+      expectedType !== "decision" ||
+      to !== from + 1 ||
+      !(
+        (sup.side === "superseded" && (from === 2 || from === 3)) ||
+        (sup.side === "replacement" && from === 2)
+      )
+    )
+      throw new TypeError("Invalid supersession Timeline");
+    const subjects = array(item.subjects, `${path}.subjects`).map((v, i) =>
+      parseSubject(v, `${path}.subjects[${i}]`),
+    );
+    if (
+      subjects.length !== 1 ||
+      subjects.some(
+        (v) => v.visibility === "readable" && v.entity.ref.type !== "decision",
+      )
+    )
+      throw new TypeError("Invalid supersession subject");
+    return {
+      ...provenance,
+      id: scopedID(item.id, `${path}.id`, "evt_"),
+      activityType: "decision.superseded",
+      actor: parseActor(item.actor, `${path}.actor`),
+      occurredAt: timestamp(item.occurred_at, `${path}.occurred_at`),
+      subjects,
+      supersession: { side: sup.side, fromRevision: from, toRevision: to },
+    };
+  }
+  if (raw.activity_type === "ticket.classification-changed") {
+    const item = exactRecord(value, path, [
+      "id",
+      "activity_type",
+      "actor",
+      "occurred_at",
+      "subjects",
+      "classification",
+    ]);
+    const change = exactRecord(item.classification, path, [
+      "from",
+      "to",
+      "from_revision",
+      "to_revision",
+      "labels",
+    ]);
+    const selection = (value: unknown): ClassificationInput => {
+      const row = exactRecord(value, path, ["ticket_type", "label_ids"]);
+      if (!Array.isArray(row.label_ids))
+        throw new TypeError("Invalid Ticket label IDs");
+      const label_ids = row.label_ids.map((id) => scopedID(id, path, "lbl_"));
+      if (label_ids.some((id, i) => i > 0 && id <= label_ids[i - 1]!))
+        throw new TypeError("Invalid Ticket label order");
+      return { ticket_type: parseTicketType(row.ticket_type), label_ids };
+    };
+    const from = selection(change.from);
+    const to = selection(change.to);
+    const ids = [...new Set([...from.label_ids, ...to.label_ids])].sort();
+    const fromRevision = parseTicketStatusRevision(change.from_revision);
+    const toRevision = parseTicketStatusRevision(change.to_revision);
+    const subjects = array(item.subjects, path);
+    if (
+      expectedType !== "ticket" ||
+      !Array.isArray(change.labels) ||
+      change.labels.length !== ids.length ||
+      subjects.length !== 0 ||
+      toRevision !== fromRevision + 1 ||
+      (from.ticket_type === to.ticket_type &&
+        from.label_ids.join(",") === to.label_ids.join(","))
+    )
+      throw new TypeError("Invalid Ticket classification change");
+    const names = new Map<string, string>();
+    change.labels.forEach((value, i) => {
+      const label = exactRecord(value, path, ["id", "name", "revision"]);
+      const name = label.name;
+      if (
+        label.id !== ids[i] ||
+        typeof name !== "string" ||
+        name.trim() !== name ||
+        !name ||
+        [...name].length > 40 ||
+        /[\p{Cc}\u2028\u2029]/u.test(name)
+      )
+        throw new TypeError("Invalid historical Ticket label");
+      parseTicketStatusRevision(label.revision);
+      names.set(ids[i]!, name);
+    });
+    return {
+      ...provenance,
+      id: scopedID(item.id, path, "evt_"),
+      activityType: "ticket.classification-changed",
+      actor: parseActor(item.actor, path),
+      occurredAt: timestamp(item.occurred_at, path),
+      subjects: [],
+      classification: { from, to, names, fromRevision, toRevision },
+    };
+  }
+  if (raw.activity_type === "ticket.due-date-changed") {
+    const item = exactRecord(value, path, [
+      "id",
+      "activity_type",
+      "actor",
+      "occurred_at",
+      "subjects",
+      "due_date",
+    ]);
+    const p = exactRecord(item.due_date, `${path}.due_date`, [
+      "from",
+      "to",
+      "from_revision",
+      "to_revision",
+    ]);
+    const from = parseTicketDueDate(p.from),
+      to = parseTicketDueDate(p.to),
+      fromRevision = parseTicketStatusRevision(p.from_revision),
+      toRevision = parseTicketStatusRevision(p.to_revision);
+    if (
+      expectedType !== "ticket" ||
+      array(item.subjects, `${path}.subjects`).length !== 0 ||
+      from === to ||
+      toRevision !== fromRevision + 1
+    )
+      throw new TypeError("Invalid Ticket due date timeline");
+    return {
+      ...provenance,
+      id: scopedID(item.id, `${path}.id`, "evt_"),
+      activityType: "ticket.due-date-changed",
+      actor: parseActor(item.actor, `${path}.actor`),
+      occurredAt: timestamp(item.occurred_at, `${path}.occurred_at`),
+      subjects: [],
+      dueDate: { from, to, fromRevision, toRevision },
+    };
+  }
+  if (raw.activity_type === "ticket.priority-changed") {
+    const item = exactRecord(value, path, [
+      "id",
+      "activity_type",
+      "actor",
+      "occurred_at",
+      "subjects",
+      "priority",
+    ]);
+    const p = exactRecord(item.priority, `${path}.priority`, [
+      "from",
+      "to",
+      "from_revision",
+      "to_revision",
+    ]);
+    const from = parseTicketPriority(p.from),
+      to = parseTicketPriority(p.to),
+      fromRevision = parseTicketStatusRevision(p.from_revision),
+      toRevision = parseTicketStatusRevision(p.to_revision);
+    if (
+      expectedType !== "ticket" ||
+      array(item.subjects, `${path}.subjects`).length !== 0 ||
+      from === to ||
+      toRevision !== fromRevision + 1
+    )
+      throw new TypeError("Invalid Ticket priority timeline");
+    return {
+      ...provenance,
+      id: scopedID(item.id, `${path}.id`, "evt_"),
+      activityType: "ticket.priority-changed",
+      actor: parseActor(item.actor, `${path}.actor`),
+      occurredAt: timestamp(item.occurred_at, `${path}.occurred_at`),
+      subjects: [],
+      priority: { from, to, fromRevision, toRevision },
+    };
+  }
+  if (raw.activity_type === "ticket.assignee-changed") {
+    const item = exactRecord(value, path, [
+      "id",
+      "activity_type",
+      "actor",
+      "occurred_at",
+      "subjects",
+      "assignment",
+    ]);
+    const a = exactRecord(item.assignment, `${path}.assignment`, [
+      "from_user_id",
+      "to_user_id",
+      "from_revision",
+      "to_revision",
+    ]);
+    const fromUserID =
+      a.from_user_id === null
+        ? null
+        : scopedID(a.from_user_id, "from_user_id", "usr_");
+    const toUserID =
+      a.to_user_id === null
+        ? null
+        : scopedID(a.to_user_id, "to_user_id", "usr_");
+    const fromRevision = parseTicketStatusRevision(a.from_revision),
+      toRevision = parseTicketStatusRevision(a.to_revision);
+    if (
+      expectedType !== "ticket" ||
+      array(item.subjects, `${path}.subjects`).length !== 0 ||
+      fromUserID === toUserID ||
+      toRevision !== fromRevision + 1
+    )
+      throw new TypeError("Invalid Ticket assignment timeline");
+    return {
+      ...provenance,
+      id: scopedID(item.id, `${path}.id`, "evt_"),
+      activityType: "ticket.assignee-changed",
+      actor: parseActor(item.actor, `${path}.actor`),
+      occurredAt: timestamp(item.occurred_at, `${path}.occurred_at`),
+      subjects: [],
+      assignment: { fromUserID, toUserID, fromRevision, toRevision },
+    };
+  }
   if (raw.activity_type === "ticket.status-changed") {
     const item = exactRecord(value, path, [
       "id",
@@ -827,6 +1809,7 @@ function parseTimelineItem(
     )
       throw new TypeError("Invalid Ticket transition timeline");
     return {
+      ...provenance,
       id: scopedID(item.id, `${path}.id`, "evt_"),
       activityType: "ticket.status-changed",
       actor: parseActor(item.actor, `${path}.actor`),
@@ -840,7 +1823,9 @@ function parseTimelineItem(
   }
   if (
     raw.activity_type === "ticket.component-linked" ||
-    raw.activity_type === "ticket.component-unlinked"
+    raw.activity_type === "ticket.component-unlinked" ||
+    raw.activity_type === "ticket.discussion-linked" ||
+    raw.activity_type === "ticket.discussion-unlinked"
   ) {
     const item = exactRecord(value, path, [
       "id",
@@ -850,8 +1835,8 @@ function parseTimelineItem(
       "relation_state",
       "subjects",
     ]);
-    const state =
-      raw.activity_type === "ticket.component-linked" ? "active" : "removed";
+    const state = raw.activity_type.endsWith("-linked") ? "active" : "removed";
+    const discussion = raw.activity_type.startsWith("ticket.discussion-");
     if (expectedType !== "ticket" || item.relation_state !== state)
       throw new TypeError(`${path} relation state is invalid`);
     const subjects = array(item.subjects, `${path}.subjects`).map(
@@ -859,14 +1844,17 @@ function parseTimelineItem(
     );
     if (
       subjects.length !== 1 ||
-      subjects.some(
-        (subject) =>
-          subject.visibility === "readable" &&
-          subject.entity.ref.type !== "component",
+      subjects.some((subject) =>
+        discussion
+          ? subject.visibility !== "readable" ||
+            subject.entity.ref.type !== "thread"
+          : subject.visibility === "readable" &&
+            subject.entity.ref.type !== "component",
       )
     )
       throw new TypeError(`${path} relation subject is invalid`);
     return {
+      ...provenance,
       id: scopedID(item.id, `${path}.id`, "evt_"),
       activityType: raw.activity_type,
       actor: parseActor(item.actor, `${path}.actor`),
@@ -888,7 +1876,8 @@ function parseTimelineItem(
   const valid =
     expectedType === "decision"
       ? (activityType === "decision.proposed" && status === "proposed") ||
-        (activityType === "decision.accepted" && status === "accepted")
+        (activityType === "decision.accepted" && status === "accepted") ||
+        (activityType === "decision.rejected" && status === "rejected")
       : expectedType === "ticket"
         ? activityType === "ticket.created" && status === "open"
         : false;
@@ -896,9 +1885,13 @@ function parseTimelineItem(
     throw new TypeError(`${path} does not match ${expectedType} Timeline`);
   }
   return {
+    ...provenance,
     id: scopedID(item.id, `${path}.id`, "evt_"),
     activityType: activityType as
-      "decision.proposed" | "decision.accepted" | "ticket.created",
+      | "decision.proposed"
+      | "decision.accepted"
+      | "decision.rejected"
+      | "ticket.created",
     actor: parseActor(item.actor, `${path}.actor`),
     occurredAt: timestamp(item.occurred_at, `${path}.occurred_at`),
     status: status as "proposed" | "accepted" | "open",
@@ -929,6 +1922,7 @@ function validateViewShape(
   current: CollaborationCurrent,
   relations: readonly CollaborationRelation[],
   timeline: readonly CollaborationTimelineItem[],
+  sourceMessage?: ReturnType<typeof parseExecutionMessage> | null,
 ): void {
   const seenIncoming = new Set<string>();
   for (const relation of relations) {
@@ -942,13 +1936,17 @@ function validateViewShape(
       seenIncoming.add(key);
     }
   }
+  const hasRestricted = relations.some(
+    (relation) => relation.visibility === "restricted",
+  );
   relations = relations.filter(
     (relation) =>
       (relation.visibility === "restricted" && current.ref.type !== "ticket") ||
       (relation.visibility === "readable" &&
         relation.direction === "outgoing" &&
         relation.relationType !== "relates-to" &&
-        relation.relationType !== "affects"),
+        relation.relationType !== "affects" &&
+        relation.relationType !== "supersedes"),
   );
   if (isThreadCurrent(current)) {
     if (timeline.length !== 0) {
@@ -957,18 +1955,34 @@ function validateViewShape(
     if (current.originChannel === null && relations.length !== 0) {
       throw new TypeError("project-origin Thread has an unexpected relation");
     }
+    const source = relations[0];
     if (
       current.originChannel !== null &&
       (relations.length !== 1 ||
-        relations[0]?.visibility !== "readable" ||
-        relations[0].relationType !== "started-from" ||
-        relations[0].target.title !== "Message")
+        !source ||
+        (source.visibility === "readable" &&
+          (source.relationType !== "started-from" ||
+            source.target.title !== "Message")))
     ) {
       throw new TypeError("messaging-origin Thread is missing its safe source");
     }
     return;
   }
-  if (relations.length !== 1) {
+  if (current.ref.type === "ticket") {
+    const source = relations[0];
+    if (
+      sourceMessage === null
+        ? relations.length !== 0 || !hasRestricted
+        : source?.visibility !== "readable" ||
+          (sourceMessage
+            ? source.relationType !== "started-from" ||
+              source.target.ref.id !== sourceMessage.messageID
+            : source.relationType !== "implements")
+    ) {
+      throw new TypeError("Invalid Ticket creation source");
+    }
+  }
+  if (relations.length !== (sourceMessage === null ? 0 : 1)) {
     throw new TypeError(`${current.ref.type} must contain one source relation`);
   }
   if (
@@ -976,7 +1990,9 @@ function validateViewShape(
     timeline.some(
       (item) =>
         item.activityType !== "decision.proposed" &&
-        item.activityType !== "decision.accepted",
+        item.activityType !== "decision.accepted" &&
+        item.activityType !== "decision.rejected" &&
+        item.activityType !== "decision.superseded",
     )
   ) {
     throw new TypeError("Decision Timeline contains an unexpected item");
@@ -988,7 +2004,13 @@ function validateViewShape(
         item.activityType !== "ticket.created" &&
         item.activityType !== "ticket.component-linked" &&
         item.activityType !== "ticket.component-unlinked" &&
-        item.activityType !== "ticket.status-changed",
+        item.activityType !== "ticket.status-changed" &&
+        item.activityType !== "ticket.assignee-changed" &&
+        item.activityType !== "ticket.priority-changed" &&
+        item.activityType !== "ticket.due-date-changed" &&
+        item.activityType !== "ticket.classification-changed" &&
+        item.activityType !== "ticket.discussion-linked" &&
+        item.activityType !== "ticket.discussion-unlinked",
     )
   ) {
     throw new TypeError("Ticket Timeline contains an unexpected item");
@@ -1216,12 +2238,26 @@ function validText(value: string): boolean {
   return value.trim() !== "" && !value.includes("\0") && wellFormed(value);
 }
 
+// Match Go strings.TrimSpace, including U+0085 and excluding U+FEFF.
+function trimRejectionReason(value: string): string {
+  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+}
+
+export function validRejectionReason(value: string): boolean {
+  return (
+    trimRejectionReason(value) !== "" &&
+    !value.includes("\0") &&
+    wellFormed(value) &&
+    new TextEncoder().encode(value).length <= 32768
+  );
+}
+
 function wellFormed(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
     if (code >= 0xd800 && code <= 0xdbff) {
       const next = value.charCodeAt(index + 1);
-      if (next < 0xdc00 || next > 0xdfff) {
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
         return false;
       }
       index += 1;
@@ -1264,6 +2300,18 @@ function scopedID(value: unknown, path: string, prefix: string): string {
   return id;
 }
 
+function compareTimestamps(a: string, b: string): number {
+  const instant = (v: string) =>
+    BigInt(Date.parse(v)) * 1000000n +
+    BigInt(
+      (
+        (/\.(\d+)(?:Z|[+-]\d\d:\d\d)$/u.exec(v)?.[1] ?? "").slice(3) + "000000"
+      ).slice(0, 6),
+    );
+  const x = instant(a),
+    y = instant(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
 function timestamp(value: unknown, path: string): string {
   const result = string(value, path);
   if (

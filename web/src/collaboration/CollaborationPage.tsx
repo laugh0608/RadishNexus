@@ -1,3 +1,22 @@
+import { usePage } from "../workspace/configuration-hooks";
+import { ThreadDelivery } from "./ThreadDelivery";
+import { TicketCIRuns } from "./TicketCIRuns";
+import { TicketClassificationPanel } from "./TicketClassificationPanel";
+import { ticketTypeLabels } from "./ticket-classification-api";
+import { requestStatus, useExecutionWrite } from "./execution-write";
+import { ExecutionDiscussions, ExecutionReplies } from "./ExecutionPanels";
+import { executionMessageLink } from "./execution-api";
+import { useTicketDueDateActions } from "./TicketDueDateActions";
+import { ticketDueDateLabel } from "./ticket-due-date";
+import { useDecisionReviews } from "./DecisionReviews";
+import { useDecisionSupersession } from "./DecisionSupersession";
+import { useDecisionTicketCreation } from "./DecisionTicketCreation";
+import { useDecisionActions } from "./DecisionActions";
+import { useTicketPriorityActions } from "./TicketPriorityActions";
+import { ticketPriorityLabels } from "./ticket-priority";
+import { useTicketAssignmentActions } from "./TicketAssignmentActions";
+import { ManagementPanel } from "../workspace/ManagementPanel";
+import { ContextSourceNotice } from "../ContextSourceNotice";
 import { projectDecisionsPath } from "../workspace/project-decisions-api";
 import { useTicketStatusActions } from "./TicketStatusActions";
 import { ticketStatusLabels } from "./ticket-status";
@@ -31,6 +50,8 @@ import {
 } from "./api";
 
 interface CollaborationPageProps {
+  userID?: string;
+  navigate?: (path: string) => void;
   workspaceID: string;
   entityType: CollaborationEntityType;
   entityID: string;
@@ -49,17 +70,6 @@ interface PendingProposal {
   question: string;
 }
 
-interface PendingAcceptance {
-  id: string;
-  outcome: string;
-  rationale: string;
-}
-
-interface PendingTicket {
-  id: string;
-  title: string;
-}
-
 export function CollaborationPage(props: CollaborationPageProps) {
   return (
     <CollaborationPageContent
@@ -70,6 +80,8 @@ export function CollaborationPage(props: CollaborationPageProps) {
 }
 
 function CollaborationPageContent({
+  userID,
+  navigate,
   workspaceID,
   entityType,
   entityID,
@@ -80,17 +92,8 @@ function CollaborationPageContent({
   const [reloadKey, setReloadKey] = useState(0);
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [question, setQuestion] = useState("");
-  const [outcome, setOutcome] = useState("");
-  const [rationale, setRationale] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
-  const [ticketTitle, setTicketTitle] = useState("");
   const [pendingProposal, setPendingProposal] =
     useState<PendingProposal | null>(null);
-  const [pendingAcceptance, setPendingAcceptance] =
-    useState<PendingAcceptance | null>(null);
-  const [pendingTicket, setPendingTicket] = useState<PendingTicket | null>(
-    null,
-  );
   const [proposalResult, setProposalResult] =
     useState<ProposeDecisionOutcome | null>(null);
   const [ticketResult, setTicketResult] = useState<CreateTicketOutcome | null>(
@@ -107,7 +110,13 @@ function CollaborationPageContent({
     const controller = new AbortController();
     activeRead.current = controller;
     void client
-      .loadView(workspaceID, entityType, entityID, controller.signal)
+      .loadView(
+        workspaceID,
+        entityType,
+        entityID,
+        controller.signal,
+        entityType === "ticket" ? "ticket-page" : "summary",
+      )
       .then(
         (view) => {
           if (!controller.signal.aborted) {
@@ -159,6 +168,86 @@ function CollaborationPageContent({
       window.removeEventListener("pagehide", relationChanged);
     };
   }, [relationChanged]);
+  const decisionActions = useDecisionActions({
+    workspaceID,
+    decisionID: entityID,
+    current:
+      state.status === "ready" && isDecisionCurrent(state.view.current)
+        ? state.view.current
+        : undefined,
+    canDecide:
+      state.status === "ready" && state.view.capabilities?.accept === true,
+    canRetry:
+      state.status === "ready" &&
+      state.view.capabilities?.retryDecision === true,
+    unavailable: state.status === "error",
+    client,
+    createOperationID,
+    onRefresh: relationChanged,
+    onUnavailable: relationUnavailable,
+    onSessionExpired,
+  });
+  const decisionCurrent =
+    state.status === "ready" && isDecisionCurrent(state.view.current)
+      ? state.view.current
+      : undefined;
+  const decisionReviews = useDecisionReviews({
+    workspaceID,
+    current: decisionCurrent,
+    originalEvidenceIDs:
+      decisionCurrent && state.status === "ready"
+        ? state.view.relations.flatMap((relation) =>
+            relation.visibility === "readable" &&
+            relation.direction === "outgoing" &&
+            relation.relationType === "derived-from"
+              ? [relation.target.ref.id]
+              : [],
+          )
+        : [],
+    canReview:
+      state.status === "ready" && state.view.capabilities?.review === true,
+    canRetry:
+      state.status === "ready" &&
+      state.view.capabilities?.retryDecision === true,
+    unavailable: entityType === "decision" && state.status === "error",
+    client,
+    createOperationID,
+    onRefresh: relationChanged,
+    onUnavailable: relationUnavailable,
+    onSessionExpired,
+  });
+  const decisionTicketCreation = useDecisionTicketCreation({
+    workspaceID,
+    current: decisionCurrent,
+    canCreate:
+      state.status === "ready" &&
+      state.view.capabilities?.createTicket === true,
+    canRetry:
+      state.status === "ready" &&
+      state.view.capabilities?.retryTicketCreation === true,
+    unavailable: state.status === "error",
+    client,
+    createOperationID,
+    onRefresh: relationChanged,
+    onUnavailable: relationUnavailable,
+    onSessionExpired,
+    onCreated: setTicketResult,
+  });
+  const decisionSupersession = useDecisionSupersession({
+    workspaceID,
+    current: decisionCurrent,
+    canSupersede:
+      state.status === "ready" && state.view.capabilities?.supersede === true,
+    canRetry:
+      state.status === "ready" &&
+      state.view.capabilities?.retryDecision === true,
+    unavailable: state.status === "error",
+    client,
+    createOperationID,
+    onRefresh: relationChanged,
+    onUnavailable: relationUnavailable,
+    onSessionExpired,
+  });
   const ticketStatusActions = useTicketStatusActions({
     workspaceID,
     ticketID: entityID,
@@ -176,6 +265,42 @@ function CollaborationPageContent({
     onUnavailable: relationUnavailable,
     onSessionExpired,
   });
+  const ticketAssignmentActions = useTicketAssignmentActions({
+    workspaceID,
+    ticketID: entityID,
+    enabled: entityType === "ticket",
+    ready: state.status === "ready",
+    versionKey: state.status === "ready" ? state.view.current.updatedAt : "",
+    unavailable: state.status === "error",
+    onRefresh: relationChanged,
+    onUnavailable: relationUnavailable,
+    onSessionExpired,
+    createOperationID,
+  });
+  const ticketPriorityActions = useTicketPriorityActions({
+    workspaceID,
+    ticketID: entityID,
+    enabled: entityType === "ticket",
+    ready: state.status === "ready",
+    versionKey: state.status === "ready" ? state.view.current.updatedAt : "",
+    unavailable: state.status === "error",
+    onRefresh: relationChanged,
+    onUnavailable: relationUnavailable,
+    onSessionExpired,
+    createOperationID,
+  });
+  const ticketDueDateActions = useTicketDueDateActions({
+    workspaceID,
+    ticketID: entityID,
+    enabled: entityType === "ticket",
+    ready: state.status === "ready",
+    versionKey: state.status === "ready" ? state.view.current.updatedAt : "",
+    unavailable: state.status === "error",
+    onRefresh: relationChanged,
+    onUnavailable: relationUnavailable,
+    onSessionExpired,
+    createOperationID,
+  });
   const revokeVisibleState = (error: unknown): boolean => {
     if (isExpiredSession(error)) {
       onSessionExpired();
@@ -183,13 +308,7 @@ function CollaborationPageContent({
     }
     if (error instanceof CollaborationRequestError && error.status === 404) {
       setQuestion("");
-      setOutcome("");
-      setRationale("");
-      setConfirmed(false);
-      setTicketTitle("");
       setPendingProposal(null);
-      setPendingAcceptance(null);
-      setPendingTicket(null);
       setProposalResult(null);
       setTicketResult(null);
       setState({ status: "error", message: error.userMessage });
@@ -239,100 +358,19 @@ function CollaborationPageContent({
     }
   };
 
-  const acceptDecision = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (entityType !== "decision" || state.status !== "ready" || !confirmed) {
-      return;
+  const discussionWrite = useExecutionWrite({ onSessionExpired });
+  const replyWrite = useExecutionWrite({ onSessionExpired });
+  const messageWrite = useExecutionWrite({ onSessionExpired });
+  const clearMessage = messageWrite.clear;
+  const clearDiscussion = discussionWrite.clear;
+  const clearReply = replyWrite.clear;
+  useEffect(() => {
+    if (state.status === "error") {
+      clearDiscussion();
+      clearReply();
+      clearMessage();
     }
-    setSubmitting("acceptance");
-    setActionError(null);
-    setActionNotice(null);
-    let operation = pendingAcceptance;
-    if (
-      operation === null ||
-      operation.outcome !== outcome ||
-      operation.rationale !== rationale
-    ) {
-      try {
-        operation = { id: createOperationID(), outcome, rationale };
-        setPendingAcceptance(operation);
-      } catch (error) {
-        setActionError(collaborationError(error));
-        setSubmitting(null);
-        return;
-      }
-    }
-    try {
-      const accepted = await client.acceptDecision(workspaceID, entityID, {
-        clientOperationID: operation.id,
-        outcome: operation.outcome,
-        rationale: operation.rationale,
-        confirmed: true,
-      });
-      setState((current) =>
-        current.status === "ready"
-          ? {
-              status: "ready",
-              view: { ...current.view, current: accepted },
-            }
-          : current,
-      );
-      setOutcome("");
-      setRationale("");
-      setConfirmed(false);
-      setPendingAcceptance(null);
-      setActionNotice(
-        "Decision 已由当前用户明确接受；服务端仍按当前 evidence 权限完成确认。",
-      );
-    } catch (error) {
-      if (!revokeVisibleState(error)) {
-        setActionError(collaborationError(error));
-      }
-    } finally {
-      setSubmitting(null);
-    }
-  };
-
-  const createTicket = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (entityType !== "decision" || state.status !== "ready") {
-      return;
-    }
-    setSubmitting("ticket");
-    setActionError(null);
-    setActionNotice(null);
-    let operation = pendingTicket;
-    if (operation === null || operation.title !== ticketTitle) {
-      try {
-        operation = { id: createOperationID(), title: ticketTitle };
-        setPendingTicket(operation);
-      } catch (error) {
-        setActionError(collaborationError(error));
-        setSubmitting(null);
-        return;
-      }
-    }
-    try {
-      const result = await client.createTicket(workspaceID, entityID, {
-        clientOperationID: operation.id,
-        title: operation.title,
-      });
-      setTicketResult(result);
-      setTicketTitle("");
-      setPendingTicket(null);
-      setActionNotice(
-        result.created
-          ? "Ticket 已创建，并以 implements 关系保留当前 Decision。"
-          : "已确认此前重试创建的同一 Ticket。",
-      );
-    } catch (error) {
-      if (!revokeVisibleState(error)) {
-        setActionError(collaborationError(error));
-      }
-    } finally {
-      setSubmitting(null);
-    }
-  };
+  }, [state.status, clearDiscussion, clearReply, clearMessage]);
 
   if (state.status === "loading") {
     return (
@@ -372,9 +410,38 @@ function CollaborationPageContent({
     );
   }
 
-  const { current, relations, timeline } = state.view;
+  const { current, relations, timeline, sourceMessage } = state.view;
+  const sourceHref = sourceMessage
+    ? executionMessageLink(workspaceID, sourceMessage)
+    : null;
+  const discussionKind =
+    entityType === "ticket"
+      ? "ticket"
+      : isThreadCurrent(current) && current.originChannel !== null
+        ? "thread"
+        : null;
   return (
     <main className="collaboration-layout">
+      <ContextSourceNotice
+        workspaceID={workspaceID}
+        entityType={entityType}
+        entityID={entityID}
+        onSessionExpired={onSessionExpired}
+        onUnavailable={() =>
+          setState({ status: "error", message: "当前无法访问这个协作对象。" })
+        }
+      />
+      {userID &&
+      isThreadCurrent(current) &&
+      current.visibility === "restricted" ? (
+        <ManagementPanel
+          scope={{ workspace: workspaceID, kind: "thread", id: entityID }}
+          userID={userID}
+          onSessionExpired={onSessionExpired}
+          onChanged={() => setReloadKey((k) => k + 1)}
+          onLeft={() => navigate?.("/")}
+        />
+      ) : null}
       <section
         className="collaboration-hero"
         aria-labelledby="collaboration-title"
@@ -435,6 +502,50 @@ function CollaborationPageContent({
 
       <section className="collaboration-columns">
         <div className="collaboration-context">
+          {sourceHref && (
+            <p>
+              <a href={sourceHref}>打开原消息</a>
+            </p>
+          )}
+          {discussionKind && (
+            <ExecutionDiscussions
+              workspace={workspaceID}
+              kind={discussionKind}
+              id={entityID}
+              project={current.project.id}
+              onSessionExpired={onSessionExpired}
+              write={discussionWrite}
+              onChanged={relationChanged}
+            />
+          )}
+          {isThreadCurrent(current) && current.originChannel && (
+            <ExecutionReplies
+              workspace={workspaceID}
+              channel={current.originChannel.ref.id}
+              thread={entityID}
+              onSessionExpired={onSessionExpired}
+              write={replyWrite}
+              messageWrite={messageWrite}
+              onChanged={relationChanged}
+            />
+          )}
+          {isThreadCurrent(current) && (
+            <ThreadDelivery
+              workspace={workspaceID}
+              thread={entityID}
+              onSessionExpired={onSessionExpired}
+              onUnavailable={relationUnavailable}
+            />
+          )}
+          {entityType === "ticket" && (
+            <TicketCIRuns
+              key={`${workspaceID}/${entityID}`}
+              workspace={workspaceID}
+              ticket={entityID}
+              onSessionExpired={onSessionExpired}
+              onUnavailable={relationUnavailable}
+            />
+          )}
           {entityType === "ticket" ? (
             <TicketComponents
               workspaceID={workspaceID}
@@ -454,9 +565,26 @@ function CollaborationPageContent({
                 <p className="section-kicker">Structured context</p>
                 <h2 id="relations-title">来源与后续结果</h2>
               </div>
-              <span className="panel-count">{relations.length}</span>
             </div>
-            <RelationList workspaceID={workspaceID} relations={relations} />
+            {relations.length > 0 && (
+              <RelationList
+                workspaceID={workspaceID}
+                relations={relations}
+                originChannelID={
+                  isThreadCurrent(current)
+                    ? current.originChannel?.ref.id
+                    : undefined
+                }
+              />
+            )}
+            <PagedRelationList
+              client={client}
+              workspaceID={workspaceID}
+              entityType={entityType}
+              entityID={entityID}
+              onSessionExpired={onSessionExpired}
+              onUnavailable={relationUnavailable}
+            />
           </section>
           <section
             className="collaboration-panel"
@@ -467,10 +595,23 @@ function CollaborationPageContent({
                 <p className="section-kicker">Permission-filtered history</p>
                 <h2 id="timeline-title">Activity</h2>
               </div>
-              <span className="panel-count">{timeline.length}</span>
+              {entityType !== "ticket" && (
+                <span className="panel-count">{timeline.length}</span>
+              )}
             </div>
-            <TimelineList workspaceID={workspaceID} timeline={timeline} />
+            {entityType === "ticket" ? (
+              <TicketHistory
+                client={client}
+                workspaceID={workspaceID}
+                ticketID={entityID}
+                onSessionExpired={onSessionExpired}
+                onUnavailable={relationUnavailable}
+              />
+            ) : (
+              <TimelineList workspaceID={workspaceID} timeline={timeline} />
+            )}
           </section>
+          {entityType === "decision" ? decisionReviews.history : null}
         </div>
 
         <aside
@@ -515,42 +656,40 @@ function CollaborationPageContent({
               </button>
             </form>
           ) : isDecisionCurrent(current) ? (
-            <DecisionActions
-              confirmed={confirmed}
-              decision={current}
-              outcome={outcome}
-              rationale={rationale}
-              submitting={submitting}
-              ticketTitle={ticketTitle}
-              onAccept={acceptDecision}
-              onCreateTicket={createTicket}
-              onConfirmedChange={setConfirmed}
-              onOutcomeChange={(value) => {
-                setOutcome(value);
-                setActionNotice(null);
-                if (pendingAcceptance?.outcome !== value) {
-                  setPendingAcceptance(null);
-                }
-              }}
-              onRationaleChange={(value) => {
-                setRationale(value);
-                setActionNotice(null);
-                if (pendingAcceptance?.rationale !== value) {
-                  setPendingAcceptance(null);
-                }
-              }}
-              onTicketTitleChange={(value) => {
-                setTicketTitle(value);
-                setActionNotice(null);
-                if (pendingTicket?.title !== value) {
-                  setPendingTicket(null);
-                }
-              }}
-            />
+            <>
+              {decisionActions}
+              {(current.status === "accepted" ||
+                current.status === "superseded") && (
+                <div className="accepted-decision">
+                  <span>
+                    {current.status === "superseded"
+                      ? "原接受结论 · 已被替代"
+                      : "已确认结论"}
+                  </span>
+                  <strong>{current.outcome}</strong>
+                  <p>{current.rationale}</p>
+                </div>
+              )}
+              {decisionTicketCreation}
+              {decisionSupersession}
+              {decisionReviews.action}
+            </>
           ) : (
             <div className="collaboration-complete">
               <strong>Ticket 已进入执行上下文</strong>
               {ticketStatusActions}
+              {ticketAssignmentActions}
+              {ticketPriorityActions}
+              {ticketDueDateActions}
+              <TicketClassificationPanel
+                key={entityID}
+                workspace={workspaceID}
+                project={current.project.id}
+                ticket={entityID}
+                onSessionExpired={onSessionExpired}
+                onUnavailable={relationUnavailable}
+                onChanged={relationChanged}
+              />
               <CreateDocument
                 workspaceID={workspaceID}
                 ticketID={entityID}
@@ -607,117 +746,91 @@ function CollaborationPageContent({
   );
 }
 
-function DecisionActions({
-  decision,
-  outcome,
-  rationale,
-  confirmed,
-  ticketTitle,
-  submitting,
-  onAccept,
-  onCreateTicket,
-  onOutcomeChange,
-  onRationaleChange,
-  onConfirmedChange,
-  onTicketTitleChange,
+function PagedRelationList({
+  client,
+  workspaceID,
+  entityType,
+  entityID,
+  onSessionExpired,
+  onUnavailable,
 }: {
-  decision: DecisionCurrent;
-  outcome: string;
-  rationale: string;
-  confirmed: boolean;
-  ticketTitle: string;
-  submitting: "proposal" | "acceptance" | "ticket" | null;
-  onAccept: (event: FormEvent<HTMLFormElement>) => Promise<void>;
-  onCreateTicket: (event: FormEvent<HTMLFormElement>) => Promise<void>;
-  onOutcomeChange: (value: string) => void;
-  onRationaleChange: (value: string) => void;
-  onConfirmedChange: (value: boolean) => void;
-  onTicketTitleChange: (value: string) => void;
+  client: CollaborationClient;
+  workspaceID: string;
+  entityType: CollaborationEntityType;
+  entityID: string;
+  onSessionExpired: () => void;
+  onUnavailable: () => void;
 }) {
-  if (decision.status === "proposed") {
-    return (
-      <form onSubmit={(event) => void onAccept(event)}>
-        <label>
-          <span>明确结论</span>
-          <textarea
-            disabled={submitting !== null}
-            onChange={(event) => onOutcomeChange(event.target.value)}
-            required
-            rows={4}
-            value={outcome}
-          />
-        </label>
-        <label>
-          <span>理由</span>
-          <textarea
-            disabled={submitting !== null}
-            onChange={(event) => onRationaleChange(event.target.value)}
-            required
-            rows={5}
-            value={rationale}
-          />
-        </label>
-        <label className="confirmation-control">
-          <input
-            checked={confirmed}
-            disabled={submitting !== null}
-            onChange={(event) => onConfirmedChange(event.target.checked)}
-            required
-            type="checkbox"
-          />
-          <span>我正在以当前用户身份明确接受这个 Decision。</span>
-        </label>
-        <button
-          className="primary-button"
-          disabled={
-            submitting !== null ||
-            outcome.trim() === "" ||
-            rationale.trim() === "" ||
-            !confirmed
-          }
-          type="submit"
-        >
-          {submitting === "acceptance" ? "正在确认…" : "接受 Decision"}
-        </button>
-      </form>
-    );
-  }
+  const load = useCallback(
+    async (after: string | undefined, signal: AbortSignal) => {
+      try {
+        return await client.loadRelations(
+          workspaceID,
+          entityType,
+          entityID,
+          after,
+          signal,
+        );
+      } catch (error) {
+        if (!signal.aborted && requestStatus(error) === 404) onUnavailable();
+        throw error;
+      }
+    },
+    [client, workspaceID, entityType, entityID, onUnavailable],
+  );
+  const { page, error, refresh, next, previous, hasPrevious } = usePage(
+    load,
+    onSessionExpired,
+    {
+      refreshOnFocus: false,
+      restartOnCursorConflict: true,
+    },
+  );
   return (
-    <>
-      <div className="accepted-decision">
-        <span>Accepted outcome</span>
-        <strong>{decision.outcome}</strong>
-        <p>{decision.rationale}</p>
-      </div>
-      <form onSubmit={(event) => void onCreateTicket(event)}>
-        <label>
-          <span>Ticket 标题</span>
-          <input
-            disabled={submitting !== null}
-            onChange={(event) => onTicketTitleChange(event.target.value)}
-            placeholder="把已接受结论转成可执行工作"
-            required
-            value={ticketTitle}
+    <section aria-label="关联对象">
+      {error ? (
+        <>
+          <p role="status">关联读取失败，请重新读取。</p>
+          <button type="button" onClick={refresh}>
+            重新读取关联
+          </button>
+        </>
+      ) : page ? (
+        <>
+          <button type="button" onClick={refresh}>
+            重新读取关联
+          </button>
+          {page.items.length > 0 && <p>本页 {page.items.length} 项关联</p>}
+          <RelationList
+            workspaceID={workspaceID}
+            relations={page.items.map(({ relation }) => relation)}
           />
-        </label>
-        <button
-          className="primary-button"
-          disabled={submitting !== null || ticketTitle.trim() === ""}
-          type="submit"
-        >
-          {submitting === "ticket" ? "正在创建…" : "创建 Ticket"}
-        </button>
-      </form>
-    </>
+          {hasPrevious && (
+            <button type="button" onClick={previous}>
+              上一页
+            </button>
+          )}
+          {page.nextCursor && (
+            <button type="button" onClick={next}>
+              下一页
+            </button>
+          )}
+        </>
+      ) : (
+        <p role="status">正在读取关联…</p>
+      )}
+    </section>
   );
 }
 
 function RelationList({
   workspaceID,
   relations,
+  originChannelID,
 }: {
   workspaceID: string;
   relations: readonly CollaborationRelation[];
+  originChannelID?: string;
 }) {
   if (relations.length === 0) {
     return (
@@ -750,10 +863,23 @@ function RelationList({
               · {relation.relationType}
             </span>
             <strong>{relation.target.title}</strong>
+            {relation.supersession && (
+              <div className="supersession-reason">
+                <p>{relation.supersession.reason}</p>
+                <p>
+                  替代人：{relation.supersession.actor.id} ·{" "}
+                  {formatTimestamp(relation.supersession.occurredAt)}
+                </p>
+              </div>
+            )}
             <code>
               entity://{relation.target.ref.type}/{relation.target.ref.id}
             </code>
-            <RelationLink workspaceID={workspaceID} relation={relation} />
+            <RelationLink
+              workspaceID={workspaceID}
+              relation={relation}
+              originChannelID={originChannelID}
+            />
           </li>
         ),
       )}
@@ -764,11 +890,26 @@ function RelationList({
 function RelationLink({
   workspaceID,
   relation,
+  originChannelID,
 }: {
   workspaceID: string;
+  originChannelID?: string;
   relation: Extract<CollaborationRelation, { visibility: "readable" }>;
 }) {
   const target = relation.target.ref;
+  if (
+    originChannelID &&
+    target.type === "message" &&
+    relation.direction === "outgoing" &&
+    relation.relationType === "started-from"
+  ) {
+    const href = executionMessageLink(workspaceID, {
+      channelID: originChannelID,
+      messageID: target.id,
+      threadID: null,
+    });
+    return href && <a href={href}>打开原消息</a>;
+  }
   const href =
     target.type === "component"
       ? componentPagePath(workspaceID, target.id)
@@ -794,6 +935,71 @@ function RelationLink({
   );
 }
 
+function TicketHistory({
+  client,
+  workspaceID,
+  ticketID,
+  onSessionExpired,
+  onUnavailable,
+}: {
+  client: CollaborationClient;
+  workspaceID: string;
+  ticketID: string;
+  onSessionExpired: () => void;
+  onUnavailable: () => void;
+}) {
+  const load = useCallback(
+    async (after: string | undefined, signal: AbortSignal) => {
+      try {
+        return await client.loadTicketTimeline(
+          workspaceID,
+          ticketID,
+          after,
+          signal,
+        );
+      } catch (error) {
+        if (
+          !signal.aborted &&
+          [401, 403, 404].includes(requestStatus(error) ?? 0)
+        )
+          onUnavailable();
+        throw error;
+      }
+    },
+    [client, workspaceID, ticketID, onUnavailable],
+  );
+  const { page, error, next, hasPrevious, refresh, retry } = usePage(
+    load,
+    onSessionExpired,
+    { refreshOnFocus: false, restartOnCursorConflict: true },
+  );
+  if (error)
+    return (
+      <>
+        <p role="status">工单历史读取失败。</p>
+        <button type="button" onClick={retry}>
+          重新读取历史
+        </button>
+      </>
+    );
+  if (!page) return <p role="status">正在读取工单历史…</p>;
+  return (
+    <>
+      <TimelineList workspaceID={workspaceID} timeline={page.items} />
+      {hasPrevious && (
+        <button type="button" onClick={refresh}>
+          返回最新历史
+        </button>
+      )}
+      {page.nextCursor && (
+        <button type="button" onClick={next}>
+          查看更早的历史
+        </button>
+      )}
+    </>
+  );
+}
+
 function TimelineList({
   workspaceID,
   timeline,
@@ -815,16 +1021,33 @@ function TimelineList({
           <time dateTime={item.occurredAt}>
             {formatTimestamp(item.occurredAt)}
           </time>
-          <strong>{item.activityType}</strong>
+          <strong>
+            {item.activityType}
+            {item.imported ? " · 导入历史" : ""}
+          </strong>
           <span>
             {item.actor.id} ·{" "}
             {"relationState" in item
-              ? item.relationState === "active"
-                ? "已关联组件"
-                : "已解除组件关联"
+              ? item.activityType.startsWith("ticket.discussion-")
+                ? item.relationState === "active"
+                  ? "已关联执行讨论"
+                  : "已解除执行讨论"
+                : item.relationState === "active"
+                  ? "已关联组件"
+                  : "已解除组件关联"
               : "fromStatus" in item
                 ? `${ticketStatusLabels[item.fromStatus]} → ${ticketStatusLabels[item.toStatus]}（版本 ${item.fromRevision} → ${item.toRevision}）`
-                : item.status}
+                : "assignment" in item
+                  ? `${item.assignment.fromUserID ?? "未分配"} → ${item.assignment.toUserID ?? "未分配"}（负责人版本 ${item.assignment.fromRevision} → ${item.assignment.toRevision}）`
+                  : "classification" in item
+                    ? `分类 ${ticketTypeLabels[item.classification.from.ticket_type]}${item.classification.from.label_ids.map((id) => ` · ${item.classification.names.get(id)}`).join("")} → ${ticketTypeLabels[item.classification.to.ticket_type]}${item.classification.to.label_ids.map((id) => ` · ${item.classification.names.get(id)}`).join("")}`
+                    : "dueDate" in item
+                      ? `截止日期 ${ticketDueDateLabel(item.dueDate.from)} → ${ticketDueDateLabel(item.dueDate.to)}（版本 ${item.dueDate.fromRevision} → ${item.dueDate.toRevision}）`
+                      : "priority" in item
+                        ? `${ticketPriorityLabels[item.priority.from]} → ${ticketPriorityLabels[item.priority.to]}（优先级版本 ${item.priority.fromRevision} → ${item.priority.toRevision}）`
+                        : "supersession" in item
+                          ? `${item.supersession.side === "superseded" ? "已被替代" : "替代了旧结论"}（版本 ${item.supersession.fromRevision} → ${item.supersession.toRevision}）`
+                          : item.status}
           </span>
           <SubjectSummary subjects={item.subjects} />
           {item.subjects.map((subject) =>
@@ -915,7 +1138,11 @@ function currentSummary(current: CollaborationView["current"]): string {
   if (isDecisionCurrent(current)) {
     return current.status === "proposed"
       ? "这是待人工确认的 Decision 草案；自动摘要不能替代接受动作。"
-      : "这个 Decision 已由明确用户确认，可继续形成实施 Ticket。";
+      : current.status === "superseded"
+        ? "这个结论已被替代；原接受事实与已有执行来源保持可追溯。"
+        : current.status === "accepted"
+          ? "这个 Decision 已由明确用户确认，可继续形成实施 Ticket。"
+          : "这个提案已被明确拒绝；理由、决定主体和原始来源保留。";
   }
   return "这是从 Accepted Decision 形成的最小执行对象，来源通过 implements 关系保留。";
 }

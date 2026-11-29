@@ -8,6 +8,8 @@ import json
 import re
 import subprocess
 import sys
+from datetime import date
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -15,6 +17,7 @@ from urllib.parse import unquote, urlsplit
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAX_PATH_LENGTH = 180
 MAX_FILE_BYTES = 10 * 1024 * 1024
+ARCHITECTURE_MAP = "docs/architecture/architecture-map.html"
 
 REQUIRED_FILES = (
     ".editorconfig",
@@ -36,6 +39,7 @@ REQUIRED_FILES = (
     ".github/rulesets/master-protection.json",
     ".github/workflows/pr-check.yml",
     "docs/README.md",
+    ARCHITECTURE_MAP,
     "docs/adr/0001-branch-and-pr-governance.md",
     "docs/adr/0016-minimal-docker-compose-self-hosting.md",
     "docs/adr/0017-channel-message-boundary-and-single-process-realtime.md",
@@ -204,9 +208,12 @@ def markdown_local_target(document: Path, raw_target: str, root: Path) -> Path |
     target = raw_target.strip()
     if target.startswith("<") and ">" in target:
         target = target[1 : target.index(">")]
-    else:
+    elif target:
         target = target.split(maxsplit=1)[0]
+    return repository_link_target(document, target, root)
 
+
+def repository_link_target(document: Path, target: str, root: Path) -> Path | None:
     if not target or target.startswith("#"):
         return None
 
@@ -308,6 +315,98 @@ def check_agent_mirrors(errors: list[str]) -> None:
     claude = REPO_ROOT / "CLAUDE.md"
     if agents.is_file() and claude.is_file() and agents.read_bytes() != claude.read_bytes():
         errors.append("AGENTS.md 与 CLAUDE.md 必须逐字节一致")
+
+
+class ArchitectureMapHTML(HTMLParser):
+    """Extract the same inline JSON block consumed by the offline viewer."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.blocks: list[str] = []
+        self.in_map = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "script" and attributes.get("id") == "map-data":
+            if attributes.get("type") != "application/json" or "src" in attributes:
+                raise ValueError("map-data 须为内嵌 application/json")
+            self.in_map = True
+            self.blocks.append("")
+
+    def handle_data(self, data: str) -> None:
+        if self.in_map:
+            self.blocks[-1] += data
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script":
+            self.in_map = False
+
+
+def check_architecture_map(errors: list[str]) -> None:
+    document = REPO_ROOT / ARCHITECTURE_MAP
+    if not document.is_file():
+        return  # Reported by check_required_files.
+    parser = ArchitectureMapHTML()
+    try:
+        parser.feed(document.read_text(encoding="utf-8"))
+        parser.close()
+        if len(parser.blocks) != 1:
+            raise ValueError("需要唯一的 map-data 数据块")
+        data = json.loads(parser.blocks[0])
+        if not isinstance(data, dict):
+            raise ValueError("map-data 须为对象")
+        date.fromisoformat(data["reviewed"])
+        if not re.fullmatch(r"[0-9a-f]{7,40}", data["baseline"]):
+            raise ValueError("baseline 须为已核对的源码提交")
+        statuses, nodes = data["statuses"], data["nodes"]
+        if not isinstance(statuses, dict) or not all(
+            name.strip() and isinstance(description, str) and description.strip()
+            for name, description in statuses.items()
+        ):
+            raise ValueError("状态须有口径说明")
+        if not isinstance(nodes, list) or not nodes:
+            raise ValueError("nodes 须为非空节点列表")
+
+        parents: dict[str, str | None] = {}
+        for node in nodes:
+            node_id = node["id"]
+            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", node_id) or node_id in parents:
+                raise ValueError(f"节点 ID 无效或重复: {node_id}")
+            parents[node_id] = node["parent"]
+            if node["status"] not in statuses:
+                raise ValueError(f"{node_id} 的状态没有口径说明")
+            for key in ("title", "stage", "note"):
+                if not isinstance(node[key], str) or not node[key].strip():
+                    raise ValueError(f"{node_id} 缺少 {key}")
+            sources = node["sources"]
+            if not isinstance(sources, dict) or not sources:
+                raise ValueError(f"{node_id} 缺少依据")
+            for title, href in sources.items():
+                if not title.strip() or not isinstance(href, str) or not href.strip():
+                    raise ValueError(f"{node_id} 的依据名称和相对路径须为非空文本")
+                target = repository_link_target(document, href, REPO_ROOT)
+                if target is None or not target.is_file():
+                    raise ValueError(f"{node_id} 的依据须指向仓库文件: {href}")
+
+        if list(parents.values()).count(None) != 1:
+            raise ValueError("归属树须有唯一根节点")
+        for node in nodes:
+            node_id = node["id"]
+            upstream = node["upstream"]
+            if not isinstance(upstream, list) or len(set(upstream)) != len(upstream):
+                raise ValueError(f"{node_id} 的上游须为无重复的列表")
+            for ref in upstream:
+                if ref == node_id or ref not in parents:
+                    raise ValueError(f"{node_id} 的上游引用无效: {ref}")
+            current = node_id
+            seen: set[str] = set()
+            while current is not None:
+                if current not in parents or current in seen:
+                    raise ValueError(f"{node_id} 的归属链断开或成环: {current}")
+                seen.add(current)
+                current = parents[current]
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        errors.append(f"{ARCHITECTURE_MAP}: {exc}")
 
 
 def check_ruleset(errors: list[str]) -> None:
@@ -459,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
     check_text_files(files, errors)
     check_json(files, errors)
     check_markdown(files, errors)
+    check_architecture_map(errors)
     check_agent_mirrors(errors)
     check_ruleset(errors)
     check_workflow_contract(errors)

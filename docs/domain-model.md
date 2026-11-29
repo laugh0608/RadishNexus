@@ -2,7 +2,7 @@
 
 状态：M0 领域基线，首批核心与沟通入口字段已冻结
 
-日期：2026-09-14
+日期：2026-10-24
 
 ## 目标
 
@@ -53,17 +53,27 @@ Project、Initiative、Component、Decision、Environment 和 EntityLink 共享�
 - `created_by` 表达来源主体，不等于该主体永久拥有读取或修改权限。
 - 删除、归档和移除是不同语义。归档不删除历史，EntityLink 的移除也不删除其来源证据。
 
+### 可移植上下文中的身份与事实
+
+[ADR-0044](adr/0044-portable-project-context-package.md) 的结构化导入为目标对象、事件和历史作者生成新 ID，持久保存源引用与有界来源链；不按相同 ID、邮箱或名称自动认领。历史作者为 disabled account 与 suspended membership，不建凭据、不取得目标角色能力；备份恢复与跨实例导入是不同操作。
+
+历史状态、原作者和发生时间属于来源声明；真实导入负责人及接纳时间单独记录。accepted Decision 或 Ticket done 不代表目标用户刚完成审批或部署。首片目标为空业务实例，新 Project 为 restricted，初始仅负责人获得显式 admin 与包内私密对象访问；后续成员通过正式授权加入，源 ACL 不自动迁移。
+
 ## 组织和工作边界
 
 ### Workspace
 
 一个独立组织的最高数据、成员、配置和授权边界。任何实体、事件、搜索索引和插件数据都必须能够明确归属到一个 Workspace。
 
-首期 Workspace membership 独立保存 `status: active / suspended` 与 `role: owner / member`。`owner` 表示 Workspace 级管理责任，不自动授予 restricted Project、私密协作对象或 Environment Deployment 权限；这些能力仍由对应对象的显式授权决定。用户 Session 不固定 Workspace，业务请求选择 Workspace 后必须以当前 active membership 重新解析权限。
+首期 Workspace membership 独立保存 `status: active / suspended / removed` 与 `role: owner / member`。`owner` 表示 Workspace 级管理责任，不自动授予 restricted Project、私密协作对象或 Environment Deployment 权限；这些能力仍由对应对象的显式授权决定。用户 Session 不固定 Workspace，业务请求选择 Workspace 后必须以当前 active membership、生命周期代次和会话准入起点重新解析权限。
 
 身份模型按 [ADR-0023](adr/0023-local-account-and-radish-oidc-login.md) 分离用户、账户状态、本地密码凭证与外部身份。正式本地凭证采用规范化邮箱，展示名独立；Radish OIDC 以 exact `(issuer, subject)` 关联本地用户，两种认证都进入 Nexus Session。旧登录名到邮箱使用管理员显式映射，不改变稳定用户 ID，不自动合并账户或继承上游权限。迁移与当前实现完成线分别见 ADR 和[当前状态](status/current.md)。
 
-Workspace owner 主动交接按 [ADR-0042](adr/0042-workspace-owner-handoff.md) 由近期认证的当前 owner 明确确认，向同 Workspace 已有 active member 原子移交：接收人升为 owner，操作者降为 member，各自 `role_revision` 加一；其他 owner 和全部对象级权限不变。代次检查防止角色回转后的旧请求复用，邀请绑定创建者任期，旧任期邀请不会因重新接任而复活。操作者仍是有效成员时可查询本人的最小历史成功；该例外不开放其他配置审计或恢复管理权。此能力不包含应急接管、成员停用或完整离职流程。
+Workspace owner 主动交接按 [ADR-0042](adr/0042-workspace-owner-handoff.md) 由近期认证的当前 owner 明确确认，向同 Workspace 已有 active member 原子移交：接收人升为 owner，操作者降为 member，各自 `role_revision` 加一；其他 owner 和全部对象级权限不变。代次检查防止角色回转后的旧请求复用，邀请绑定创建者任期，旧任期邀请不会因重新接任而复活。操作者仍是有效成员时可查询本人的最小历史成功；该例外不开放其他配置审计或恢复管理权。此能力不包含应急接管；成员暂停、恢复、正式退出与再加入由 [ADR-0045](adr/0045-membership-lifecycle-and-management-handoff.md) 承接。
+
+成员生命周期按 ADR-0045 区分临时暂停和正式退出。暂停保留协作角色与窄授权但阻断访问；恢复只启用尚存授权，要求目标重新认证。正式退出保留稳定身份与历史作者，清除 Project / Channel / Thread 授权；重新加入只可兑换绑定本人及退出代次的新邀请，从普通 member 和空显式授权开始。两种停权均撤销 Deployment 授权，恢复不自动重授。旧 Session 在本 Workspace 永久失效，其他 Workspace 不受影响。
+
+正常退出、角色降级和管理交接不能留下无有效管理者的作用域；安全暂停可以暂时造成 Project / 私密对象失管，但不自动转交内容，且最后有效 Workspace owner 仍受保护。历史导入身份不进入选任、恢复或再邀请流程。Workspace owner 可管理成员状态，不能通过目录、审计或隐藏责任提示获得私密对象的 ID、名称、数量或正文。
 
 首位管理员初始化按 [ADR-0027](adr/0027-first-visit-administrator-setup.md) 创建一个本地账户与 Workspace owner；网页凭部署者的一次性初始化码，CLI 使用既有运维入口，两者共享唯一事务锁。该流程不产生跨 Workspace 的超级权限，也不自动建立业务对象或 Session；任何账户已存在后不重新开放。
 
@@ -92,7 +102,9 @@ M0 最小字段：
 
 `workspace` 表示 Workspace 成员默认可发现，`restricted` 表示必须通过显式成员或角色授权。Project 的可见性只提供默认边界，不能自动放宽其中私密 Channel、Conversation、Document 或其它对象的权限。归档 Project 不级联删除其内容或关系。
 
-创建与首批成员配置遵循 [ADR-0026](adr/0026-foundation-configuration-and-membership.md)：owner 显式指定本人为新 Project 的初始 admin；现有 admin 只能配置其他成员的 viewer / contributor / decider，Project admin 交接独立延后。restricted Channel 配置同时要求 Project admin 与 Channel membership。撤销 Project 角色会清理该成员在其下的显式 Channel / Thread 授权，重新加入不恢复历史私密授权。工作区可见项目的只读基线仍保留。
+创建与首批成员配置遵循 [ADR-0026](adr/0026-foundation-configuration-and-membership.md)：owner 显式指定本人为新 Project 的初始 admin；[ADR-0045](adr/0045-membership-lifecycle-and-management-handoff.md) 扩展为多个 admin 的增补、降级、移除与主动交接；接任者须为已有有效显式成员，原管理员明确选择后续角色或退出。撤销 Project 角色会清理该成员在其下的显式 Channel / Thread 授权，重新加入不恢复历史私密授权。工作区可见项目的只读基线仍保留。
+
+restricted Channel / Thread 的 membership 独立保存 `management_role: manager / member`。当前可读该对象的 Project admin 或局部 manager 可以管理其受众与责任；必须同时满足 Project、来源 Channel 和自身成员边界。viewer 可以成为局部 manager，但不因此获得业务写入能力。新建私密对象的创建者、导入目标的负责人取得明确的初始局部管理责任；历史 creator 字段不随交接改变。Thread 加人不补授来源 Channel 权限，退出 Channel 同时清理其下 Thread 授权并保护剩余管理责任。
 
 ### Initiative
 
@@ -160,7 +172,7 @@ active Workspace owner 创建映射并明确确认 Component → Repository 的 
 
 当前 application service 只记录完成终态，不定义 `queued / running` 的乱序更新、回退或重开语义。Jenkins delivery ID 是 receipt 的幂等身份，不是 CI Run ID；完全重复只返回既有 CI Run，相同 delivery 的 payload digest 改变则失败。receipt、CI Run、领域事件和 Outbox 原子提交，Secret 与原始 webhook body 不进入这些记录。精确边界见 [ADR-0006](adr/0006-verified-jenkins-delivery-and-ci-run.md)。
 
-CI Run 成功只表达构建事实，不能自动创建 Deployment。Repository checkout 来源按 ADR-0037 通过不可变 `built-from` EntityLink 表达；Ticket 与具体构建的交付关系仍待独立冻结，不从 Component 共属推断。
+CI Run 成功只表达构建事实，不能自动创建 Deployment。Repository checkout 来源按 ADR-0037 通过不可变 `built-from` EntityLink 表达；[ADR-0056](adr/0056-ticket-ci-run-traceability.md) 以人工确认的 `ticket --tracks-build--> ci-run` 记录某工单参考的具体 Jenkins 终态。关联和解除要求活跃 Project 的贡献角色及两端可读权限。CI Run 反查工单逐项复核 Project 权限，可读的既有 staging 记录沿 CI Run 和 Environment 权限读取。
 
 M0 读取以 Component 为授权边界：同一 Workspace 的活跃成员可以读取 Component 及其 CI Run；非成员、暂停成员和跨 Workspace 主体不可发现。`owner_team_id` 只表示责任，不形成私密访问组；Jenkins source 和 plugin actor 也不授予用户权限。CI Run 的 Nexus View 投影受控状态、时间、当前 Component 与按当前 Repository 权限过滤的 checkout 摘要，不暴露机器来源标识和 receipt。详见 [ADR-0007](adr/0007-component-scoped-ci-run-read.md)。
 
@@ -225,13 +237,29 @@ M0 command 只记录调用方已经确认的外部终态，不执行部署、不
 
 M0 纵向切片继续冻结 `thread` / `thr_` 与 `ticket` / `tkt_` 的稳定引用。Thread、Decision 和 Ticket 各自保存不可变的 `governing_project_id` 作为协作与授权上下文；来源、实现和其它业务关系仍由 EntityLink 表达。Thread 首批冻结 `title` 与 `project / restricted` 可见性；由 Message 发起的 Thread 另存不可变 `origin_channel_id`，读取时同时通过当前 Channel 与 Thread 权限，并以 asserted + user 的 `thread --started-from--> message` 关系保留来源，不复制正文。Ticket 首批冻结 `title` 与 `open / in-progress / done / canceled` 状态。Session 作用域的 Proposed Decision、人工 acceptance 与 Ticket 创建使用 target-scoped `client_operation_id` + canonical payload digest receipt 实现幂等；receipt 不进入业务对象、EntityRef、事件、Activity 或公共读取，但必须随 PostgreSQL 备份恢复。完整聊天和工单工作流字段等待 Golden Path 交互验证。Project / Thread 精确权限见 [ADR-0004](adr/0004-project-scoped-collaboration-permissions.md)，Channel / Message、来源与实时收发边界见 [ADR-0017](adr/0017-channel-message-boundary-and-single-process-realtime.md)，公共协作与 receipt 精确边界见 [ADR-0019](adr/0019-session-scoped-thread-decision-ticket-transport.md)。
 
+一条回复可以属于一个 Thread，同时作为另一个 Thread 的来源。频道讨论列表要求来源消息与它发起的讨论都可读。若成员失去父讨论读权，但仍可读频道和子讨论，子讨论详情仍可打开，来源只显示受限占位。重新授予父讨论读权后，成员可从子讨论定位到那条回复。[频道讨论发现](adr/0061-channel-thread-discovery.md) · [讨论来源导航](adr/0062-thread-source-message-navigation.md)
+
 ### Ticket
 
-可执行工作的统一对象。需求、任务、缺陷、事故和改进项的长期表达保持同一模型；type、workflow、负责人、优先级和看板尚未进入当前实现。
+可执行工作的统一对象。需求、任务、缺陷、事故和改进项的长期表达保持同一模型。当前实现包括四状态、单一可选负责人、固定优先级、可选截止日期、固定工单类型和 Project 标签。项目状态看板使用这四种状态，自定义工作流属于后续能力。 [状态流转](adr/0039-ticket-status-transitions.md) · [负责人](adr/0046-ticket-assignee.md) · [优先级](adr/0047-ticket-priority-and-filtering.md) · [截止日期](adr/0053-ticket-due-date.md) · [分类与查找](adr/0055-ticket-classification-and-project-search.md)
 
 [ADR-0039](adr/0039-ticket-status-transitions.md) 冻结最小四状态：open 待开始、in-progress 处理中、done 已完成、canceled 已取消。前两者可转向其他状态；两个终态只能显式重新打开为 open，不能直接互转。done 只表示人工完成执行事项，不证明 Decision、CI Run 或 Deployment 结果。
 
 Ticket 初始 `status_revision=1`，只随有效状态变化递增；当前 active Workspace 与 Project 的 contributor / decider / admin 基于所见版本显式提交，创建者和 owner 不绕过该边界，也不重新要求来源私密 Thread 的读取权。旧版本或同状态冲突；精确重试重新授权后确认原操作并读取当前状态。状态、版本、时间、不可变事件、receipt、Outbox 与 Activity 同事务，关系和原创建事实保持独立。
+
+负责人按 [ADR-0046](adr/0046-ticket-assignee.md) 保存可空 `assignee_user_id` 与独立 `assignment_revision`，旧工单和新建工单均初始未分配 / 1。当前有 Project 写权者只能在 open / in-progress 设置、改派或清空；候选须同 Workspace 的 active 账户和成员，当前 Project 为 contributor / decider / admin，排除历史导入身份。分配不授予权限，也不限制其他有权成员改变工单状态。
+
+成员暂停、退出或失去写权后保留责任记录，读取时显示当前不可执行；恢复后的资格按当前权限计算。历史导入负责人保持不可登录，必须显式重新分配目标成员。新分配绑定所见负责人、状态、成员生命周期及项目管理代次；分配历史与状态历史分别递增，共用工单更新时间，原操作重试只返回原 applied 事实。负责人字段与历史随权威备份保存。上下文包自 v2 承载负责人，自 v3 承载优先级。 [上下文迁移手册](../deploy/context-package.md)
+
+优先级按 [ADR-0047](adr/0047-ticket-priority-and-filtering.md) 使用 `unset / low / normal / high / urgent`，初始 unset / 1，不把未设置当成普通优先级。当前有 Project 写权的成员只在 open / in-progress 显式修改；独立 `priority_revision` 与所见状态版本共同防止旧确认覆盖，负责人变化不制造无关冲突。优先级不代表严重性、SLA、执行顺序或权限，终态保留结项值，须先重开后修改。
+
+Project 内状态、负责人（本人 / 未分配）和优先级三组单选条件按 AND 组合，默认全部，继续稳定 ID 分页。本人筛选表达责任记录，不暗示可执行资格；未分配仅指 SQL NULL，历史身份不算未分配。Workspace「我的工单」仅列本人负责、仍可读且所属 Project 活跃的待处理工单。 [ADR-0052](adr/0052-workspace-my-tickets.md)
+
+截止日期按 [ADR-0053](adr/0053-ticket-due-date.md) 保存可空 `due_date` 和独立 `due_date_revision`，初始为空 / 1。日期表示公历年月日，各时区显示同一天。当前有 Project 写权的成员只在 open / in-progress 设置、修改或显式清除。动作绑定日期和状态版本，终态保留原日期。Project 列表、状态看板和「我的工单」沿现有顺序展示日期。v7 包校验状态、分配、优先级与截止日期的连续历史。 [上下文迁移手册](../deploy/context-package.md)
+
+Ticket 可从已接受的 Decision 或一条 Project 可见消息创建。两类创建分别形成不可变的 `implements` 或 `started-from`。消息来源保留原始 Message ref，同一 Project 内可显式关联现有 Thread 作为执行讨论。讨论关系可解除并保留历史，两端按当前 Ticket、Channel 与 Thread 权限读取。回复仍是原 Thread 的 Message。 [ADR-0054](adr/0054-message-to-ticket-and-execution-discussion.md)
+
+按 [ADR-0055](adr/0055-ticket-classification-and-project-search.md)，Ticket 保存固定类型与独立分类版本，旧工单默认为未分类、版本 1。Project 标签使用稳定的 `ticket-label / lbl_` 引用，目录与绑定同属 governing Project。归档保留原绑定和筛选，分类历史记录操作时的名称与目录版本。活跃 Project 的 contributor、decider、admin 可整理任一状态的工单。Project 列表和看板在稳定 ID 分页前组合状态、负责人、优先级、类型、全匹配标签和字面标题查询。
 
 ### Document
 
@@ -250,10 +278,11 @@ M0 最小字段：
 | `question` | 需要回答的问题 |
 | `outcome` | 最终结论；`accepted` 时必填 |
 | `status` | `proposed / accepted / rejected / superseded` |
+| `decision_revision` | 提案为 1，接受 / 拒绝为 2；一次替代使双方各增加 1 |
 | `proposer_id` | 提议人 |
 | `decider_ids` | 实际作出接受或拒绝结论的用户集合 |
-| `decided_at` | `accepted / rejected` 时必填 |
-| `rationale` | 采用结论的理由；`accepted` 时必填 |
+| `decided_at` | `accepted / rejected / superseded` 时必填；被替代后保留原决定时间 |
+| `rationale` | 采用结论的理由；`accepted / superseded` 时保留 |
 | `alternatives` | 被评估的主要方案及取舍 |
 | `consequences` | 已知影响和后续动作 |
 | `rejection_reason` | `rejected` 时必填 |
@@ -269,6 +298,14 @@ M0 最小字段：
 - `superseded` 必须成为一条有效 `supersedes` EntityLink 的终点，该关系的起点是替代它的新 Decision；
 - evidence、关联 Ticket 和 Component 统一通过 EntityLink 表达，不复制原始 Thread 或 Document 全文；
 - 自动提炼只能写入草案字段，不能成为确认主体或直接产生 `accepted`。
+
+正式最小生命周期按 [ADR-0048](adr/0048-decision-lifecycle-and-rejection.md)开放 proposed → accepted / rejected。拒绝与接受都需要当前 active Project 的 decider / admin、全部 evidence 当前可读和人工明确确认；拒绝保留 rejection_reason、实际决策人与时间，来源不授予权限。accepted 不能被拒绝，rejected 不编辑或重开；重新考虑从原讨论提出新 Decision。现有 Ticket / Document 的状态与来源不随拒绝隐式变化。
+
+接受 / 拒绝在同一 Decision 锁下裁决，先复核当前权限再处理原 receipt，旧接受 body / digest 保持不变。[ADR-0049](adr/0049-decision-supersession.md) 增加同 Workspace / Project 的单链替代：双方必须已接受、全部 evidence 当前可读，并由当前 decider / admin 对照后明确确认。新 → 旧建立不可变 active `supersedes`，旧变为 superseded，新仍为 accepted，双方版本各 +1；不分叉、不成环、不撤销或重开。替代理由仅存于该关系的严格 metadata，双方 Decision 均可读才返回；原结论、接受主体、时间和已有执行来源不变。
+
+完整 Decision 读取包含第四状态和版本。原接受精确重试返回真实当前 accepted / superseded；已创建 Ticket 的原操作仍可按当前贡献权核验，新 operation 不能从 superseded 创建 Ticket。已有 Ticket / Document 继续按自身权限维护，不自动迁移到新结论。上下文包以双对象历史重放保留替代链，并按 Ticket 创建当时的 accepted 事实校验来源。旧包保留原 manifest digest 和事件来源。 [上下文迁移手册](../deploy/context-package.md)
+
+人工复核在当前 accepted 结论上追加不可变的评估事实，保存所见版本、说明、结论、主体、时间和证据。仍适用或需重新评估均保留原 Decision 状态、版本、更新时间和执行来源。普通读者须可读该 Decision 和该条复核的全部证据；写入另需当前决策权。到期触发与内容编辑分别设计。 [ADR-0050](adr/0050-decision-manual-review.md)
 
 首期产品动作：
 
@@ -311,6 +348,9 @@ removal_reason
 
 - `derived-from`：Decision 来源于 Thread；
 - `implements`：Ticket 实现某 Decision；
+- `started-from`：Thread 或 Ticket 指向其创建来源 Message；
+- `relates-to`：Ticket 指向关联文档或显式关联的执行讨论 Thread；
+- `tracks-build`：Ticket 关联一条已记录的 CI Run；
 - `documents`：Document 解释某 Component 或 Initiative；
 - `source-repository`：Component 明确关联 Repository（ADR-0033 已实现）；
 - `built-from`：CI Run 来源于 Repository commit；
@@ -345,7 +385,7 @@ removal_reason
 ### 权限规则
 
 - 引用不会授予目标对象权限；
-- 无权访问目标时，只显示不泄漏标题和摘要的受限占位符；
+- 不可读的反向发现目标完全隐藏。已知来源可以依该对象合同显示通用受限占位，占位省略目标类型、ID、标题和时间；
 - 搜索、通知、时间线和 AI 插件使用同一权限判断；
 - 关系两端权限变化后，缓存和派生视图必须及时失效；
 - 删除、撤销访问和导出时必须处理关系残留。
@@ -371,10 +411,10 @@ removal_reason
 
 1. Current：当前状态、负责人、健康度和关键结论；
 2. Relations：相关 Decision、Ticket、Document、Component、CI Run 和 Deployment；
-3. Timeline：经过权限过滤的完整活动时间线；
+3. Timeline：当前对象合同内、经过权限过滤的 Activity；
 4. Actions：用户当前有权执行的下一步。
 
-首期不要求所有对象共享完全相同的 UI，但这四类信息应成为产品设计和 API 的共同约束。
+这四类信息由各对象合同决定。Thread、Decision 和 Ticket 的关系分页保留创建来源及直接替代关系，独立读取可增长的关联。Thread 的执行与交付从工单来源或有效执行讨论关系出发，逐跳读取已关联构建及已有部署。后续对象的事件继续留在其自身的时间线。 [交付追溯](adr/0057-thread-delivery-trace.md) · [核心关系分页](adr/0058-nexus-view-relation-pagination.md)
 
 ## 后续对象
 

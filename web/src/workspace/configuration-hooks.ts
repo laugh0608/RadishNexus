@@ -76,23 +76,29 @@ export function useAction(
   };
   return { busy, message, uncertain, run };
 }
-export function usePage<T>(
-  load: (
-    after: string | undefined,
-    signal: AbortSignal,
-  ) => Promise<ConfigurationPage<T>>,
+export function usePage<
+  T,
+  Page extends ConfigurationPage<T> = ConfigurationPage<T>,
+>(
+  load: (after: string | undefined, signal: AbortSignal) => Promise<Page>,
   onSessionExpired: () => void,
+  { refreshOnFocus = true, restartOnCursorConflict = false } = {},
 ) {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{
-    page?: ConfigurationPage<T>;
+    page?: Page;
     error?: string;
     loader?: typeof load;
     cursor?: string;
     revision?: number;
   }>({});
   const cursor = cursors[cursors.length - 1];
+  const refresh = useCallback(() => {
+    setState({});
+    setCursors([undefined]);
+    setRevision((v) => v + 1);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     void load(cursor, controller.signal).then(
@@ -106,6 +112,15 @@ export function usePage<T>(
           onSessionExpired();
           return;
         }
+        if (
+          restartOnCursorConflict &&
+          cursor &&
+          error instanceof AuthRequestError &&
+          error.status === 409
+        ) {
+          refresh();
+          return;
+        }
         setState({
           error: error instanceof Error ? error.message : "无法加载配置。",
           loader: load,
@@ -115,17 +130,20 @@ export function usePage<T>(
       },
     );
     return () => controller.abort();
-  }, [load, cursor, revision, onSessionExpired]);
-  const refresh = useCallback(() => {
-    setState({});
-    setCursors([undefined]);
-    setRevision((v) => v + 1);
-  }, []);
+  }, [
+    load,
+    cursor,
+    revision,
+    onSessionExpired,
+    refresh,
+    restartOnCursorConflict,
+  ]);
   useEffect(() => {
+    if (!refreshOnFocus) return;
     const focus = () => refresh();
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
-  }, [refresh]);
+  }, [refresh, refreshOnFocus]);
   const current =
     state.loader === load &&
     state.cursor === cursor &&
@@ -135,6 +153,7 @@ export function usePage<T>(
   return {
     ...current,
     refresh,
+    retry: () => setRevision((v) => v + 1),
     next: () => {
       if (current.page?.nextCursor) {
         setState({});

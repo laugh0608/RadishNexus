@@ -1,4 +1,5 @@
 import { projectDecisionsClient } from "./workspace/project-decisions-api";
+import { browserIdentityClient } from "./auth/identity-api";
 import type { SetupClient } from "./auth/setup-api";
 import {
   act,
@@ -73,6 +74,90 @@ describe("App prototype state controls", () => {
 });
 
 describe("authenticated Web Shell", () => {
+  it("opens My Tickets, reauthorizes on return and discards a late response after switching Workspace", async () => {
+    const response = (title: string) =>
+      new Response(
+        JSON.stringify({
+          data: {
+            items: [
+              {
+                ref: { type: "ticket", id: "tkt_work" },
+                title,
+                status: "in-progress",
+                priority: "high",
+                due_date: "2032-02-29",
+                classification: { ticket_type: "unset", labels: [] },
+                project: { id: "prj_main", name: "Current project" },
+              },
+            ],
+            next_cursor: null,
+          },
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    let resolveOld!: (value: Response) => void;
+    const delayed = new Promise<Response>((resolve) => {
+      resolveOld = resolve;
+    });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(response("Main ticket"))
+      .mockResolvedValueOnce(new Response("{}", { status: 404 }))
+      .mockReturnValueOnce(delayed)
+      .mockResolvedValueOnce(response("Docs ticket"));
+    vi.stubGlobal("fetch", fetch);
+    const view = (workspace: string) => (
+      <App
+        pathname={`/workspaces/${workspace}/my-tickets`}
+        setupClient={establishedSetupClient}
+        authClient={authClient}
+      />
+    );
+    const authClient = testAuthClient();
+    try {
+      const { rerender } = render(view("wrk_main"));
+      const ticket = await screen.findByRole("link", { name: "Main ticket" });
+      expect(ticket.getAttribute("href")).toBe(
+        "/workspaces/wrk_main/tickets/tkt_work",
+      );
+      expect(
+        screen.getByText(/Current project.*处理中.*高.*2032-02-29/u),
+      ).toBeDefined();
+
+      fireEvent(
+        window,
+        new PageTransitionEvent("pagehide", { persisted: true }),
+      );
+      expect(screen.queryByRole("link", { name: "Main ticket" })).toBeNull();
+      fireEvent(
+        window,
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "当前无法访问",
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "刷新工单列表" }));
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+      const previousSignal = fetch.mock.calls[2]?.[1]?.signal as AbortSignal;
+      rerender(view("wrk_docs"));
+      const docs = await screen.findByRole("link", { name: "Docs ticket" });
+      expect(docs.getAttribute("href")).toBe(
+        "/workspaces/wrk_docs/tickets/tkt_work",
+      );
+      expect(fetch.mock.calls[3]?.[0]).toBe(
+        "/api/v1/workspaces/wrk_docs/my-tickets?limit=25&include=due_date,classification",
+      );
+      await act(async () => resolveOld(response("Late Main ticket")));
+      expect(previousSignal.aborted).toBe(true);
+      expect(
+        screen.queryByRole("link", { name: "Late Main ticket" }),
+      ).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([
     "/workspaces/wrk_main/projects/prj_main/decisions/new",
     "/workspaces/wrk_main/projects/prj_main/decisions/dec_choice",
@@ -111,7 +196,17 @@ describe("authenticated Web Shell", () => {
     const tickets = vi
       .spyOn(projectTicketsClient, "tickets")
       .mockResolvedValue({
-        items: [{ id: "tkt_work", title: "Existing work", status: "open" }],
+        items: [
+          {
+            id: "tkt_work",
+            title: "Existing work",
+            status: "open",
+            assignee: null,
+            priority: "unset" as const,
+            dueDate: null,
+            classification: { ticketType: "unset" as const, labels: [] },
+          },
+        ],
         nextCursor: null,
       });
     try {
@@ -461,6 +556,7 @@ describe("authenticated Web Shell", () => {
       "thread",
       "thr_discussion",
       expect.any(AbortSignal),
+      "summary",
     );
   });
 
@@ -589,6 +685,7 @@ function testChannelClient(
     }),
     createMessage: vi.fn(),
     startThread: vi.fn(),
+    getStartedThread: vi.fn(),
     ...overrides,
   };
 }
@@ -606,10 +703,20 @@ function testCollaborationClient(
   overrides: Partial<CollaborationClient> = {},
 ): CollaborationClient {
   return {
+    reviewDecision: vi.fn(),
+    loadDecisionReviews: vi
+      .fn()
+      .mockResolvedValue({ items: [], nextAfter: null }),
     changeTicketStatus: vi.fn(),
     loadView: vi.fn().mockResolvedValue(threadView),
+    loadTicketTimeline: vi
+      .fn()
+      .mockResolvedValue({ items: [], nextCursor: null }),
+    loadRelations: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
     proposeDecision: vi.fn(),
     acceptDecision: vi.fn(),
+    rejectDecision: vi.fn(),
+    supersedeDecision: vi.fn(),
     createTicket: vi.fn(),
     ...overrides,
   };
@@ -691,4 +798,98 @@ it("keeps the newest observed role when older focus refreshes resolve later", as
   expect(
     screen.getByRole("option", { name: "Main Workspace · member" }),
   ).toBeTruthy();
+});
+
+it.each(["response", "expired"])(
+  "keeps Workspace reauthentication required after a late focus %s",
+  async (outcome) => {
+    let older!: (s: SessionContext) => void;
+    let fail!: (e: Error) => void;
+    const resolve = vi
+      .fn()
+      .mockResolvedValueOnce(session)
+      .mockImplementationOnce(
+        () =>
+          new Promise<SessionContext>((yes, no) => {
+            older = yes;
+            fail = no;
+          }),
+      );
+    render(
+      <App
+        setupClient={establishedSetupClient}
+        pathname="/workspaces/wrk_main/channels/chn_main"
+        authClient={testAuthClient({ resolveSession: resolve })}
+        channelClient={testChannelClient()}
+        channelRealtimeClient={testRealtimeClient()}
+      />,
+    );
+    await screen.findByRole("button", { name: "退出登录" });
+    fireEvent.focus(window);
+    fireEvent(
+      window,
+      new CustomEvent("radishnexus-workspace-authentication", {
+        detail: "wrk_main",
+      }),
+    );
+    await screen.findByRole("heading", { name: "此工作区需要重新认证" });
+    await act(async () => {
+      if (outcome === "response") older(session);
+      else fail(new AuthRequestError("expired", { status: 401 }));
+    });
+    expect(
+      screen.getByRole("heading", { name: "此工作区需要重新认证" }),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("heading", { name: "登录 RadishNexus" }),
+    ).toBeNull();
+  },
+);
+
+it("does not overwrite a fresh login with an earlier focus response", async () => {
+  let older!: (s: SessionContext) => void;
+  const resolve = vi
+    .fn()
+    .mockResolvedValueOnce(session)
+    .mockImplementationOnce(
+      () =>
+        new Promise<SessionContext>((yes) => {
+          older = yes;
+        }),
+    );
+  const fresh = {
+    ...session,
+    user: { ...session.user, displayName: "Fresh account" },
+  };
+  render(
+    <App
+      setupClient={establishedSetupClient}
+      pathname="/account"
+      authClient={testAuthClient({
+        resolveSession: resolve,
+        login: vi.fn().mockResolvedValue(fresh),
+      })}
+      identityClient={{
+        ...browserIdentityClient,
+        account: async () => ({
+          user: session.user,
+          local: true,
+          radishLinked: false,
+          recentAuthentication: true,
+        }),
+      }}
+    />,
+  );
+  await screen.findByRole("button", { name: "重新认证" });
+  fireEvent.focus(window);
+  fireEvent.change(screen.getByLabelText("账户邮箱"), {
+    target: { value: "synthetic@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("账户密码"), {
+    target: { value: "synthetic fixture password" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "重新认证" }));
+  await screen.findAllByText("Fresh account");
+  await act(async () => older(session));
+  expect(screen.getAllByText("Fresh account")).toHaveLength(2);
 });

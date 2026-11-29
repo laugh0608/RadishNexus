@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	cp "github.com/laugh0608/RadishNexus/server/internal/contextpackage"
 
 	"github.com/laugh0608/RadishNexus/server/internal/goldenpath"
 	"github.com/laugh0608/RadishNexus/server/internal/platform/entityref"
 )
 
 type activityEvent struct {
+	imported      bool
 	eventID       string
 	eventType     string
 	schemaVersion int
@@ -68,17 +70,16 @@ func (store *Store) RebuildActivityProjection(ctx context.Context) (projected in
 	}
 
 	rows, err := tx.Query(ctx, `
-		SELECT event_id, event_type, schema_version, workspace_id,
-			actor_kind, actor_id, primary_entity_type, primary_entity_id,
-			occurred_at, payload
-		FROM radishnexus.domain_events
-		WHERE event_type IN (
-			'decision.proposed', 'decision.accepted', 'ticket.created', 'ticket.status-changed',
-			'ci-run.recorded', 'deployment.recorded', 'project.created', 'channel.created', 'component.created', 'environment.created', 'document.created', 'document.revised',
-			'repository.created', 'component.repository-linked', 'component.repository-unlinked', 'ticket.component-linked', 'ticket.component-unlinked'
-		)
-		ORDER BY occurred_at, event_id
-	`)
+ SELECT e.event_id, COALESCE(h.original_type,e.event_type), COALESCE(h.original_version,e.schema_version), e.workspace_id,
+ e.actor_kind, COALESCE(h.original_actor,e.actor_id), e.primary_entity_type,e.primary_entity_id,
+ COALESCE(h.original_time,e.occurred_at),COALESCE(h.original_facts,e.payload),h.event_id IS NOT NULL
+ FROM radishnexus.domain_events e LEFT JOIN radishnexus.context_import_history h ON h.workspace_id=e.workspace_id AND h.event_id=e.event_id
+ WHERE COALESCE(h.original_type,e.event_type) IN (
+ 'decision.proposed','decision.accepted','decision.rejected','decision.superseded','decision.reviewed','ticket.created','ticket.status-changed','ticket.assignee-changed','ticket.priority-changed','ticket.due-date-changed','ticket.classification-changed','ticket-label.created','ticket-label.renamed','ticket-label.archived',
+ 'ci-run.recorded','deployment.recorded','project.created','channel.created','component.created','environment.created','document.created','document.revised',
+ 'repository.created','component.repository-linked','component.repository-unlinked','ticket.component-linked','ticket.component-unlinked','ticket.discussion-linked','ticket.discussion-unlinked','ticket.ci-run-linked','ticket.ci-run-unlinked')
+ ORDER BY COALESCE(h.original_time,e.occurred_at),e.event_id
+ `)
 	if err != nil {
 		return 0, fmt.Errorf("read Activity source events: %w", err)
 	}
@@ -97,6 +98,7 @@ func (store *Store) RebuildActivityProjection(ctx context.Context) (projected in
 			&event.target.ID,
 			&event.occurredAt,
 			&event.payload,
+			&event.imported,
 		); err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("scan Activity source event: %w", err)
@@ -188,11 +190,25 @@ func insertActivityRecord(ctx context.Context, tx pgx.Tx, record activityRecord)
 	if err != nil {
 		return fmt.Errorf("insert Activity projection for event %s: %w", record.eventID, err)
 	}
+	if record.eventType == "decision.superseded" && record.safeFacts["side"] == "superseded" {
+		f, e := cp.DecodeSupersession(record.payload)
+		if e != nil {
+			return e
+		}
+		other := record
+		other.target = entityref.Ref{Type: "decision", ID: f.Replacement.ID}
+		other.subjects = []entityref.Ref{record.target}
+		other.safeFacts = map[string]string{"side": "replacement", "from_revision": strconv.Itoa(f.ReplacementFromRevision), "to_revision": strconv.Itoa(f.ReplacementToRevision)}
+		if record.safeFacts["imported"] == "true" {
+			other.safeFacts["imported"] = "true"
+		}
+		return insertActivityRecord(ctx, tx, other)
+	}
 	return nil
 }
 
 func projectActivityEvent(event activityEvent) (activityRecord, error) {
-	if event.schemaVersion != 1 && !(event.eventType == "ci-run.recorded" && event.schemaVersion == 2) {
+	if event.schemaVersion != 1 && !((event.eventType == "ci-run.recorded" || event.eventType == "ticket.created") && event.schemaVersion == 2) {
 		return activityRecord{}, fmt.Errorf(
 			"project Activity event %s: unsupported %s schema version %d",
 			event.eventID,
@@ -205,12 +221,15 @@ func projectActivityEvent(event activityEvent) (activityRecord, error) {
 	}
 
 	var payload activityEventPayload
-	if err := json.Unmarshal(event.payload, &payload); err != nil {
-		return activityRecord{}, fmt.Errorf("decode Activity event %s payload: %w", event.eventID, err)
+	if event.eventType != cp.TicketClassificationChanged {
+		if err := json.Unmarshal(event.payload, &payload); err != nil {
+			return activityRecord{}, fmt.Errorf("decode Activity event %s payload: %w", event.eventID, err)
+		}
 	}
 	repositoryEvent := event.eventType == "repository.created" || event.eventType == "component.repository-linked" || event.eventType == "component.repository-unlinked"
-	ticketRelation := event.eventType == "ticket.component-linked" || event.eventType == "ticket.component-unlinked"
-	if payload.Status == "" && event.target.Type != "document" && event.eventType != "component.created" && !repositoryEvent && !ticketRelation && event.eventType != "ticket.status-changed" {
+	ticketRelation := event.eventType == "ticket.component-linked" || event.eventType == "ticket.component-unlinked" || event.eventType == goldenpath.DiscussionLinked || event.eventType == goldenpath.DiscussionUnlinked || event.eventType == goldenpath.TicketCIRunLinked || event.eventType == goldenpath.TicketCIRunUnlinked
+	labelEvent := event.eventType == "ticket-label.created" || event.eventType == "ticket-label.renamed" || event.eventType == "ticket-label.archived"
+	if !labelEvent && event.eventType != cp.TicketClassificationChanged && payload.Status == "" && event.target.Type != "document" && event.eventType != "component.created" && !repositoryEvent && !ticketRelation && event.eventType != "ticket.status-changed" && event.eventType != "ticket.assignee-changed" && event.eventType != "ticket.priority-changed" && event.eventType != goldenpath.TicketDueDateChanged && event.eventType != "decision.reviewed" {
 		return activityRecord{}, fmt.Errorf("project Activity event %s: status is required", event.eventID)
 	}
 
@@ -220,6 +239,47 @@ func projectActivityEvent(event activityEvent) (activityRecord, error) {
 		safeFacts:     map[string]string{"status": payload.Status},
 	}
 	switch event.eventType {
+	case goldenpath.TicketCIRunLinked, goldenpath.TicketCIRunUnlinked:
+		facts, err := goldenpath.DecodeCIRunLinkFacts(event.payload, event.eventType)
+		if err != nil || event.target.Type != "ticket" || event.actorKind != "user" || event.actorID == nil || event.imported {
+			return activityRecord{}, fmt.Errorf("invalid Ticket CI Run event %s", event.eventID)
+		}
+		record.subjects = []entityref.Ref{facts.Run}
+		record.safeFacts = map[string]string{"run_id": facts.Run.ID, "link_id": facts.Link.ID, "state": facts.State}
+
+	case cp.TicketClassificationChanged:
+		change, err := cp.DecodeClassificationChange(event.payload)
+		if err != nil || event.target.Type != "ticket" || event.actorKind != "user" || event.actorID == nil {
+			return activityRecord{}, fmt.Errorf("invalid Ticket classification event %s", event.eventID)
+		}
+		record.safeFacts = map[string]string{"classification": string(cp.Encode(cp.Facts{Classification: &change}))}
+	case "ticket-label.created", "ticket-label.renamed", "ticket-label.archived":
+		change, err := cp.DecodeLabelChange(event.payload, event.eventType)
+		if err != nil || event.target.Type != "ticket-label" || event.actorKind != "user" || event.actorID == nil {
+			return activityRecord{}, fmt.Errorf("invalid Ticket label event %s", event.eventID)
+		}
+		record.safeFacts = map[string]string{"name": change.To.Name, "status": change.To.Status, "revision": strconv.Itoa(change.To.Revision)}
+	case goldenpath.TicketDueDateChanged:
+		change, err := cp.DecodeDueDateChange(event.payload)
+		if err != nil || event.target.Type != "ticket" || event.actorKind != "user" || event.actorID == nil {
+			return activityRecord{}, fmt.Errorf("invalid Ticket due date event %s", event.eventID)
+		}
+		record.safeFacts = map[string]string{
+			"from": optionalFactString(change.From), "to": optionalFactString(change.To),
+			"from_revision": strconv.Itoa(change.FromRevision), "to_revision": strconv.Itoa(change.ToRevision),
+		}
+	case "ticket.priority-changed":
+		change, err := goldenpath.DecodeTicketPriority(event.payload)
+		if err != nil || event.target.Type != "ticket" || event.actorKind != "user" || event.actorID == nil {
+			return activityRecord{}, fmt.Errorf("invalid Ticket priority event %s", event.eventID)
+		}
+		record.safeFacts = map[string]string{"from": change.From, "to": change.To, "from_revision": strconv.Itoa(change.FromRevision), "to_revision": strconv.Itoa(change.ToRevision)}
+	case "ticket.assignee-changed":
+		change, err := goldenpath.DecodeTicketAssignment(event.payload)
+		if err != nil || event.target.Type != "ticket" || event.actorKind != "user" || event.actorID == nil {
+			return activityRecord{}, fmt.Errorf("invalid Ticket assignment event %s", event.eventID)
+		}
+		record.safeFacts = map[string]string{"from_user_id": optionalFactString(change.FromUserID), "to_user_id": optionalFactString(change.ToUserID), "from_revision": strconv.Itoa(change.FromRevision), "to_revision": strconv.Itoa(change.ToRevision)}
 	case "ticket.status-changed":
 		transition, err := decodeTicketStatusTransition(event.payload)
 		if err != nil || event.target.Type != "ticket" || event.actorKind != "user" || event.actorID == nil {
@@ -294,11 +354,47 @@ func projectActivityEvent(event activityEvent) (activityRecord, error) {
 		if event.target.Type != "decision" || payload.Status != "accepted" {
 			return activityRecord{}, fmt.Errorf("project Activity event %s: invalid decision.accepted facts", event.eventID)
 		}
-	case "ticket.created":
-		if event.target.Type != "ticket" || payload.Status != "open" || payload.Decision == nil {
-			return activityRecord{}, fmt.Errorf("project Activity event %s: invalid ticket.created facts", event.eventID)
+	case "decision.reviewed":
+		review, err := cp.DecodeDecisionReview(event.payload)
+		if err != nil || event.target.Type != "decision" || event.actorKind != "user" || event.actorID == nil {
+			return activityRecord{}, fmt.Errorf("invalid Decision review Activity event %s", event.eventID)
 		}
-		record.subjects = []entityref.Ref{*payload.Decision}
+		record.safeFacts = map[string]string{"decision_revision": strconv.Itoa(review.DecisionRevision)}
+	case "decision.superseded":
+		f, err := cp.DecodeSupersession(event.payload)
+		if err != nil || event.target.Type != "decision" || event.target.ID == f.Replacement.ID || event.actorKind != "user" || event.actorID == nil {
+			return activityRecord{}, fmt.Errorf("invalid supersession Activity event %s", event.eventID)
+		}
+		record.subjects = []entityref.Ref{{Type: "decision", ID: f.Replacement.ID}}
+		record.safeFacts = map[string]string{"side": "superseded", "from_revision": strconv.Itoa(f.FromRevision), "to_revision": strconv.Itoa(f.ToRevision)}
+	case "decision.rejected":
+		var fields map[string]json.RawMessage
+		if event.target.Type != "decision" || payload.Status != "rejected" || json.Unmarshal(event.payload, &fields) != nil || len(fields) != 1 {
+			return activityRecord{}, fmt.Errorf("project Activity event %s: invalid decision.rejected facts", event.eventID)
+		}
+	case "ticket.created":
+		f, err := cp.ValidateFacts(cp.History{Type: event.eventType, Version: event.schemaVersion, Entity: cp.Ref{Type: event.target.Type, ID: event.target.ID}, Facts: event.payload})
+		if err != nil {
+			return activityRecord{}, err
+		}
+		source := f.Decision
+		if event.schemaVersion == 2 {
+			source = f.Message
+			record.safeFacts["origin"] = "message"
+		}
+		record.subjects = []entityref.Ref{{Type: source.Type, ID: source.ID}}
+	case goldenpath.DiscussionLinked, goldenpath.DiscussionUnlinked:
+		f, err := cp.ValidateFacts(cp.History{Type: event.eventType, Version: event.schemaVersion, Entity: cp.Ref{Type: event.target.Type, ID: event.target.ID}, Facts: event.payload})
+		if err != nil || event.actorKind != "user" || event.actorID == nil {
+			return activityRecord{}, fmt.Errorf("invalid Ticket discussion event %s", event.eventID)
+		}
+		state := "active"
+		if event.eventType == goldenpath.DiscussionUnlinked {
+			state = "removed"
+		}
+		record.safeFacts = map[string]string{"relation_state": state}
+		record.subjects = []entityref.Ref{{Type: "thread", ID: f.Thread.ID}}
+
 	case "ci-run.recorded":
 		if event.target.Type != "ci-run" || event.actorKind != "plugin" || event.actorID == nil ||
 			!isTerminalCIRunStatus(payload.Status) || payload.Component == nil {
@@ -337,6 +433,9 @@ func projectActivityEvent(event activityEvent) (activityRecord, error) {
 		if err := entityref.M0Registry().Validate(subject); err != nil {
 			return activityRecord{}, fmt.Errorf("project Activity event %s subject: %w", event.eventID, err)
 		}
+	}
+	if event.imported {
+		record.safeFacts["imported"] = "true"
 	}
 	return record, nil
 }

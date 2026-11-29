@@ -27,7 +27,7 @@ func (store *Store) ListRelations(
 		return nil, err
 	}
 
-	tx, err := store.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	tx, err := store.beginAdmission(ctx, principal, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		return nil, fmt.Errorf("begin relation projection transaction: %w", err)
 	}
@@ -41,7 +41,7 @@ func (store *Store) ListRelations(
 		return nil, authz.ErrNotFound
 	}
 
-	projections, err = listRelationProjections(ctx, tx, principal, source)
+	projections, err = listRelationProjections(ctx, tx, principal, source, false)
 	if err != nil {
 		return nil, err
 	}
@@ -52,29 +52,49 @@ func (store *Store) ListRelations(
 	return projections, nil
 }
 
+const outgoingRelationFacts = `
+	SELECT 'outgoing' AS direction, relation_type, to_type AS target_type,
+	       to_id AS target_id, created_at, id
+	FROM radishnexus.entity_links
+	WHERE workspace_id = $1 AND from_type = $2 AND from_id = $3 AND state = 'active'`
+
+const incomingRelationFacts = `
+	SELECT 'incoming', relation_type, from_type, from_id, created_at, id
+	FROM radishnexus.entity_links
+	WHERE workspace_id = $1 AND to_type = $2 AND to_id = $3 AND state = 'active'`
+
 func listRelationProjections(
 	ctx context.Context,
 	tx pgx.Tx,
 	principal authz.Principal,
 	source entityref.Ref,
+	summary bool,
 ) ([]goldenpath.RelationProjection, error) {
+	factsSQL := outgoingRelationFacts + `
+		AND relation_type <> 'tracks-build'
+		AND NOT (from_type='ticket' AND ((relation_type='started-from' AND to_type='message') OR (relation_type='relates-to' AND to_type='thread')))
+		UNION ALL` + incomingRelationFacts + `
+		AND (($2 = 'thread' AND from_type = 'decision' AND relation_type = 'derived-from')
+		  OR ($2 = 'decision' AND ((from_type = 'ticket' AND relation_type = 'implements') OR (from_type='decision' AND relation_type='supersedes')))
+		  OR ($2 = 'document' AND from_type = 'ticket' AND relation_type = 'relates-to')
+		  OR ($2 = 'repository' AND from_type = 'component' AND relation_type = 'source-repository')
+		  OR ($2 = 'component' AND from_type = 'ticket' AND relation_type = 'affects'))`
+	if summary {
+		switch source.Type {
+		case "thread":
+			factsSQL = outgoingRelationFacts + ` AND relation_type='started-from' AND to_type='message'`
+		case "decision":
+			factsSQL = outgoingRelationFacts + ` AND relation_type IN ('derived-from','supersedes')
+				UNION ALL` + incomingRelationFacts + ` AND from_type='decision' AND relation_type='supersedes'`
+		case "ticket":
+			factsSQL = outgoingRelationFacts + ` AND relation_type='implements' AND to_type='decision'`
+		default:
+			return nil, authz.ErrInvalid
+		}
+	}
 	rows, err := tx.Query(ctx, `
 		SELECT direction, relation_type, target_type, target_id
-		FROM (
-			SELECT 'outgoing' AS direction, relation_type, to_type AS target_type,
-				to_id AS target_id, created_at, id
-			FROM radishnexus.entity_links
-			WHERE workspace_id = $1 AND from_type = $2 AND from_id = $3 AND state = 'active'
-			UNION ALL
-			SELECT 'incoming', relation_type, from_type, from_id, created_at, id
-			FROM radishnexus.entity_links
-			WHERE workspace_id = $1 AND to_type = $2 AND to_id = $3 AND state = 'active'
-				AND (($2 = 'thread' AND from_type = 'decision' AND relation_type = 'derived-from')
-					OR ($2 = 'decision' AND from_type = 'ticket' AND relation_type = 'implements')
- OR ($2 = 'document' AND from_type = 'ticket' AND relation_type = 'relates-to')
- OR ($2 = 'repository' AND from_type = 'component' AND relation_type = 'source-repository')
- OR ($2 = 'component' AND from_type = 'ticket' AND relation_type = 'affects'))
-		) AS relations
+		FROM (`+factsSQL+`) AS relations
 		ORDER BY CASE direction WHEN 'outgoing' THEN 0 ELSE 1 END, created_at, id
 	`, principal.WorkspaceID, source.Type, source.ID)
 	if err != nil {
@@ -120,7 +140,28 @@ func listRelationProjections(
 		if err != nil {
 			return nil, err
 		}
+		var supersession *goldenpath.SupersessionProjection
+		if fact.relationType == "supersedes" {
+			var p goldenpath.SupersessionProjection
+			err = tx.QueryRow(ctx, `SELECT l.metadata->>'supersession_reason',COALESCE(m.source_actor_id,l.created_by_id),l.created_at FROM radishnexus.entity_links l LEFT JOIN radishnexus.context_import_mappings m ON m.workspace_id=l.workspace_id AND m.kind='entity-link' AND m.target_id=l.id WHERE l.workspace_id=$1 AND l.relation_type='supersedes' AND l.from_id=$2 AND l.to_id=$3`, principal.WorkspaceID, func() string {
+				if fact.direction == "outgoing" {
+					return source.ID
+				}
+				return fact.target.ID
+			}(), func() string {
+				if fact.direction == "outgoing" {
+					return fact.target.ID
+				}
+				return source.ID
+			}()).Scan(&p.Reason, &p.Actor.ID, &p.OccurredAt)
+			if err != nil {
+				return nil, fmt.Errorf("read supersession relation facts: %w", err)
+			}
+			p.Actor.Kind = "user"
+			supersession = &p
+		}
 		projections = append(projections, goldenpath.RelationProjection{
+			Supersession: supersession,
 			State:        goldenpath.ProjectionVisible,
 			Direction:    fact.direction,
 			RelationType: fact.relationType,
@@ -138,6 +179,17 @@ func entityAccess(
 	ref entityref.Ref,
 ) (exists bool, canRead bool, err error) {
 	switch ref.Type {
+	case "ticket-label":
+		var project string
+		err := tx.QueryRow(ctx, `SELECT project_id FROM radishnexus.ticket_labels WHERE workspace_id=$1 AND id=$2`, principal.WorkspaceID, ref.ID).Scan(&project)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, false, nil
+		}
+		if err != nil {
+			return false, false, err
+		}
+		_, readable, err := readProjectAccess(ctx, tx, principal, project)
+		return true, readable, err
 	case "document":
 		project, err := projectEntityScope(ctx, tx, principal, "document", ref.ID)
 		if errors.Is(err, authz.ErrNotFound) {

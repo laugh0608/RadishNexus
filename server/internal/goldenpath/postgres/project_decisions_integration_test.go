@@ -616,38 +616,21 @@ func TestProjectDecisionDiscoveryPermissionsPaginationAndHTTP(t *testing.T) {
 	if w := f.get(t, h, "contributor", project, ""); w.Code != 401 {
 		t.Fatal("revoked Session", w.Code)
 	}
-	// D06: reserved statuses are corruption probes, never supported transitions.
-	// The corrupt record is outside page one: no global pre-scan is permitted.
+	// ADR-0049 makes superseded public and guards its provenance in PostgreSQL.
+	// An unsupported direct edit must fail before any discovery response exists.
 	corrupt := decisions[26]
-	for _, status := range []string{"rejected", "superseded"} {
-		// Start from a formally accepted record to retain all reserved-state fields.
-		// superseded additionally requires an active replacement relation. This
-		// explicit anomaly fixture respects that database invariant; it does not
-		// exercise or claim a supported public supersession command.
-		if status == "superseded" {
-			f.exec(t, `INSERT INTO radishnexus.entity_links
-				(id,workspace_id,from_type,from_id,relation_type,to_type,to_id,assertion,origin,created_by_kind,created_by_id)
-				VALUES('lnk_decision_reserved_probe',$1,'decision',$2,'supersedes','decision',$3,'asserted','user','user',$4)`, owner.WorkspaceID, decisions[0].ID, corrupt.ID, owner.ID)
-		}
-		f.exec(t, `UPDATE radishnexus.decisions SET status=$1,rejection_reason='anomaly probe' WHERE id=$2`, status, corrupt.ID)
-		if w := f.get(t, h, "owner", project, "?limit=1"); w.Code != 200 {
-			t.Fatal("unreached corruption rejected first page", w.Code, w.Body.String())
-		}
-		if w := f.get(t, h, "owner", project, "?limit=50"); w.Code != 500 || strings.Contains(w.Body.String(), "\"items\"") || strings.Contains(w.Body.String(), corrupt.ID) {
-			t.Fatal("invalid status partially exposed", status, w.Code, w.Body.String())
-		}
-		f.exec(t, `UPDATE radishnexus.decisions SET status='accepted',rejection_reason=NULL WHERE id=$1`, corrupt.ID)
-		if status == "superseded" {
-			f.exec(t, `UPDATE radishnexus.entity_links SET state='removed',removed_by_kind='user',removed_by_id=$1,
-				removed_at=clock_timestamp(),updated_at=clock_timestamp(),removal_reason='reserved-state probe complete'
-				WHERE id='lnk_decision_reserved_probe'`, owner.ID)
-		}
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO radishnexus.entity_links(id,workspace_id,from_type,from_id,relation_type,to_type,to_id,assertion,origin,created_by_kind,created_by_id) VALUES('lnk_decision_reserved_probe',$1,'decision',$2,'supersedes','decision',$3,'asserted','user','user',$4)`, owner.WorkspaceID, decisions[0].ID, corrupt.ID, owner.ID); err == nil {
+		t.Fatal("supersession without metadata/provenance accepted")
 	}
-	f.exec(t, `UPDATE radishnexus.decisions SET question='' WHERE id=$1`, ids[0])
-	if w := f.get(t, h, "owner", project, "?limit=50"); w.Code != 500 || strings.Contains(w.Body.String(), "\"items\"") {
-		t.Fatal("invalid question partially exposed", w.Code, w.Body.String())
+	if _, err := f.pool.Exec(f.ctx, `UPDATE radishnexus.decisions SET status='superseded' WHERE id=$1`, corrupt.ID); err == nil {
+		t.Fatal("unsupported superseded mutation accepted")
 	}
-	f.exec(t, `UPDATE radishnexus.decisions SET question=$1 WHERE id=$2`, question, ids[0])
+	if _, err := f.pool.Exec(f.ctx, `UPDATE radishnexus.decisions SET question='' WHERE id=$1`, ids[0]); err == nil {
+		t.Fatal("immutable proposal question changed")
+	}
+	if w := f.get(t, h, "owner", project, "?limit=50"); w.Code != 200 {
+		t.Fatal("failed mutation damaged readable page", w.Code, w.Body.String())
+	}
 	// R04: compare full serialized row sets, catching mutation as well as inserts.
 	before := f.businessSnapshot(t)
 	for range 3 {
@@ -722,31 +705,36 @@ func TestProjectDecisionDiscoveryScaleAndConstantQueries(t *testing.T) {
 	service := goldenpath.NewDiscoveryService(goldenpostgres.New(measured))
 	var baseline int64
 	for _, probe := range []struct {
-		label string
-		limit int
-		after string
-		want  int
+		label  string
+		limit  int
+		after  string
+		status string
+		want   int
 	}{
-		{"first-small", 1, "", 1},
-		{"first-default", 25, "", 25},
-		{"tail-default", 25, targetIDs[24], 2},
-		{"first-max", 50, "", 27},
-		{"empty-tail", 50, targetIDs[26], 0},
+		{"first-small", 1, "", "", 1},
+		{"first-default", 25, "", "", 25},
+		{"tail-default", 25, targetIDs[24], "", 2},
+		{"first-max", 50, "", "", 27},
+		{"empty-tail", 50, targetIDs[26], "", 0},
+		{"pending-first", 25, "", "proposed", 13},
+		{"pending-tail", 25, targetIDs[24], "proposed", 1},
+		{"rejected-empty", 25, "", "rejected", 0},
 	} {
 		var plan []byte
-		if err := f.pool.QueryRow(f.ctx, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT id,question,status FROM radishnexus.decisions WHERE workspace_id=$1 AND governing_project_id=$2 AND id>$3 ORDER BY id LIMIT $4`, f.users["owner"].WorkspaceID, projects[0], probe.after, probe.limit+1).Scan(&plan); err != nil {
+		if err := f.pool.QueryRow(f.ctx, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT id,question,status FROM radishnexus.decisions WHERE workspace_id=$1 AND governing_project_id=$2 AND id>$3 AND ($5::text='' OR status=$5) ORDER BY id LIMIT $4`, f.users["owner"].WorkspaceID, projects[0], probe.after, probe.limit+1, probe.status).Scan(&plan); err != nil {
 			t.Fatal(err)
 		}
 		if !json.Valid(plan) {
 			t.Fatal("invalid EXPLAIN JSON", string(plan))
 		}
 		t.Logf("Decision EXPLAIN %s: total=%d target=%d non-target=%d Projects=%d limit=%d after=%q plan=%s", probe.label, targetCount+2*otherCount, targetCount, 2*otherCount, len(projects), probe.limit, probe.after, plan)
+		// Five fixed admission statements (timeout, schema gate, Workspace gate, account and membership).
 		counter.queries.Store(0)
 		start := time.Now()
-		page, err := service.ListProjectDecisions(f.ctx, f.users["reader"], projects[0], goldenpath.DiscoveryPageInput{Limit: probe.limit, AfterID: probe.after})
+		page, err := service.ListProjectDecisions(f.ctx, f.users["reader"], projects[0], goldenpath.DiscoveryPageInput{Limit: probe.limit, AfterID: probe.after, DecisionStatus: probe.status})
 		elapsed := time.Since(start)
 		calls := counter.queries.Load()
-		if err != nil || len(page.Items) != probe.want || calls > 6 {
+		if err != nil || len(page.Items) != probe.want || calls > 11 {
 			t.Fatal(probe.label, page, err, calls)
 		}
 		if baseline == 0 {
@@ -765,4 +753,67 @@ func TestProjectDecisionDiscoveryScaleAndConstantQueries(t *testing.T) {
 func containsDecisionID(ids []string, id string) bool {
 	index := sort.SearchStrings(ids, id)
 	return index < len(ids) && ids[index] == id
+}
+
+func TestProjectDecisionStatusFilterCurrentMembershipAndState(t *testing.T) {
+	f := newProjectDecisionFixture(t)
+	project, channel := f.project(t, "state-filter", "restricted")
+	thread := f.thread(t, channel, "private-filter-source", "restricted")
+	old := f.propose(t, thread, "old", "Past decision", true)
+	first := f.propose(t, thread, "one", "First pending question", false)
+	replacement := f.propose(t, thread, "replacement", "Replacement", true)
+	removed := f.propose(t, thread, "no", "Rejected proposal", false)
+	last := f.propose(t, thread, "two", "Last pending question", false)
+	actor := contextInvocation(f.users["owner"])
+	if _, err := f.core.RejectDecision(f.ctx, actor, goldenpath.RejectDecisionInput{DecisionID: removed.ID, ClientOperationID: "reject-proposal", RejectionReason: "Synthetic reason"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.core.SupersedeDecision(f.ctx, actor, goldenpath.SupersedeDecisionInput{DecisionID: old.ID, ReplacementID: replacement.ID, ClientOperationID: "replace-decision", SupersessionReason: "Synthetic replacement", BaseDecisionRevision: 2, BaseReplacementRevision: 2}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertPage := func(status, after string, limit int, next string, ids ...string) {
+		t.Helper()
+		page, err := f.discovery.ListProjectDecisions(f.ctx, f.users["reader"], project, goldenpath.DiscoveryPageInput{DecisionStatus: status, Limit: limit, AfterID: after})
+		if err != nil || page.NextID != next || len(page.Items) != len(ids) {
+			t.Fatalf("%s after %s: %+v, %v", status, after, page, err)
+		}
+		for i, row := range page.Items {
+			if row.Ref.ID != ids[i] || row.Status != status {
+				t.Fatal(row, ids)
+			}
+		}
+	}
+	assertPage("proposed", "", 1, first.ID, first.ID)
+	assertPage("rejected", "", 1, "", removed.ID)
+	assertPage("superseded", "", 1, "", old.ID)
+	assertPage("accepted", "", 1, "", replacement.ID)
+	if err := f.accept("owner", first.ID, "accept-boundary"); err != nil {
+		t.Fatal(err)
+	}
+	assertPage("proposed", first.ID, 1, "", last.ID)
+	assertPage("proposed", "", 1, "", last.ID)
+	assertPage("accepted", "", 2, "", first.ID, replacement.ID)
+	if err := f.accept("owner", last.ID, "accept-tail"); err != nil {
+		t.Fatal(err)
+	}
+	assertPage("proposed", first.ID, 1, "")
+	w := f.get(t, f.handler(t), "reader", project, "?status=accepted&limit=1")
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	assertDecisionDiscoveryNoSource(t, w.Body.String())
+	var body struct {
+		Data struct {
+			Next string `json:"next_cursor"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Data.Next == "" {
+		t.Fatal(body, err)
+	}
+	role := "viewer"
+	f.configure(t, goldenpath.ConfigurationInput{Kind: "project.member.remove", ScopeID: project, UserID: f.users["reader"].ID, ExpectedRole: &role})
+	if w := f.get(t, f.handler(t), "reader", project, "?status=accepted&after="+body.Data.Next); w.Code != 404 {
+		t.Fatal(w.Code, w.Body.String())
+	}
 }

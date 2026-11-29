@@ -1,8 +1,8 @@
 # RadishNexus 视觉方向与页面参考
 
-日期：2026-09-26。
+建立：2026-09-26；参考清单更新：2026-11-19。
 
-状态：项目所有者已明确视觉语言主要参考 RadishX 中的 Radish 家族规范，页面设计重点参考 AFFiNE、Mattermost、AppFlowy，并确认使用 pen.dev 开展共享工作台与 Document 首轮设计。本文记录这一方向，并提出适用于 Nexus 的转译建议；具体布局、配色分工和高保真稿尚未评审。首轮源文件、预览与实现映射见[工作台代表页设计](workbench-v1.md)。
+状态：视觉语言以 Radish 家族规范为基础。共享工作台与 Document 的首轮设计参考了 AFFiNE、Mattermost、AppFlowy，设计稿与取舍见[工作台代表页设计](workbench-v1.md)。Zulip、Huly、RustChat 列入后续页面设计的参考清单。
 
 ## 参考来源与职责
 
@@ -12,8 +12,11 @@
 | [AFFiNE Docs](https://affine.pro/pagedoc) | 文档创作、阅读与编辑界面 | Document 内容区、阅读宽度、编辑工具条、文档列表与设置分区 |
 | [Mattermost Channels](https://mattermost.com/channels/) 与[讨论串说明](https://docs.mattermost.com/end-user-guide/collaborate/organize-conversations) | 频道与讨论的持续上下文 | Channel 导航、Message 信息密度、Thread 展开和返回频道的路径 |
 | [AppFlowy](https://appflowy.com/) | 工作区、文档与项目内容的组织 | Workspace 切换、侧栏分组、Project 内容发现、列表与详情的关系 |
+| [Zulip 话题列表](https://zulip.com/help/list-of-topics) | 在同一频道内区分和找回并行讨论 | 评估成员如何从 Channel 找到已有讨论、进入对应 Thread；不因此新增 Topic 层级 |
+| [Huly 关联事项](https://docs.huly.io/task-tracking/related-issues/) | 从事项详情发现关联对象 | 评估 Ticket 详情如何用 EntityLink 区分来源 Decision 和相关 Document，让成员看清关系后再跳转 |
+| [RustChat](https://rustchat.io/) | 技术团队在聊天中分享代码片段和日志 | 评估 Thread 中代码、日志摘录与普通回复的排版，让成员能辨认并找回提供证据的原消息 |
 
-表中转译内容是 Nexus 的设计建议，不表示已经完整试用三个产品或验证其全部交互。不混用三套品牌语言；各页面共享一套 Nexus 导航、组件和状态表达。
+表中转译内容是 Nexus 的设计建议。新增三项仅核对了官方资料，尚未实测交互，也不代表已经采纳其功能或技术栈。各页面仍共享一套 Nexus 导航、组件和状态表达，不混用外部品牌语言。
 
 本次读取的家族规范为 `v26.7.3`，RadishX 本地提交 `f39a3c9`，该仓库工作区干净。依据包括 `README.md`、`01-principles.md`、`02-color.md`、`03-typography.md`、`04-space-shape-elevation.md`、`06-components.md`、`07-layout-platforms.md` 和 `references.md`；观察了参考库中的 AFFiNE 中文设置页与文档账户 / 工作区菜单。具体来源均位于 RadishX 的 `docs/design/family-ui/`，未复制截图、品牌资产或运行时代码到 Nexus。
 
@@ -72,4 +75,14 @@ Project、Document、Ticket 与 Decision 保持各自对象语义。Decision 的
 
 评审时先看信息结构、阅读体验、操作层级、品牌一致性和状态完整性，再确认具体像素参数。已确认稿落实到现有 React + TypeScript，并用真实内容和浏览器复核；视觉稿通过不代替功能或原生 IME 验收。
 
-设计源采用 pen.dev，与项目代码一同版本化，并记录页面、状态与组件对应关系。工具、组件库、字体和图标依赖分别决策，不因选择参考产品自动引入其技术栈。原生 IME 暂缓及业务进度仍以[当前状态](../status/current.md)为准。
+2026-11-14 起停用 pen.dev / Pencil。新工作台结构或关键状态用 Penpot 代表稿或可编辑代码原型评审，记录源稿或实现版本、桌面 / 窄屏预览以及页面、状态和组件的对应关系。小幅沿用既有模式的改动在运行页面复核。原生 IME 及业务进度见[当前状态](../status/current.md)。
+
+## Penpot 评审留档与恢复
+
+新工作台界面与新交互可以选用本机自部署 Penpot（界面或 MCP），也可以用可编辑代码原型。首轮工作台 `.pen`、原有 `docs/design/previews/` 与评审记录原样原位保存。
+
+1. **源稿。** 从 Penpot 下载完整的 `.penpot`，与评审说明 `README.md` 放在 `docs/design/reviews/<界面或交互>/<评审版本>/`。对应专题链接该版本，说明标注页面、对象、状态及关联组件，可附本机工作区入口。恢复使用仓库内的导出文件。
+2. **预览。** 从同版源稿导出桌面与窄屏代表画板的原尺寸 PNG，存入同目录的 `previews/`。在说明中将 PNG 对应到画板、尺寸、适用主题、关键状态和评审结论。用合成内容表达文档、工单、决策、冲突或失权，归档材料遵守仓库的私密工作区资料边界。
+3. **恢复。** 首次归档或源稿换版时，在本机 Penpot 的项目菜单将归档 `.penpot` 导入为独立副本。核对画板、尺寸、文案、字体、素材、布局与适用的组件引用。带交互时点通代表路径。在同一说明记录源文件名、SHA-256、导出与导入的 Penpot 版本、复核范围、结果与差异，以及恢复所需字体、素材或组件库的来源与版本。
+
+设计文件恢复记录与正式 Web 运行验收分别保留。业务权限、历史恢复及原生中文 IME 继续按各自专题取证。

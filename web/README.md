@@ -1,5 +1,7 @@
 # RadishNexus Web
 
+工作台的「我的工单」按当前 Workspace 列出分配给自己的待处理工单，显示项目、状态和优先级，并进入既有 Ticket 详情。分页和当前权限约定见 [ADR-0052](../docs/adr/0052-workspace-my-tickets.md)。
+
 `web/` 是 RadishNexus 第一正式产品形态的 React + TypeScript 入口。当前根路径已经建立最小 authenticated Web Shell，消费正式 login / session / logout transport，允许从当前 Session context 选择 Workspace、分页浏览可读 Project 并打开可读 Channel；Deployment、CI Run、Thread、Decision 与 Ticket 的已知 ID 工具保留在次级入口。Deployment / CI Run 页面安全读取 Nexus View，成功 CI Run 可显式记录外部 staging 部署结果；Ticket 可创建 Markdown Document、人工关联软件组件，并通过稳定组件详情反查可读事项；首页还提供 Repository 映射及组件关联。Project 提供工单、决策与文档列表，Document 页面提供编辑与历史恢复；Channel 页面通过类型化 adapter 分页读取 Message、幂等发送并从 Message 发起 Thread；Thread → Proposed Decision → 人工 Accepted Decision → Ticket 继续使用权限过滤后的 canonical Nexus View 和幂等短请求。原 Decision、CI Run 与 Deployment 代表原型移动到显式 `/prototype/nexus-view`，不参与真实失败 fallback。
 
 ## 本地运行
@@ -36,11 +38,14 @@ npm run dev
 - 登录使用私有邮箱与密码，展示名独立；凭据只保留在受控表单和当前同源请求体，不写入 URL、浏览器 storage 或自建 Cookie。Session token 只由服务端 `HttpOnly` Cookie 承载；登出从可读 CSRF Cookie 构造正式请求。
 - `/account` 展示服务端返回的登录方式，提供 owner 创建邀请与当前用户接受邀请；未登录用户可在首页兑换邀请并创建本地账户。邀请码不写入 URL 或 Web Storage，不自动授予 Project 角色或受限 Channel 成员资格。Radish 登录按 capability 隐藏，真实 provider 当前未装配；精确身份合同见 [ADR-0023](../docs/adr/0023-local-account-and-radish-oidc-login.md)。
 - Workspace 选择来自 Session context，但不写入 Session 或授予权限；canonical 业务请求仍按路径 Workspace 重新验证 current membership。
-- 首页已消费 Project / Channel 只读 list API，行为见下文；Project 工单列表已按 ADR-0038 开放，决策列表已按 ADR-0040 开放；Deployment 与 Thread 独立列表仍未开放。次级 ID 工具校验正式 `dpl_` / `chn_` / `thr_` / `dec_` / `tkt_` ID 并导航到 canonical 路径，不从 fixture 猜测对象。
+- 首页可浏览 Project 和 Channel。进入 Project 后可查找工单、按状态筛选决策，进入频道后可分页浏览可读讨论。已有 staging 部署可从关联的 CI Run 打开。次级 ID 工具校验正式 `dpl_` / `chn_` / `thr_` / `dec_` / `tkt_` ID 并导航到 canonical 路径。
 - canonical Deployment 页面只调用同源 `/api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view`，使用 `credentials: same-origin`、`cache: no-store`、显式公开 DTO 和运行时校验；未知形状不会被当成成功页面。
 - canonical Channel 页面用原生 EventSource 调用 ADR-0020 的同源 SSE，并继续用 ADR-0018 的三个短请求读写：先等待 `ready`，再读取 canonical history；history 期间的 `message.created` 先缓冲，完成后按 Message ID 去重合并。发送失败时为未修改正文保留同一 `client_operation_id`，`200` 精确重试不会追加重复 Message。
+- 频道历史中可以从原消息「查看讨论」，刷新或重新进入后按当前权限取回标题和详情链接。未创建和当前不可读显示同一空态。频道回复上的「打开所属讨论」直接进入这条回复所在的 Thread；「查看此回复发起的讨论」按需查找以它为来源的另一个 Thread。浏览器从前进后退缓存恢复频道时会重新读取可见历史。[ADR-0060](../docs/adr/0060-message-started-thread-lookup.md)
+- 打开频道内的「频道讨论」可按页浏览可读标题并进入讨论。前进、回退和刷新均重新检查源消息与目标讨论的读权。[ADR-0061](../docs/adr/0061-channel-thread-discovery.md)
+- Thread 详情的「打开原消息」按来源关系定位频道消息；若原消息是回复，打开其所属讨论并定位到该回复。来源失权后，仍有权限的成员可继续阅读子讨论。[ADR-0062](../docs/adr/0062-thread-source-message-navigation.md)
 - 浏览器自动重连沿用原生 `Last-Event-ID`；`resync-required` 关闭旧流、建立新边界并全量重读，断线错误链只允许一次 Session + canonical history 诊断，不做持续轮询。`access-revoked` 或诊断所得 `404` 会清空正文、草稿和 Thread 结果，Session `401` 回到登录态；事件顺序、cursor、空控制数据或 DTO 漂移均 fail closed。
-- Channel 的 `401` 回到登录态；任何后续 `404` 都立即移除已经渲染的 Message 正文和本地草稿。Thread 创建只发送 Source Message ref、标题和可见性，不复制 Message 正文。
+- 频道历史或频道讨论列表返回 `404` 时，页面清除旧内容并提示频道不可访问。在单条回复上查询它发起的讨论时，来源失权的 `404` 会触发频道历史重读，移除失权回复及其链接。Thread 创建只发送 Source Message ref、标题和可见性。
 - canonical Thread、Decision 与 Ticket 页面使用 ADR-0019 的同源短请求；Ticket 状态命令按 ADR-0039 增量扩展。Thread 创建 Proposed Decision；Decision 必须由有权主体勾选明确确认后人工 acceptance，接受后才能创建 Ticket；写入发生网络歧义且表单未变化时保留同一 `client_operation_id`。
 - 协作页区分来源与后续结果，支持 Thread → Decision → Ticket 的双向 canonical 跳转；readable relation 必须携带 `direction`，Go 与 Web 成套升级和回退，见 [ADR-0022](../docs/adr/0022-transactional-activity-and-incoming-relations.md)。
 - 协作 adapter 对 Current、Relations、Timeline、结构化来源、状态与受控时间执行严格运行时校验；restricted evidence 不携带类型、ID、关系名、标题或时间。协作请求的 `401` 回到登录态，后续 `404` 会清除已渲染内容、草稿和成功结果。
@@ -65,13 +70,35 @@ npm run dev
 
 `workspace/ProjectTicketsPage.tsx` 与 `project-tickets-api.ts` 实现 [ADR-0038](../docs/adr/0038-project-ticket-discovery.md)。首页选中 Project 后，“查看项目工单”与文档入口并列，进入 `/workspaces/{workspace_id}/projects/{project_id}/tickets`；列表打开原 Ticket 详情，详情的 Project 区可返回列表首页。直接地址、刷新与登录后恢复原路径已接入正式 Web Shell。
 
-项目名称 / 归档状态复用现有 configuration 读取，与只读工单列表按同一请求代次加载；任一失败、撤权或 Session 失效都清空旧标题与条目，取消和迟到响应不能恢复旧内容。分页 cursor 栈仅在页面内存，刷新、焦点 / 可见性恢复和浏览器后退重读首页。按 ADR-0039 严格接受四状态并统一显示中文标签；空态不推断隐藏对象，无状态修改、筛选或排序入口。桌面、手机长标题、键盘与撤权恢复证据见[实施记录](../docs/status/reviews/2026-10-13-project-ticket-discovery.md)。
+项目名称 / 归档状态复用现有 configuration 读取，与只读工单列表按同一请求代次加载；任一失败、撤权或 Session 失效都清空旧标题与条目，取消和迟到响应不能恢复旧内容。分页 cursor 栈仅在页面内存，刷新、焦点 / 可见性恢复和浏览器后退重读首页。按 ADR-0039 严格接受四状态并统一显示中文标签；空态不推断隐藏对象；列表不提供状态修改和可变排序。筛选现由 ADR-0047 扩展为状态 / 负责人 / 优先级三组单选 AND 条件，默认全部，切换条件清空旧页并回首页。同页刷新 / 恢复保留条件，重挂载或整页重载恢复默认。桌面、手机长标题、键盘与撤权恢复证据见[实施记录](../docs/status/reviews/2026-10-13-project-ticket-discovery.md)。
+
+项目工单页也可切换到「状态看板」。四列分别用既有状态筛选读取和分页，共用负责人及优先级条件。点击标题进入现有 Ticket 详情处理。切换视图或刷新会从首页重新读取，归档项目可浏览历史工单。
 
 ## Project 决策只读发现
 
-`workspace/ProjectDecisionsPage.tsx` 与 `project-decisions-api.ts` 实现 [ADR-0040](../docs/adr/0040-project-decision-discovery.md)。首页 Project 的“查看项目决策”进入 `/workspaces/{workspace_id}/projects/{project_id}/decisions`；列表显示问题原文及“待确认 / 已确认”，打开既有 canonical Decision 详情，详情按自身 Project 返回列表首页。支持直接地址、刷新和退出后重新登录恢复。
+`workspace/ProjectDecisionsPage.tsx` 与 `project-decisions-api.ts` 实现 [ADR-0040](../docs/adr/0040-project-decision-discovery.md)。首页 Project 的“查看项目决策”进入 `/workspaces/{workspace_id}/projects/{project_id}/decisions`；列表按 ADR-0048 / 0049 显示问题原文及“待确认 / 已确认 / 已拒绝 / 已被替代”，打开既有 canonical Decision 详情，详情按自身 Project 返回列表首页。支持直接地址、刷新和退出后重新登录恢复。
 
-Project 名称 / 归档状态与列表共用请求代次；任一失败清空二者，取消或迟到响应不能恢复旧数据。cursor 栈仅存于页面内存，刷新、focus / 可见性恢复、popstate 和 BFCache pageshow 重读首页，pagehide 清理旧内容。错误、空态和加载状态分开；401 返回登录，404 不残留项目名。严格校验 ref、两个状态、问题文本、顺序和分页结构；HTML / Markdown 样式问题只作为纯文本显示。列表无接受动作、筛选或来源展开。桌面、390px 手机、键盘、分页、证据隔离及撤权恢复见[实施记录](../docs/status/reviews/2026-10-18-project-decision-discovery.md)。
+列表默认展示全部，选择一种状态后从该状态的第一页开始，前后翻页均保留选项。「刷新决策列表」重读当前筛选的第一页，从详情重新进入列表恢复全部状态。客户端同时校验 ref、状态、问题文本、顺序及分页结构，问题按纯文本显示。接受、拒绝与来源读取沿用详情入口。[ADR-0063](../docs/adr/0063-project-decision-status-filter.md)
+
+Project 名称 / 归档状态与列表共用请求代次，任一失败清空二者。游标栈仅存于页面内存。focus / 可见性恢复、popstate 和 BFCache pageshow 重读首页，pagehide 清理旧内容。401 返回登录，404 清除项目名。桌面、手机、键盘、证据隔离和撤权场景见[原列表验证](../docs/status/reviews/2026-10-18-project-decision-discovery.md)与[状态筛选验证](../docs/status/reviews/2026-11-23-project-decision-status-filter.md)。
+
+## Decision 接受与拒绝
+
+`collaboration/DecisionActions.tsx` 在同一详情按服务端 accept / reject 能力显示动作；拒绝需要可公开的理由和明确确认，修改理由或动作即清除旧确认。四状态严格渲染，拒绝保留主体、时间、理由、来源和 Activity，不提供创建 Ticket；accepted 继续按独立 create_ticket 能力显示工单创建。
+
+未确认请求保留在页面内存；网络未知只允许原 payload / operation 重试，刷新 / 焦点复核不能换成另一个决定。409 清理确认并重读，切换对象、撤权和失效 Session 清理旧内容，取消与迟到响应不能恢复旧对象；整页重载不承诺保存未确认请求。原接受请求在来源随后 superseded 后仍按 retry_decision 核验，成功提示“原接受操作已确认，以当前状态为准”。拒绝原始证据见[实施记录](../docs/status/reviews/2026-11-02-decision-rejection.md)。
+
+## Decision 最小替代
+
+`collaboration/DecisionSupersession.tsx` 从新 accepted 详情按 supersede 能力开放入口。同 Project 候选默认展示四种状态，勾选「只看已确认」可按该状态跨页查找。只有另一条 accepted 可选。每次选择都重读旧详情，显示双方结论、理由、来源和当前版本。翻页或切换筛选会清除上次选择及确认。提交绑定双方版本，竞争返回 409 后重读，已被替代的旧结论会提示重新选择。双向 relation 展示理由、操作者与时间，双方 Timeline 分别解释“被替代 / 替代了旧结论”。superseded 保留原接受内容，不允许新接受、拒绝或创建 Ticket。[候选筛选验证](../docs/status/reviews/2026-11-23-supersession-candidate-filter.md)
+
+未知替代保留原双方、版本、理由和 operation，双方 retry_decision 当前仍有权才允许精确重试；不能因首次动作不再可用而丢弃原请求。`DecisionTicketCreation.tsx` 同样保留未知的原创建请求，按 retry_ticket_creation 核验同一 Ticket。双方读取、取消、撤权与迟到响应保护保持页面内存范围，无新依赖或持久化。完整 Decision DTO 必填 nullable rejection_reason 与 decision_revision；微秒时间比较保留锁内 +1µs 的合法差异。
+
+Go / Web / CLI / schema 024 / Activity 12 / v5 包配套升级；桌面、390px、键盘、真实 409、已提交后丢响应的三类重试、撤权与执行继续的分层证据及焦点 / BFCache 限制见[实施记录](../docs/status/reviews/2026-11-02-decision-supersession.md)。
+
+## Decision 最小人工复核
+
+在 accepted Decision 详情打开「记录人工复核」，可从同项目的可读频道分页选择补充讨论，也可粘贴同源 Thread 链接。两种入口都重读讨论详情后才允许确认，原讨论在选择器中标明。补充讨论撤权后，再次核对会清空草稿并重读复核历史，保存时服务端也会复查权限。复核历史在 Activity 旁单独分页。结果未知时可以重试原请求。已被替代的 Decision 仍可追溯当前可读的旧复核。[ADR-0050](../docs/adr/0050-decision-manual-review.md) · [选择器验证](../docs/status/reviews/2026-11-23-decision-review-evidence-picker.md)
 
 ## Ticket 状态操作
 
@@ -81,9 +108,17 @@ Project 名称 / 归档状态与列表共用请求代次；任一失败清空二
 
 ## 基础对象与成员配置
 
-`workspace/ConfigurationPanel.tsx` 提供 owner 的 Team / Project 创建、显式初始 admin 确认、Project 普通成员角色配置、Channel 创建与受限成员管理；`configuration-api.ts` 校验专用响应。成员选择使用稳定 ID 与展示名区分重名，不返回邮箱。界面说明撤权会清除从属私密授权；Project admin / 私密对象管理权交接尚未开放。
+`workspace/ConfigurationPanel.tsx` 提供 owner 的 Team / Project 创建、显式初始 admin 确认、Channel 创建；`configuration-api.ts` 校验专用响应。成员选择使用稳定 ID 与展示名区分重名，不返回邮箱。界面说明撤权会清除从属私密授权；成员和管理责任操作由下述 ADR-0045 面板承接。
 
 写请求复用现有同源 Session / CSRF；连续点击被阻止，网络或 5xx 模糊失败保留原 operation ID，成功后重新读取当前列表。配置面板和分页在刷新、焦点复核与作用域切换时清理旧数据，取消或忽略迟到结果。普通配置能力由服务端返回，客户端显示不构成授权。首次访问通过 `auth/SetupGate.tsx` 与 `setup-api.ts` 实现 [ADR-0027](../docs/adr/0027-first-visit-administrator-setup.md)：Session 确认未登录后读取初始化状态，required 展示首位管理员表单，complete 进入正式登录，unavailable 提示部署者配置。状态读取失败可重试；提交后清理码与密码，模糊结果必须重新检查状态，不自动重放创建。
+
+## 成员生命周期与管理交接
+
+`workspace/ManagementPanel.tsx` 与严格 `management-api.ts` 实现 [ADR-0045](../docs/adr/0045-membership-lifecycle-and-management-handoff.md)：首页 Workspace 管理、Project 成员，以及 canonical Channel / Thread 的私密成员面板。候选来自当前作用域的服务端分页，显示展示名与稳定 ID，不要求手输用户 ID。提供预览、能力变化说明、确认勾选、增补管理员、角色变更、交接及退出；Workspace owner 可暂停、恢复、移除和签发绑定退出代次的再次加入邀请。本人可分页查看当前可见管理责任。
+
+未知结果在内存保留原请求和 operation ID，支持精确重试及 `/account` 本人结果查询；`not_observed` 不代表回滚。邀请只在首次成功响应显示，重试与结果查询不重放 token。退出成功返回可访问入口；再加入不恢复旧对象权限。Session context 的 `requires_authentication` 只限制对应 Workspace，账户页重新认证可建立新会话。焦点、页面恢复、作用域切换和权限失败清理过期内容；迟到 Session 读取不能覆盖新登录或撤权结果。
+
+管理面板不授予业务写能力：局部 viewer manager 可管理成员，仍不可发送消息或确认 Decision。部分既有业务表单仍允许提交后显示服务端拒绝，不据此声称全部按钮已按写权限隐藏。390px、键盘、双标签冲突、SSE 清屏、退出确认丢失及再次加入的实际证据见[验证记录](../docs/status/reviews/2026-10-24-membership-lifecycle.md)。
 
 ## Workspace owner 主动交接
 
@@ -144,3 +179,39 @@ Document 默认集中阅读，来源 Ticket 保留标题下入口；信息展开
 ## CI Run checkout 来源
 
 ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed 的完整 SHA-1 checkout revision 或无内容受限占位；支持复制完整 OID，点击 Repository 进入 `/workspaces/:workspace/repositories/:repository`，再从权限过滤的来源构建列表返回 CI Run。详情和列表刷新清除旧结果，错误或撤权不保留来源证据。Current、Relations 与 Timeline 使用同一个封闭来源合同，不输出内部 source / binding / receipt。该页面不证明完整构建输入或 Ticket 已交付；真实 Jenkins SCM 采集仍待 B。
+
+## Ticket 最小负责人
+
+详情页支持设置、改派、清空和“由我负责”，并在 Project 工单列表显示同一最小身份摘要。选择提示、确认与待重试操作保留成员稳定 ID，跨页同名成员不会只凭姓名确认。候选分页只向当前有分配能力者开放；终态须先重新打开。未知结果保留原操作，刷新后仍须精确重试，409 清理确认并重读；页面失权后清理候选与待确认操作。成员失权保留责任记录，历史导入身份提示重新分配。字段与版本合同见 [ADR-0046](../docs/adr/0046-ticket-assignee.md)，实际覆盖见[实施记录](../docs/status/reviews/2026-10-28-ticket-assignee.md)。
+
+## Ticket 优先级与项目筛选
+
+详情沿用当前动作生命周期，展示五级优先级并二次确认；409 重读，结果未知仅重试原 payload，终态显示只读值。Project 工单列表展示同一优先级文本，筛选与 cursor 栈只存页面内存；查询由服务端先筛选再分页，绝不对单页做客户端筛选。当前权限、取消请求、迟到响应和恢复清理沿用统一边界。正式合同见 [ADR-0047](../docs/adr/0047-ticket-priority-and-filtering.md)，浏览器与自动化范围见[实施记录](../docs/status/reviews/2026-10-28-ticket-priority.md)。
+
+## Ticket 最小截止日期
+
+在详情选择日期或清除已有日期，确认后更新。结果不确定时可以重试同一操作，成功后重读当前值。日期直接按年月日显示。项目列表、状态看板及「我的工单」展示日期或“未设置”，已完成或取消的工单保留终态日期。 [ADR-0053](../docs/adr/0053-ticket-due-date.md)
+
+## 消息转工单与执行讨论
+
+从 Project 可见消息的「此消息的工单」入口填写标题并确认。工单详情可以直接打开原消息。在工单的「执行讨论」中选择「关联已有讨论」，可从本项目的可读频道选择讨论。页面核对讨论的当前关联能力后才显示确认按钮。归档频道保留已有关系的阅读与解除。Thread 页面仍可回复或选择项目工单，关联在两端按当前权限展示。[ADR-0054](../docs/adr/0054-message-to-ticket-and-execution-discussion.md) · [工单侧验证](../docs/status/reviews/2026-11-23-ticket-discussion-picker.md)
+
+### 工单分类与项目内查找
+
+消息和 Decision 建单可选择类型与项目标签。工单详情提供分类编辑与历史，项目工单列表和看板共用类型、标签、标题和既有筛选。「我的工单」展示当前分类。Project admin 管理标签目录；归档标签继续显示在已有工单上，也可用来筛选。 [ADR-0055](../docs/adr/0055-ticket-classification-and-project-search.md)
+
+### 工单与构建的可追溯关联
+
+工单详情从 Component 选择具体 Jenkins 终态构建，支持明确关联、解除及分页查看历史。CI Run 页可返回当前可读的关联工单，也可打开该运行已有的 staging 部署记录。关联与部署记录沿各自的权限和确认入口。 [ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md)
+
+### 从原讨论追踪交付
+
+Thread 的“执行与交付”列出当前可读的工单及其来源。展开工单查阅构建，再展开构建查看已有 staging 记录，各层可独立翻页，链接打开原对象。重读从工单首页重新验证，失效路径清除相关子层。 [ADR-0057](../docs/adr/0057-thread-delivery-trace.md)
+
+### 协作 Nexus View 关系分页
+
+Thread、Decision 和 Ticket 的“来源与后续结果”保留原始来源及直接替代关系。派生 Decision、实施 Ticket 或工单关联的文档和组件各从当前页读取。切页保留详情和可用操作，游标失效自动从第一页核对。 [ADR-0058](../docs/adr/0058-nexus-view-relation-pagination.md)
+
+### 工单 Activity 历史分页
+
+Ticket 详情的 Activity 区默认显示最新 25 条可读事件，可查看更早的历史或返回最新页。普通读取错误可就地重试，游标失效从首页重读。切换工单或失权会清除旧结果。 [ADR-0059](../docs/adr/0059-ticket-activity-pagination.md)

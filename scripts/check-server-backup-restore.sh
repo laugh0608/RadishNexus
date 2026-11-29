@@ -51,23 +51,81 @@ env \
     GOARCH="${image_architecture}" \
     GOCACHE="${run_dir}/go-cache" \
     go test -c -tags=integration -o "${run_dir}/backuprestore.test" ./internal/backuprestore
+env CGO_ENABLED=0 GOOS=linux GOARCH="${image_architecture}" GOCACHE="${run_dir}/go-cache" \
+    go build -o "${run_dir}/nexus-restore" ./cmd/nexus-restore
 
 # Optional real pre-handoff artifact check. Resolve only a local commit; this
 # never fetches, switches branches, edits the checkout, or rewrites history.
 legacy_artifact_dir=""
-if [[ -n "${RADISHNEXUS_OWNER_TRANSFER_LEGACY_REF:-}" ]]; then
-    legacy_commit="$(git -C "${repo_root}" rev-parse --verify "${RADISHNEXUS_OWNER_TRANSFER_LEGACY_REF}^{commit}")"
-    mkdir -p "${run_dir}/legacy-source" "${run_dir}/legacy-bin"
-    git -C "${repo_root}" archive "${legacy_commit}" server | tar -xf - -C "${run_dir}/legacy-source"
+membership_artifact_dir=""
+assignment_artifact_dir=""
+priority_artifact_dir=""
+decision_artifact_dir=""
+supersession_artifact_dir=""
+review_artifact_dir=""
+execution_artifact_dir=""
+classification_artifact_dir=""
+ci_run_trace_artifact_dir=""
+nexus_relations_artifact_dir=""
+for legacy_kind in owner_transfer membership assignment priority decision supersession review execution classification ci_run_trace nexus_relations; do
+    if [[ "${legacy_kind}" == owner_transfer ]]; then
+        legacy_ref="${RADISHNEXUS_OWNER_TRANSFER_LEGACY_REF:-}"
+    elif [[ "${legacy_kind}" == membership ]]; then
+        legacy_ref="${RADISHNEXUS_MEMBERSHIP_LEGACY_REF:-}"
+    elif [[ "${legacy_kind}" == assignment ]]; then
+        legacy_ref="${RADISHNEXUS_ASSIGNMENT_LEGACY_REF:-}"
+    elif [[ "${legacy_kind}" == priority ]]; then
+        legacy_ref="${RADISHNEXUS_PRIORITY_LEGACY_REF:-}"
+    elif [[ "${legacy_kind}" == decision ]]; then
+        legacy_ref="${RADISHNEXUS_DECISION_LEGACY_REF:-}"
+    elif [[ "${legacy_kind}" == supersession ]]; then
+        legacy_ref="${RADISHNEXUS_SUPERSESSION_LEGACY_REF:-}"
+    elif [[ "${legacy_kind}" == review ]]; then
+        legacy_ref="${RADISHNEXUS_REVIEW_LEGACY_REF:-}"
+    elif [[ "${legacy_kind}" == execution ]]; then
+        legacy_ref="${RADISHNEXUS_EXECUTION_LEGACY_REF:-}"
+    elif [[ "${legacy_kind}" == classification ]]; then
+        legacy_ref="${RADISHNEXUS_CLASSIFICATION_LEGACY_REF:-}"
+    elif [[ "${legacy_kind}" == ci_run_trace ]]; then
+        legacy_ref="${RADISHNEXUS_CI_RUN_TRACE_LEGACY_REF:-}"
+    else
+        legacy_ref="${RADISHNEXUS_NEXUS_RELATIONS_LEGACY_REF:-}"
+    fi
+    [[ -n "${legacy_ref}" ]] || continue
+    legacy_commit="$(git -C "${repo_root}" rev-parse --verify "${legacy_ref}^{commit}")"
+    mkdir -p "${run_dir}/${legacy_kind}-source" "${run_dir}/${legacy_kind}-bin"
+    git -C "${repo_root}" archive "${legacy_commit}" server | tar -xf - -C "${run_dir}/${legacy_kind}-source"
     (
-        cd "${run_dir}/legacy-source/server"
+        cd "${run_dir}/${legacy_kind}-source/server"
         for command in nexus-migrate nexus-bootstrap nexus-backup nexus-restore; do
             env CGO_ENABLED=0 GOOS=linux GOARCH="${image_architecture}" GOCACHE="${run_dir}/go-cache" \
-                go build -o "${run_dir}/legacy-bin/${command}" "./cmd/${command}"
+                go build -o "${run_dir}/${legacy_kind}-bin/${command}" "./cmd/${command}"
         done
     )
-    legacy_artifact_dir="/work/legacy-bin"
-fi
+    if [[ "${legacy_kind}" == owner_transfer ]]; then
+        legacy_artifact_dir="/work/${legacy_kind}-bin"
+    elif [[ "${legacy_kind}" == membership ]]; then
+        membership_artifact_dir="/work/${legacy_kind}-bin"
+    elif [[ "${legacy_kind}" == assignment ]]; then
+        assignment_artifact_dir="/work/${legacy_kind}-bin"
+    elif [[ "${legacy_kind}" == priority ]]; then
+        priority_artifact_dir="/work/${legacy_kind}-bin"
+    elif [[ "${legacy_kind}" == decision ]]; then
+        decision_artifact_dir="/work/${legacy_kind}-bin"
+    elif [[ "${legacy_kind}" == supersession ]]; then
+        supersession_artifact_dir="/work/${legacy_kind}-bin"
+    elif [[ "${legacy_kind}" == review ]]; then
+        review_artifact_dir="/work/${legacy_kind}-bin"
+    elif [[ "${legacy_kind}" == execution ]]; then
+        execution_artifact_dir="/work/${legacy_kind}-bin"
+    elif [[ "${legacy_kind}" == classification ]]; then
+        classification_artifact_dir="/work/${legacy_kind}-bin"
+    elif [[ "${legacy_kind}" == ci_run_trace ]]; then
+        ci_run_trace_artifact_dir="/work/${legacy_kind}-bin"
+    else
+        nexus_relations_artifact_dir="/work/${legacy_kind}-bin"
+    fi
+done
 
 docker network create "${network_name}" >/dev/null
 
@@ -132,9 +190,20 @@ target_database_url="postgres://${database_user}:${database_password}@${target_c
 
 docker exec \
     --env "SOURCE_DATABASE_URL=${source_database_url}" \
+    --env "RADISHNEXUS_RESTORE_TEST_BIN=/work/nexus-restore" \
     --env "RADISHNEXUS_OWNER_TRANSFER_LEGACY_BIN=${legacy_artifact_dir}" \
+    --env "RADISHNEXUS_MEMBERSHIP_LEGACY_BIN=${membership_artifact_dir}" \
+    --env "RADISHNEXUS_ASSIGNMENT_LEGACY_BIN=${assignment_artifact_dir}" \
+    --env "RADISHNEXUS_PRIORITY_LEGACY_BIN=${priority_artifact_dir}" \
+    --env "RADISHNEXUS_DECISION_LEGACY_BIN=${decision_artifact_dir}" \
+    --env "RADISHNEXUS_SUPERSESSION_LEGACY_BIN=${supersession_artifact_dir}" \
+    --env "RADISHNEXUS_REVIEW_LEGACY_BIN=${review_artifact_dir}" \
+    --env "RADISHNEXUS_EXECUTION_LEGACY_BIN=${execution_artifact_dir}" \
+    --env "RADISHNEXUS_CLASSIFICATION_LEGACY_BIN=${classification_artifact_dir}" \
+    --env "RADISHNEXUS_CI_RUN_TRACE_LEGACY_BIN=${ci_run_trace_artifact_dir}" \
+    --env "RADISHNEXUS_NEXUS_RELATIONS_LEGACY_BIN=${nexus_relations_artifact_dir}" \
     --env "TARGET_DATABASE_URL=${target_database_url}" \
     "${source_container}" \
     /work/backuprestore.test \
     -test.v \
-    -test.run '^TestBackupRestore(GoldenPath|AccountRecovery|OwnerTransfer|OwnerTransferLegacy)$'
+    -test.run '^TestBackupRestore(GoldenPath|AccountRecovery|OwnerTransfer|OwnerTransferLegacy|UpgradeFailures|ImportedContext|MembershipLifecycle|MembershipLegacy|AssignmentLegacy|PriorityLegacy|DecisionLegacy|SupersessionLegacy|ReviewLegacy|ExecutionLegacy|ClassificationLegacy|CIRunTraceLegacy|NexusRelationsLegacy)$'

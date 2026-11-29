@@ -48,7 +48,27 @@ ADR 记录会长期影响多个模块、协作方式或安全边界的工程取�
 | [ADR-0040](0040-project-decision-discovery.md) | 已接受 | Project 下的 Decision 只读发现 |
 | [ADR-0041](0041-controlled-local-account-recovery.md) | 已接受并实施 | 自部署本地账户受控恢复 |
 | [ADR-0042](0042-workspace-owner-handoff.md) | 已接受并实施 | Workspace owner 主动交接 |
-| [ADR-0043](0043-single-host-upgrade-failure-recovery.md) | 提议；仅设计 | 单机停机升级与失败恢复 |
+| [ADR-0043](0043-single-host-upgrade-failure-recovery.md) | 已接受；已实施，人工复验暂缓 | 单机停机升级与失败恢复 |
+| [ADR-0044](0044-portable-project-context-package.md) | 已接受；首片隔离往返通过 | Project 结构化上下文导出与新实例导入 |
+| [ADR-0045](0045-membership-lifecycle-and-management-handoff.md) | 已接受并实施 | 成员生命周期与管理交接 |
+| [ADR-0046](0046-ticket-assignee.md) | 已接受并实施 | Ticket 最小负责人与历史迁移 |
+| [ADR-0047](0047-ticket-priority-and-filtering.md) | 已接受；已实施 | Ticket 最小优先级与项目内筛选 |
+| [ADR-0048](0048-decision-lifecycle-and-rejection.md) | 已接受并实施 | Decision 生命周期与最小拒绝切片 |
+| [ADR-0049](0049-decision-supersession.md) | 已接受；已实施 | Decision 最小替代与历史兼容 |
+| [ADR-0050](0050-decision-manual-review.md) | 已接受并实施 | Decision 最小人工复核 |
+| [ADR-0051](0051-single-host-database-roles.md) | 已接受并实施 | 单宿主 PostgreSQL 身份拆分 |
+| [ADR-0052](0052-workspace-my-tickets.md) | 已接受 | Workspace「我的工单」只读发现 |
+| [ADR-0053](0053-ticket-due-date.md) | 已接受 | Ticket 最小截止日期 |
+| [ADR-0054](0054-message-to-ticket-and-execution-discussion.md) | 已接受 | 消息转工单与执行讨论 |
+| [ADR-0055](0055-ticket-classification-and-project-search.md) | 已接受 | 工单分类与项目内查找 |
+| [ADR-0056](0056-ticket-ci-run-traceability.md) | 已接受 | 工单与构建的可追溯关联 |
+| [ADR-0057](0057-thread-delivery-trace.md) | 已接受 | 从原讨论追踪工单、构建与部署 |
+| [ADR-0058](0058-nexus-view-relation-pagination.md) | 已接受 | 核心 Nexus View 关系分页 |
+| [ADR-0059](0059-ticket-activity-pagination.md) | 已接受 | Ticket Activity 历史分页 |
+| [ADR-0060](0060-message-started-thread-lookup.md) | 已接受 | 从频道原消息找回讨论 |
+| [ADR-0061](0061-channel-thread-discovery.md) | 已接受 | 频道内的可读讨论列表 |
+| [ADR-0062](0062-thread-source-message-navigation.md) | 已接受 | 从讨论返回原消息及来源撤权 |
+| [ADR-0063](0063-project-decision-status-filter.md) | 已接受 | 按状态浏览项目决策 |
 
 ## 新建规则
 

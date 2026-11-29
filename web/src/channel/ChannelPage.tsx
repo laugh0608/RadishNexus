@@ -1,11 +1,26 @@
-import { useEffect, useReducer, useState, type FormEvent } from "react";
+import { collaborationPagePath } from "../collaboration/api";
+import { useExecutionWrite } from "../collaboration/execution-write";
+import {
+  LocatedExecutionMessage,
+  MessageWorkButton,
+} from "../collaboration/ExecutionPanels";
+import { ConfigurationLauncher } from "../workspace/ConfigurationPanel";
+import { ContextSourceNotice } from "../ContextSourceNotice";
+import {
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { AuthRequestError, browserAuthClient } from "../auth/api";
 import {
   ChannelRequestError,
   browserChannelMessageClient,
   newClientOperationID,
   type ChannelMessageClient,
-  type StartedThread,
+  type ReadableStartedThread,
   type ThreadVisibility,
 } from "./api";
 import {
@@ -13,9 +28,12 @@ import {
   type ChannelRealtimeClient,
   type ChannelRealtimeConnection,
 } from "./realtime";
+import { ChannelThreads } from "./ChannelThreads";
 import { channelPageReducer } from "./state";
 
 interface ChannelPageProps {
+  userID?: string;
+  navigate?: (path: string) => void;
   workspaceID: string;
   channelID: string;
   client?: ChannelMessageClient;
@@ -36,7 +54,19 @@ interface ThreadDraft {
   visibility: ThreadVisibility;
 }
 
+type MessageDiscussion =
+  | { messageID: string; status: "loading" | "empty" }
+  | { messageID: string; status: "error"; message: string }
+  | {
+      messageID: string;
+      status: "visible";
+      thread: ReadableStartedThread;
+      created: boolean;
+    };
+
 export function ChannelPage({
+  userID,
+  navigate,
   workspaceID,
   channelID,
   client = browserChannelMessageClient,
@@ -52,6 +82,12 @@ export function ChannelPage({
   const [realtimeStatus, setRealtimeStatus] = useState<
     "connecting" | "live" | "reconnecting"
   >("connecting");
+  const historyRead = useRef<AbortController | null>(null);
+  const loseChannelAccess = useRef<(() => void) | undefined>(undefined);
+  const onChannelUnavailable = useCallback(
+    () => loseChannelAccess.current?.(),
+    [],
+  );
   const [olderLoading, setOlderLoading] = useState(false);
   const [olderError, setOlderError] = useState<string | null>(null);
   const [messageBody, setMessageBody] = useState("");
@@ -63,15 +99,34 @@ export function ChannelPage({
   const [threadDraft, setThreadDraft] = useState<ThreadDraft | null>(null);
   const [threadSending, setThreadSending] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
-  const [startedThreads, setStartedThreads] = useState<
-    Readonly<Record<string, StartedThread>>
-  >({});
+  const [discussion, setDiscussion] = useState<MessageDiscussion | null>(null);
+  const discussionRequest = useRef<AbortController | null>(null);
+  const forgetDiscussion = useCallback(() => {
+    discussionRequest.current?.abort();
+    setDiscussion(null);
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("focus", forgetDiscussion);
+    window.addEventListener("pagehide", forgetDiscussion);
+    document.addEventListener("visibilitychange", forgetDiscussion);
+    return () => {
+      window.removeEventListener("focus", forgetDiscussion);
+      window.removeEventListener("pagehide", forgetDiscussion);
+      document.removeEventListener("visibilitychange", forgetDiscussion);
+    };
+  }, [forgetDiscussion]);
+
+  const executionWrite = useExecutionWrite({ onSessionExpired });
+  const clearExecution = executionWrite.clear;
+  useEffect(() => {
+    if (state.status === "error") clearExecution();
+  }, [state.status, clearExecution]);
 
   useEffect(() => {
     let disposed = false;
     let epoch = 0;
     let connection: ChannelRealtimeConnection | null = null;
-    let historyController: AbortController | null = null;
     let failureProbeController: AbortController | null = null;
 
     const clearInteractiveState = () => {
@@ -81,18 +136,21 @@ export function ChannelPage({
       setPendingMessage(null);
       setThreadDraft(null);
       setThreadError(null);
-      setStartedThreads({});
+      forgetDiscussion();
     };
     const loseAccess = (message: string) => {
+      epoch++;
       connection?.close();
-      historyController?.abort();
+      historyRead.current?.abort();
       failureProbeController?.abort();
       clearInteractiveState();
       dispatch({ type: "failed", message });
     };
+    loseChannelAccess.current = () => loseAccess("当前无法访问这个频道。");
     const expireSession = () => {
+      epoch++;
       connection?.close();
-      historyController?.abort();
+      historyRead.current?.abort();
       failureProbeController?.abort();
       clearInteractiveState();
       onSessionExpired();
@@ -103,9 +161,12 @@ export function ChannelPage({
       let initialReadySeen = false;
       let failureProbedSinceReady = false;
       connection?.close();
-      historyController?.abort();
+      historyRead.current?.abort();
       failureProbeController?.abort();
       dispatch({ type: "connect" });
+      setOlderLoading(false);
+      setOlderError(null);
+      forgetDiscussion();
       setRealtimeStatus("connecting");
 
       try {
@@ -121,30 +182,18 @@ export function ChannelPage({
             }
             initialReadySeen = true;
             dispatch({ type: "ready" });
-            historyController = new AbortController();
+            historyRead.current = new AbortController();
+            const signal = historyRead.current.signal;
             void client
-              .listMessages(
-                workspaceID,
-                channelID,
-                undefined,
-                historyController.signal,
-              )
+              .listMessages(workspaceID, channelID, undefined, signal)
               .then(
                 (page) => {
-                  if (
-                    !disposed &&
-                    currentEpoch === epoch &&
-                    !historyController?.signal.aborted
-                  ) {
+                  if (!disposed && currentEpoch === epoch && !signal.aborted) {
                     dispatch({ type: "history-loaded", page });
                   }
                 },
                 (error: unknown) => {
-                  if (
-                    disposed ||
-                    currentEpoch !== epoch ||
-                    historyController?.signal.aborted
-                  ) {
+                  if (disposed || currentEpoch !== epoch || signal.aborted) {
                     return;
                   }
                   if (isExpiredSession(error)) {
@@ -190,6 +239,7 @@ export function ChannelPage({
               return;
             }
             failureProbedSinceReady = true;
+            forgetDiscussion();
             setRealtimeStatus("reconnecting");
             failureProbeController = new AbortController();
             const signal = failureProbeController.signal;
@@ -235,22 +285,31 @@ export function ChannelPage({
       }
     };
 
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) connect();
+    };
+    window.addEventListener("pageshow", restore);
     connect();
     return () => {
+      window.removeEventListener("pageshow", restore);
       disposed = true;
+      loseChannelAccess.current = undefined;
       epoch += 1;
+      discussionRequest.current?.abort();
       connection?.close();
-      historyController?.abort();
+      historyRead.current?.abort();
       failureProbeController?.abort();
     };
   }, [
     channelID,
     client,
+    forgetDiscussion,
     onSessionExpired,
     probeSession,
     realtimeClient,
     reloadKey,
     workspaceID,
+    userID,
   ]);
 
   const revokeVisibleState = (error: unknown): boolean => {
@@ -265,7 +324,7 @@ export function ChannelPage({
       setPendingMessage(null);
       setThreadDraft(null);
       setThreadError(null);
-      setStartedThreads({});
+      forgetDiscussion();
       dispatch({ type: "failed", message: error.userMessage });
       return true;
     }
@@ -273,7 +332,13 @@ export function ChannelPage({
   };
 
   const loadOlder = async () => {
-    if (state.status !== "ready" || state.olderCursor === null) {
+    const signal = historyRead.current?.signal;
+    if (
+      state.status !== "ready" ||
+      state.olderCursor === null ||
+      !signal ||
+      signal.aborted
+    ) {
       return;
     }
     setOlderLoading(true);
@@ -283,14 +348,15 @@ export function ChannelPage({
         workspaceID,
         channelID,
         state.olderCursor,
+        signal,
       );
-      dispatch({ type: "older-loaded", page });
+      if (!signal.aborted) dispatch({ type: "older-loaded", page });
     } catch (error) {
-      if (!revokeVisibleState(error)) {
+      if (!signal.aborted && !revokeVisibleState(error)) {
         setOlderError(channelErrorMessage(error));
       }
     } finally {
-      setOlderLoading(false);
+      if (!signal.aborted) setOlderLoading(false);
     }
   };
 
@@ -299,6 +365,7 @@ export function ChannelPage({
     if (state.status !== "ready") {
       return;
     }
+    const readSignal = historyRead.current?.signal;
     setMessageSending(true);
     setMessageError(null);
     setMessageNotice(null);
@@ -318,6 +385,7 @@ export function ChannelPage({
         clientOperationID: operation.id,
         body: operation.body,
       });
+      if (readSignal?.aborted) return;
       dispatch({ type: "message-created", message: outcome.message });
       setMessageBody("");
       setPendingMessage(null);
@@ -327,11 +395,49 @@ export function ChannelPage({
           : "已确认此前重试写入的同一 Message。",
       );
     } catch (error) {
-      if (!revokeVisibleState(error)) {
+      if (!readSignal?.aborted && !revokeVisibleState(error)) {
         setMessageError(channelErrorMessage(error));
       }
     } finally {
       setMessageSending(false);
+    }
+  };
+
+  const beginDiscussionRequest = () => {
+    discussionRequest.current?.abort();
+    const request = new AbortController();
+    discussionRequest.current = request;
+    return request.signal;
+  };
+
+  const viewDiscussion = async (messageID: string) => {
+    const signal = beginDiscussionRequest();
+    setThreadDraft(null);
+    setDiscussion({ messageID, status: "loading" });
+    try {
+      const thread = await client.getStartedThread(
+        workspaceID,
+        channelID,
+        messageID,
+        signal,
+      );
+      if (!signal.aborted)
+        setDiscussion(
+          thread === null
+            ? { messageID, status: "empty" }
+            : { messageID, status: "visible", thread, created: false },
+        );
+    } catch (error) {
+      if (signal.aborted) return;
+      if (revokeVisibleState(error)) {
+        if (isMissingChannel(error)) setReloadKey((key) => key + 1);
+      } else {
+        setDiscussion({
+          messageID,
+          status: "error",
+          message: channelErrorMessage(error),
+        });
+      }
     }
   };
 
@@ -342,6 +448,7 @@ export function ChannelPage({
     }
     setThreadSending(true);
     setThreadError(null);
+    const signal = beginDiscussionRequest();
     try {
       const thread = await client.startThread(
         workspaceID,
@@ -349,18 +456,80 @@ export function ChannelPage({
         threadDraft.messageID,
         { title: threadDraft.title, visibility: threadDraft.visibility },
       );
-      setStartedThreads((current) => ({
-        ...current,
-        [threadDraft.messageID]: thread,
-      }));
       setThreadDraft(null);
+      if (signal.aborted) return;
+      setDiscussion({
+        messageID: threadDraft.messageID,
+        status: "visible",
+        created: true,
+        thread,
+      });
     } catch (error) {
-      if (!revokeVisibleState(error)) {
+      if (!signal.aborted && !revokeVisibleState(error)) {
         setThreadError(channelErrorMessage(error));
       }
     } finally {
       setThreadSending(false);
     }
+  };
+
+  const renderDiscussion = (
+    messageID: string,
+    parentThreadID: string | null = null,
+  ) => {
+    const result = discussion?.messageID === messageID ? discussion : null;
+    const parentPath =
+      parentThreadID === null
+        ? null
+        : collaborationPagePath(workspaceID, "thread", parentThreadID);
+    const lookupLabel =
+      parentThreadID === null ? "查看讨论" : "查看此回复发起的讨论";
+    return (
+      <>
+        {parentPath !== null && (
+          <p className="message-thread-ref">
+            <a href={parentPath}>打开所属讨论</a> ·{" "}
+            <code>{parentThreadID}</code>
+          </p>
+        )}
+        <button
+          className="text-button"
+          type="button"
+          disabled={threadSending || result?.status === "loading"}
+          onClick={() => void viewDiscussion(messageID)}
+        >
+          {result?.status === "loading" ? "正在读取讨论…" : lookupLabel}
+        </button>
+        {result?.status === "empty" && (
+          <p role="status">当前没有可打开的讨论。</p>
+        )}
+        {result?.status === "error" && (
+          <p className="inline-error" role="alert">
+            {result.message}
+          </p>
+        )}
+        {result?.status === "visible" && (
+          <div className="thread-result" role="status">
+            {result.created && <span>Thread 已创建</span>}
+            <strong>{result.thread.title}</strong>
+            <code>{result.thread.id}</code>
+            <a
+              href={
+                collaborationPagePath(
+                  workspaceID,
+                  "thread",
+                  result.thread.id,
+                ) ?? undefined
+              }
+            >
+              {parentThreadID === null
+                ? "打开 canonical Thread"
+                : "打开此回复发起的讨论"}
+            </a>
+          </div>
+        )}
+      </>
+    );
   };
 
   if (state.status === "connecting" || state.status === "loading-history") {
@@ -404,6 +573,26 @@ export function ChannelPage({
 
   return (
     <main className="channel-layout">
+      <ContextSourceNotice
+        workspaceID={workspaceID}
+        entityType="channel"
+        entityID={channelID}
+        onSessionExpired={onSessionExpired}
+        onUnavailable={() =>
+          dispatch({ type: "failed", message: "当前无法访问这个频道。" })
+        }
+      />
+      {userID ? (
+        <ConfigurationLauncher
+          workspaceID={workspaceID}
+          kind="channel"
+          id={channelID}
+          userID={userID}
+          onSessionExpired={onSessionExpired}
+          onChanged={() => setReloadKey((k) => k + 1)}
+          navigate={(path) => navigate?.(path)}
+        />
+      ) : null}
       <section className="channel-hero" aria-labelledby="channel-title">
         <div>
           <p className="section-kicker">Canonical Channel history</p>
@@ -427,6 +616,14 @@ export function ChannelPage({
           </small>
         </div>
       </section>
+
+      <ChannelThreads
+        key={JSON.stringify([workspaceID, channelID, userID])}
+        workspaceID={workspaceID}
+        channelID={channelID}
+        onUnavailable={onChannelUnavailable}
+        onSessionExpired={onSessionExpired}
+      />
 
       <section className="channel-workspace">
         <div
@@ -454,6 +651,14 @@ export function ChannelPage({
               {olderError}
             </p>
           )}
+          <LocatedExecutionMessage
+            key={`${workspaceID}/${channelID}`}
+            workspace={workspaceID}
+            channel={channelID}
+            renderDiscussion={renderDiscussion}
+            onSessionExpired={onSessionExpired}
+            write={executionWrite}
+          />
           {state.messages.length === 0 ? (
             <div className="channel-empty">
               <strong>这个 Channel 还没有 Message</strong>
@@ -462,10 +667,11 @@ export function ChannelPage({
           ) : (
             <ol className="message-list">
               {state.messages.map((message) => {
-                const createdThread = startedThreads[message.id];
+                const result =
+                  discussion?.messageID === message.id ? discussion : null;
                 const editingThread = threadDraft?.messageID === message.id;
                 return (
-                  <li key={message.id}>
+                  <li key={`${workspaceID}/${channelID}/${message.id}`}>
                     <article className="message-card">
                       <header>
                         <div>
@@ -477,18 +683,22 @@ export function ChannelPage({
                         <code>{message.id}</code>
                       </header>
                       <p className="message-body">{message.body}</p>
-                      {message.threadID === null ? null : (
-                        <p className="message-thread-ref">
-                          Thread 回复 · <code>{message.threadID}</code>
-                        </p>
-                      )}
-                      {createdThread === undefined ? (
+                      <MessageWorkButton
+                        workspace={workspaceID}
+                        channel={channelID}
+                        message={message.id}
+                        onSessionExpired={onSessionExpired}
+                        write={executionWrite}
+                      />
+                      {renderDiscussion(message.id, message.threadID)}
+                      {result?.status !== "visible" ? (
                         <button
                           className="text-button"
                           disabled={
                             threadSending || messageSending || olderLoading
                           }
                           onClick={() => {
+                            forgetDiscussion();
                             setThreadError(null);
                             setThreadDraft(
                               editingThread
@@ -506,18 +716,7 @@ export function ChannelPage({
                             ? "取消发起 Thread"
                             : "从此消息发起 Thread"}
                         </button>
-                      ) : (
-                        <div className="thread-result" role="status">
-                          <span>Thread 已创建</span>
-                          <strong>{createdThread.title}</strong>
-                          <code>{createdThread.id}</code>
-                          <a
-                            href={`/workspaces/${encodeURIComponent(workspaceID)}/threads/${encodeURIComponent(createdThread.id)}`}
-                          >
-                            打开 canonical Thread
-                          </a>
-                        </div>
-                      )}
+                      ) : null}
                       {editingThread && threadDraft !== null ? (
                         <form
                           className="thread-form"
@@ -554,6 +753,13 @@ export function ChannelPage({
                               <option value="restricted">Restricted</option>
                             </select>
                           </label>
+                          {threadDraft.visibility === "restricted" ? (
+                            <p>
+                              创建后仅你获得此私密 Thread
+                              的初始成员与局部管理身份；
+                              其他人须具备父级访问权限后，由有权管理者明确加入。
+                            </p>
+                          ) : null}
                           {threadError === null ? null : (
                             <p className="inline-error" role="alert">
                               {threadError}

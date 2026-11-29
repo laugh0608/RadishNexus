@@ -2,7 +2,13 @@
 
 此目录实现 [ADR-0016](../docs/adr/0016-minimal-docker-compose-self-hosting.md) 的最小受控开发实例。它验证固定容器工件、显式 migration / bootstrap、唯一 HTTPS origin、持久化 PostgreSQL 和正式 Web build 的装配，不承诺公网生产证书、高可用或跨 PostgreSQL major 升级。
 
-拟议的试用支持范围见[受控试用支持说明](../docs/trial-support.md)；单机停机升级、失败分类与空目标恢复设计见 [ADR-0043](../docs/adr/0043-single-host-upgrade-failure-recovery.md)。该提案尚未实施或执行验收矩阵，不能把下述分项命令视为完整升级失败恢复手册，也不自动获得操作实例的授权。
+拟议的试用支持范围见[受控试用支持说明](../docs/trial-support.md)；单机停机升级、失败分类与空目标恢复设计见 [ADR-0043](../docs/adr/0043-single-host-upgrade-failure-recovery.md)。该方案已接受；下述分项命令仍需遵循完整操作流程，文档本身不授予实例操作权。
+
+执行单宿主升级与失败恢复时，使用[运维手册](upgrade-recovery.md)及其隔离演练入口；实际证据与未完成项见[2026-10-24 记录](../docs/status/reviews/2026-10-24-upgrade-failure-recovery.md)。
+
+当前 Compose 按 [ADR-0051](../docs/adr/0051-single-host-database-roles.md) 分离应用、schema 所有者、备份和 PostgreSQL 管理员。已有实例先按[数据库权限手册](database-roles.md#旧实例停写切换)停写并核对旧工件和备份。
+
+单 Project 结构化导出与新实例导入使用[上下文迁移手册](context-package.md)的受认证独立 CLI。它不使用数据库凭据，也不替代整库恢复。
 
 ## 边界
 
@@ -10,7 +16,7 @@
 - Caddy 使用 internal CA 并覆盖传入的转发 Header；Go server 只信任 Caddy 固定地址的 `/32`。
 - PostgreSQL 数据保存在命名 volume；本地备份工件只写入忽略提交的 `deploy/local-data/backups/`。
 - 数据库密码通过 Compose Secret 文件按 service 挂载，不进入 Compose environment、命令参数或镜像层。
-- migration、bootstrap、identity-migrate、account-recover、backup 和 restore 都是显式一次性 operation；`docker compose up` 不会自动执行它们。
+- database-roles、migration、bootstrap、identity-migrate、account-recover、backup 和 restore 都是显式一次性 operation；`docker compose up` 不会自动执行它们。
 
 该入口使用 [Docker Official Images](https://hub.docker.com/search?image_filter=official)：Caddy `2.11.4-alpine`、PostgreSQL `17.10-alpine`、Go builder `1.26.7-alpine3.23`、Node builder `24.16.0-alpine3.23` 和 Alpine runtime `3.23.5`。实际配置同时固定完整 digest；升级时必须重新核验版本、许可证、漏洞和 multi-platform manifest。
 
@@ -24,14 +30,20 @@
 cp deploy/.env.example deploy/.env
 ```
 
-创建只属于本实例的数据库密码文件；不要复用账号密码或把结果打印到终端：
+全新实例创建四个独立数据库密码文件；不要复用账号密码或把结果打印到终端：
 
 ```text
 mkdir -p deploy/secrets deploy/local-data/backups
-umask 077
-openssl rand -base64 32 > deploy/secrets/postgres_password
-chmod 0600 deploy/secrets/postgres_password
+(
+  umask 077
+  set -eC
+  for secret in postgres_password app_database_password owner_database_password backup_database_password; do
+    openssl rand -base64 32 > "deploy/secrets/$secret"
+  done
+)
 ```
+
+Linux 等保留 bind-backed 文件权限的宿主须让 app 的 UID `10001` 读取 `app_database_password`，让配置的 operation UID / GID 读取各操作所挂载的文件。使用宿主文件所有权或 ACL 限定访问，避免向其他账号开放。数据库管理员文件和 owner 文件均不挂载到 app。
 
 `RADISHNEXUS_PUBLIC_ORIGIN` 的端口必须与 `RADISHNEXUS_HTTPS_PORT` 相同。若必须调整 proxy 网络，`RADISHNEXUS_PROXY_SUBNET` 必须包含 `RADISHNEXUS_PROXY_IPV4`，且 `RADISHNEXUS_TRUSTED_PROXY_CIDR` 必须是同一个 proxy 地址的 `/32`；不要改成 private range 或 `0.0.0.0/0`。
 
@@ -75,6 +87,7 @@ docker compose -f deploy/compose.yaml -f deploy/compose.setup.yaml up -d --wait 
 
 ```text
 docker compose -f deploy/compose.yaml up -d --wait postgres
+docker compose -f deploy/compose.yaml run --rm -T database-roles
 docker compose -f deploy/compose.yaml run --rm migrate
 ```
 
@@ -134,7 +147,7 @@ docker compose -f deploy/compose.yaml run --rm backup \
   --output /backups/backup-YYYYMMDD-HHMMSS
 ```
 
-restore 只用于全新、尚未 migration 或 bootstrap 的空 PostgreSQL 目标：
+restore 只用于独立的空 PostgreSQL 目标。先启动该目标的 PostgreSQL 并执行 `database-roles`，再恢复：
 
 ```text
 docker compose -f deploy/compose.yaml run --rm restore \
@@ -157,6 +170,7 @@ docker compose -f deploy/compose.yaml down
 | --- | --- |
 | PostgreSQL 未就绪 | `docker compose ps postgres` 与 `logs postgres`；migration 不应继续 |
 | Secret 缺失、空、多行或 URL 歧义 | application / operation 直接失败并指出配置键，不回显密码 |
+| 数据库角色未配置或 ACL 失败 | 检查 `database-roles`、`migrate` / `restore` 的实际结果及 Secret 文件权限，按[数据库权限手册](database-roles.md)核对重试条件 |
 | migration 尚未完成 | `migrate` operation 未成功；应用不会替它自动修改 schema |
 | 尚未初始化 | 网页读取 `/api/v1/setup`：`required` 可提交初始化码，`unavailable` 需部署者配置码或选择 CLI；`complete` 表示已有账户。CLI 与网页均只允许首次创建成功 |
 | Web build 缺失 | application image build 或 Go server 启动失败，不退回 fixture |
@@ -169,7 +183,17 @@ docker compose -f deploy/compose.yaml down
 
 ## 当前 schema 与演练证据
 
-当前源码构建的工件包含 migration 018 和 Activity v7。checkout binding / built-from、Ticket 状态版本与精确 receipt，以及既有对象和关系均纳入权威备份；恢复后显式重建 Activity。014→015 的混合来源恢复与 015→016 的状态升级证据分别见[checkout 来源记录](../docs/status/reviews/2026-10-13-checkout-provenance.md)和[Ticket 状态记录](../docs/status/reviews/2026-10-13-ticket-status-transitions.md)。
+当前配套工件使用 schema 030、Activity 17 和 v9 上下文包。030 为核心关系分页增加事务内入向索引，建索引期间锁定相关关系表的写入。029→030 沿停写升级顺序执行。使用匹配的 029 工件备份和验证空目标恢复，再以 030 工件显式迁移。迁移成功后验证就绪、正常登录与 Thread／Decision 的关系分页。回退使用升级前备份、匹配的旧工件和独立空目标。 [升级恢复手册](upgrade-recovery.md) · [029→030 隔离验收](../docs/status/reviews/2026-11-15-nexus-view-relation-pagination.md#schema-030-升级与恢复)
+
+ADR-0049 首次交付的工件包含 migration 024 和 Activity 12，配套 Go / Web / CLI 默认导出 `project-collaboration-v5` 并严格读取旧 v1～v4。Decision 拒绝理由、双方版本、不可变替代关系 / 理由及原生命令 receipt 随权威备份保留；恢复后重建双对象 Activity，旧接受 / 已建 Ticket 原请求仍须按当前权限核验。022→023 与 023→024 均须停写并更新整套工件；旧 022 / 023 备份先使用精确匹配的旧工件恢复全新空目标，再显式迁移至当前版本。迁移 024 拒绝预留异常替代历史，不自动清理；不支持丢弃拒绝或替代历史的降级导出。原生 / 导入历史及匹配旧工件恢复的证据分别见[拒绝记录](../docs/status/reviews/2026-11-02-decision-rejection.md)、[替代记录](../docs/status/reviews/2026-11-02-decision-supersession.md)，具体格式见[上下文迁移手册](context-package.md)。
+
+ADR-0054 首次交付采用 schema 027、Activity 15 和 v8 上下文包，严格读取旧 v1～v7。026→027 使用停写升级。026 备份使用匹配工件恢复到独立空目标后再迁移。新整库备份保留两种工单来源、讨论关系和原生回执。 [ADR-0054](../docs/adr/0054-message-to-ticket-and-execution-discussion.md) · [上下文迁移手册](context-package.md#消息转工单与执行讨论)
+
+截止日期首次交付采用 schema 026、Activity 14 和 v7 上下文包。025→026 须停写升级。025 备份使用匹配工件恢复到独立空目标后再显式迁移。整库备份保留截止日期、版本、事件与原生 receipt，Activity 在恢复后重建。 [ADR-0053](../docs/adr/0053-ticket-due-date.md) · [上下文迁移手册](context-package.md#ticket-截止日期与-v7)
+
+人工复核首次交付使用 schema 025、Activity 13 和 v6 上下文包。024→025 须停写升级，024 备份使用匹配旧工件恢复空目标后再显式迁移。整库备份保留原生复核事件和 receipt；恢复后可按当前证据权限重建历史并核验原操作。单宿主运维身份拆分的隔离验收覆盖迁移中断、原命令续迁、凭据轮换和独立空库恢复。 [ADR-0050](../docs/adr/0050-decision-manual-review.md) · [数据库身份验收](../docs/status/reviews/2026-11-08-single-host-database-roles.md)
+
+以下保留更早版本的增量与验收范围：优先级字段、独立版本、事件和 receipt 随权威备份保留；021→022 必须停写并更新配套 Go / Web / CLI，旧 021 备份先以匹配旧工件恢复空目标再显式迁移，不提供降级恢复。v3 上下文包、优先级与筛选验证见[记录](../docs/status/reviews/2026-10-28-ticket-priority.md)。负责人字段、独立版本和分配事件随权威备份保留，历史导入负责人保持不可登录；020→021 须停写并更新配套 Go / Web。021 不直接恢复 020 备份，先以匹配旧工件恢复空目标再显式升级，负责人验收见[记录](../docs/status/reviews/2026-10-28-ticket-assignee.md)。成员生命周期、局部管理角色及管理 Audit / receipt 随权威备份保留，Session 与未兑换邀请不恢复。019→020 须停写并配套更新 Go / Web；旧 019 备份先用匹配旧工件恢复空目标，再显式 migrate，不能用新工件直接恢复旧 schema。恢复可能带回备份时有效的成员与角色，开放前必须重新核对人员变动。升级与恢复验证见[成员生命周期记录](../docs/status/reviews/2026-10-24-membership-lifecycle.md)。导入批次、映射、历史来源与导出审计纳入权威备份；导入历史在恢复后重建且不产生历史 Outbox。上下文迁移与恢复证据见[记录](../docs/status/reviews/2026-10-24-portable-context-package.md)。checkout binding / built-from、Ticket 状态版本与精确 receipt，以及既有对象和关系均纳入权威备份；恢复后显式重建 Activity。014→015 的混合来源恢复与 015→016 的状态升级证据分别见[checkout 来源记录](../docs/status/reviews/2026-10-13-checkout-provenance.md)和[Ticket 状态记录](../docs/status/reviews/2026-10-13-ticket-status-transitions.md)。
 
 Go、Web 与 schema 必须配套更新，不支持跨 schema 版本滚动兼容。升级前停写并保留备份；016 只允许旧 Ticket 全为 open 的合法基线，异常状态须先调查，不手改状态绕过保护。升级后旧二进制不能直接回退，需要恢复升级前备份到全新目标或独立验证 forward repair，并明确备份点后的数据取舍。应用缓存启动时的静态入口，须发布完整匹配的 Web build 并重启应用，不能在运行中替换资源后继续沿用旧入口；浏览器须重新加载。
 
@@ -177,7 +201,7 @@ Go、Web 与 schema 必须配套更新，不支持跨 schema 版本滚动兼容�
 
 ## Workspace owner 主动交接与恢复
 
-当前 migration 018 为 Workspace membership 增加角色代次，为邀请绑定创建者任期，并扩展不可变配置审计 / receipt。与匹配的 Go / Web 一起升级；停写、使用旧工件备份、显式 migration、部署新工件后检查 readiness。既有 membership 从代次 1 开始，有效旧邀请绑定该代次，失效邀请不会恢复；迁移不修复零 owner 实例。交接使用 Web Session 权限，不提供运维强制 owner 接管入口，见 [ADR-0042](../docs/adr/0042-workspace-owner-handoff.md)。
+migration 018 为 Workspace membership 增加角色代次，为邀请绑定创建者任期，并扩展不可变配置审计 / receipt。与匹配的 Go / Web 一起升级；停写、使用旧工件备份、显式 migration、部署新工件后检查 readiness。既有 membership 从代次 1 开始，有效旧邀请绑定该代次，失效邀请不会恢复；迁移不修复零 owner 实例。交接使用 Web Session 权限，不提供运维强制 owner 接管入口，见 [ADR-0042](../docs/adr/0042-workspace-owner-handoff.md)。
 
 同版本备份保留角色、代次与交接历史；恢复不带回 Session、邀请或 OIDC 事务。恢复 017 旧备份会带回备份时的 owner，并可能缺少后来成功的交接 receipt；必须用匹配旧工件恢复到全新隔离目标，再显式升级、重新登录并核验实际管理责任，不从原实例操作 ID 自动重放交接，也不重新 bootstrap。
 
@@ -193,7 +217,7 @@ RADISHNEXUS_OWNER_TRANSFER_LEGACY_REF=333c4ce ./scripts/check-server-backup-rest
 
 使用 [ADR-0041](../docs/adr/0041-controlled-local-account-recovery.md) 的独立 `account-recover` operations service。该 service 默认不运行，二进制不进入常驻 server 镜像。部署者须先独立核实恢复请求和账户归属，核对部署目录、Compose project、数据库 Secret 与目标实例；备份副本可能拥有相同 user ID，inspect 不构成实例身份认证。此入口能接管目标全局账户，需要宿主 / 数据库运维授权；Workspace owner 身份不能替代运维授权。
 
-升级窗口先停写，使用匹配的旧工件留存受控备份，再显式运行当前 migration 018（含 017 恢复审计），并部署匹配的新 app / operations。不得与恢复命令并行迁移；readiness 会拒绝旧、漂移或较新的 schema，但不是升级锁。若要求没有任何已认证的在途操作，先摘流并等待 app 停止；恢复命令本身不停止服务。已有运行授权之外的生产升级、备份位置与保留策略须独立确定。
+升级窗口先停写，使用匹配的旧工件留存受控备份，再显式运行当前 migrations（含 017 恢复审计），并部署匹配的新 app / operations。不得与恢复命令并行迁移；readiness 会拒绝旧、漂移或较新的 schema，但不是升级锁。若要求没有任何已认证的在途操作，先摘流并等待 app 停止；恢复命令本身不停止服务。已有运行授权之外的生产升级、备份位置与保留策略须独立确定。
 
 下列命令从仓库根执行，使用前面配置的 Compose 环境和文件 Secret。`getpass` 从终端无回显读取；不要用真实值替换成命令参数或环境变量，也不要保存密码 JSON。先 inspect：
 
@@ -233,7 +257,7 @@ python3 -c 'import getpass,json; print(json.dumps({"user_id":getpass.getpass("Or
 
 密码、旧 Session 撤销和 operator 审计原子提交；稳定 user、各工作区权限、业务引用、外部绑定和未兑换邀请不变。旧 Session / CSRF 的下一次解析拒绝，SSE 在发送 / heartbeat 复核关闭。此流程不等于外部 IdP 登出、邀请撤销、管理员交接或完整失陷处置。
 
-恢复后的备份保留新密码与审计，Session / 邀请 / OIDC 事务数据不恢复；旧备份可能恢复旧 verifier 和旧审计状态。旧工件只能恢复匹配旧备份到隔离空目标，再显式升级、重新 inspect 和执行新的恢复，登录验证后才能开放。当前 Compose 仍共用数据库凭据，不代表数据库最小权限分工已完成。应用与代理不记录密码 / Cookie / CSRF；自定义数据库 statement / 参数 / Detail 日志和外部运维采集必须单独审查，禁止启用会记录凭据的调试采集。
+恢复后的备份保留新密码与审计，Session / 邀请 / OIDC 事务数据不恢复；旧备份可能恢复旧 verifier 和旧审计状态。旧工件只能恢复匹配旧备份到隔离空目标，再显式升级、重新 inspect 和执行新的恢复，登录验证后才能开放。当前 Compose 的账户恢复命令使用独立应用凭据；数据库身份与 Secret 分工见[数据库权限手册](database-roles.md)。应用与代理不记录密码 / Cookie / CSRF；自定义数据库 statement / 参数 / Detail 日志和外部运维采集必须单独审查，禁止启用会记录凭据的调试采集。
 
 ## 仓库演练
 

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/laugh0608/RadishNexus/server/db"
@@ -138,8 +139,11 @@ func run() error {
 
 	discoveryHandler := httptransport.NewDiscoveryHandler(authService, goldenpath.NewDiscoveryService(goldenpostgres.New(pool)), sessionPolicy, proxyPolicy)
 	documentHandler := httptransport.NewDocumentHandler(authService, goldenpath.NewDocumentService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}, goldenpath.SystemClock{}), sessionPolicy, proxyPolicy)
+	managementHandler := httptransport.NewManagementHandler(authService, goldenpath.NewManagementService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy)
 	ownerTransferHandler := httptransport.NewOwnerTransferHandler(authService, goldenpath.NewOwnerTransferService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy)
 	configurationHandler := httptransport.NewConfigurationHandler(authService, goldenpath.NewConfigurationService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}, goldenpath.SystemClock{}), sessionPolicy, proxyPolicy)
+
+	threadDeliveryHandler := httptransport.NewThreadDeliveryHandler(authService, goldenpath.NewThreadDeliveryService(goldenpostgres.New(pool)), sessionPolicy, proxyPolicy)
 
 	sources, err := runtimeconfig.JenkinsSources(os.Getenv, jenkins.ReadFile)
 	if err != nil {
@@ -158,7 +162,7 @@ func run() error {
 	}
 	server := &http.Server{
 		Addr:              address,
-		Handler:           newHandler(readiness, authHandler, channelMessagesHandler, channelEventsHandler, collaborationHandler, deploymentNexusViewHandler, discoveryHandler, webHandler, identityHandler, configurationHandler, setupHandler, documentHandler, httptransport.NewCIRunNexusViewHandler(authService, nexusViewService, sessionPolicy, proxyPolicy), jenkinsHandler, httptransport.NewStagingDeploymentHandler(authService, nexusViewService, sessionPolicy, proxyPolicy), httptransport.NewTicketComponentHandler(authService, goldenpath.NewTicketComponentService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}, goldenpath.SystemClock{}), sessionPolicy, proxyPolicy), httptransport.NewRepositoryCIRunsHandler(authService, nexusViewService, sessionPolicy, proxyPolicy), httptransport.NewTicketStatusHandler(authService, goldenpath.NewTicketStatusService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy), ownerTransferHandler),
+		Handler:           newHandler(readiness, authHandler, channelMessagesHandler, channelEventsHandler, collaborationHandler, deploymentNexusViewHandler, discoveryHandler, webHandler, identityHandler, configurationHandler, setupHandler, documentHandler, httptransport.NewCIRunNexusViewHandler(authService, nexusViewService, sessionPolicy, proxyPolicy), jenkinsHandler, httptransport.NewStagingDeploymentHandler(authService, nexusViewService, sessionPolicy, proxyPolicy), httptransport.NewTicketComponentHandler(authService, goldenpath.NewTicketComponentService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}, goldenpath.SystemClock{}), sessionPolicy, proxyPolicy), httptransport.NewRepositoryCIRunsHandler(authService, nexusViewService, sessionPolicy, proxyPolicy), httptransport.NewTicketStatusHandler(authService, goldenpath.NewTicketStatusService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy), ownerTransferHandler, httptransport.NewContextHandler(authService, goldenpath.NewContextService(goldenpostgres.NewContextStore(pool, contextSchemaReady)), sessionPolicy, proxyPolicy), managementHandler, httptransport.NewTicketAssignmentHandler(authService, goldenpath.NewTicketAssignmentService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy), httptransport.NewTicketPriorityHandler(authService, goldenpath.NewTicketPriorityService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy), httptransport.NewTicketDueDateHandler(authService, goldenpath.NewTicketDueDateService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy), httptransport.NewTicketExecutionHandler(authService, goldenpath.NewTicketExecutionService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy), httptransport.NewTicketClassificationHandler(authService, goldenpath.NewTicketClassificationService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy), httptransport.NewTicketCIRunHandler(authService, goldenpath.NewTicketCIRunService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}), sessionPolicy, proxyPolicy), threadDeliveryHandler),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -237,6 +241,33 @@ func newHandler(
 		mux.Handle("/api/v1/workspaces/{workspace_id}/invitations", identityHandler[0])
 		mux.Handle("/auth/complete", identityHandler[0])
 	}
+	if len(identityHandler) >= 20 {
+		httptransport.RegisterThreadDeliveryRoutes(mux, identityHandler[19])
+	}
+	if len(identityHandler) >= 19 {
+		httptransport.RegisterTicketCIRunRoutes(mux, identityHandler[18])
+	}
+	if len(identityHandler) >= 18 {
+		httptransport.RegisterTicketClassificationRoutes(mux, identityHandler[17])
+	}
+	if len(identityHandler) >= 17 {
+		httptransport.RegisterTicketExecutionRoutes(mux, identityHandler[16])
+	}
+	if len(identityHandler) >= 16 {
+		httptransport.RegisterTicketDueDateRoutes(mux, identityHandler[15])
+	}
+	if len(identityHandler) >= 15 {
+		httptransport.RegisterTicketPriorityRoutes(mux, identityHandler[14])
+	}
+	if len(identityHandler) >= 14 {
+		httptransport.RegisterTicketAssignmentRoutes(mux, identityHandler[13])
+	}
+	if len(identityHandler) >= 13 {
+		httptransport.RegisterManagementRoutes(mux, identityHandler[12])
+	}
+	if len(identityHandler) >= 12 {
+		httptransport.RegisterContextRoutes(mux, identityHandler[11])
+	}
 	if len(identityHandler) >= 11 {
 		httptransport.RegisterOwnerTransferRoutes(mux, identityHandler[10])
 	}
@@ -276,6 +307,8 @@ func newHandler(
 		mux.Handle("/api/v1/workspaces/{workspace_id}/projects", discoveryHandler)
 	}
 	mux.Handle("/api/v1/workspaces/{workspace_id}/projects/", discoveryHandler)
+	mux.Handle("/api/v1/workspaces/{workspace_id}/my-tickets", discoveryHandler)
+	mux.Handle("/api/v1/workspaces/{workspace_id}/channels/{channel_id}/threads", discoveryHandler)
 	mux.Handle("/api/v1/workspaces", deploymentNexusViewHandler)
 	mux.Handle("/api/v1/workspaces/", deploymentNexusViewHandler)
 	mux.Handle("/", webHandler)
@@ -290,4 +323,12 @@ func newHandler(
 func healthMethodNotAllowed(response http.ResponseWriter, _ *http.Request) {
 	response.Header().Set("Allow", http.MethodGet)
 	response.WriteHeader(http.StatusMethodNotAllowed)
+}
+
+func contextSchemaReady(ctx context.Context, tx pgx.Tx) error {
+	checker, e := db.NewReadinessChecker(tx)
+	if e != nil {
+		return e
+	}
+	return checker.CheckReady(ctx)
 }
