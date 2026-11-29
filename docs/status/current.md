@@ -1,10 +1,10 @@
 # RadishNexus 当前状态
 
-2026-11-29 已接通 staging 环境详情中的部署历史。成员可以从环境查到已有部署、核对其来源构建；历史可见性随当前读权变化。[只读合同](../adr/0064-staging-environment-deployment-history.md) · [技术验收](reviews/2026-11-29-staging-environment-deployment-history.md)
+截至 2026-11-29，成员可从 staging 环境查已有部署，从组件和代码库查来源构建，也可从工单、决策和文档的活动回到可读来源或对应版本。文档写入口按当前权限展示。今日提交和各切片的验证范围见[当日回顾](reviews/2026-11-29-daily-closeout.md)。
 
 2026-11-23 的九笔功能提交已完成。成员可以分页查阅工单 Activity，在频道、讨论与原消息之间导航，按状态查找项目决策和替代候选，并从项目频道选择讨论作为复核证据或工单执行讨论。合成账号已从原讨论追溯到工单、构建和已有 staging 部署。[当日提交与技术验证](reviews/2026-11-23-daily-closeout.md)
 
-2026-11-15 完成工单截止日期、消息转工单与执行讨论、工单分类与项目内查找的开发和技术验证。工单与构建的可追溯关联已按 ADR-0056 接入。同日完成固定候选的本机 Web 协作技术验收及试用观察准备检查。规划收口记录日期为 2026-11-10。
+2026-11-15 完成工单截止日期、消息转工单与执行讨论、工单分类与项目内查找的开发和技术验证。工单与构建的可追溯关联已按 ADR-0056 接入。同日完成固定候选的本机 Web 协作技术验收及试用观察准备检查。[11 月 15 日提交回顾](reviews/2026-11-15-daily-closeout.md)
 
 整体目标与阶段范围见[路线图](../roadmap.md)，能力归属与任务 / 验收来源见[专题地图](../topics.md)。完整历史流水保留于[原状态快照](history/planning-structure-2026-11-01.md)，不恢复旧运行授权。
 
@@ -26,9 +26,9 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 | --- | --- | --- |
 | 身份与管理 | 本地账户、邀请、初始化、恢复、owner / 成员管理交接已有技术证据；真实 OIDC / Radish 联调与团队持续使用仍未验收 | [身份专题](../topics.md#identity) |
 | 沟通与决策 | 可从频道分页发现可读讨论，在讨论与可读原消息之间往返，或从回复返回所属讨论。可从讨论创建 / 确认 Decision，在 Project 按四种决策状态查找。已交付最小拒绝、单链替代和人工复核。替代时可只看已确认的旧结论，复核时可从同项目频道选择补充讨论 | [沟通与决策专题](../topics.md#communication-decisions) |
-| 工单与上下文 | 已交付工单状态、负责人、优先级、截止日期、消息建单、分类与 Project 标签。列表和状态看板支持组合查找，「我的工单」展示分类。可在工单详情关联已有执行讨论与 CI Run，也可从原 Thread 分层追溯工单、构建和 staging 部署。核心关系与 Ticket Activity 已可分页读取 | [工单与上下文专题](../topics.md#tickets-context) · [我的工单验收](reviews/2026-11-08-workspace-my-tickets.md) · [看板验收](reviews/2026-11-08-project-ticket-board.md) |
-| 文档协作 | 最小 Markdown 正式保存、冲突、版本 / 恢复及隔离浏览器已有证据；原生中文 IME 暂缓、持续使用未验收 | [文档专题](../topics.md#documents) |
-| 交付集成 | 受认证接入、显式 staging 记录、配置、持久发送及 checkout 接收已有相应证据；ADR-0035 / 0037 B 真实采集与整链暂缓 | [交付专题](../topics.md#delivery-integration) |
+| 工单与上下文 | 已交付工单状态、负责人、优先级、截止日期、消息建单、分类与 Project 标签。列表和状态看板支持组合查找，「我的工单」展示分类。可在工单详情关联已有执行讨论与 CI Run，也可从原 Thread 分层追溯工单、构建和 staging 部署。核心关系与 Ticket Activity 已可分页读取，建单和执行讨论事件支持打开当前可读的来源 | [工单与上下文专题](../topics.md#tickets-context) · [我的工单验收](reviews/2026-11-08-workspace-my-tickets.md) · [看板验收](reviews/2026-11-08-project-ticket-board.md) |
+| 文档协作 | 文档列表与版本历史可双向翻页，活动可打开对应版本进行对比。有写权的成员可显式保存和确认恢复，写操作被拒后按当前读权重读。原生中文 IME 与持续使用仍待验收 | [文档专题](../topics.md#documents) |
+| 交付集成 | 终态接收、持久发送、checkout 接收和显式 staging 记录已有技术证据。可从组件或代码库打开构建，从 staging 环境按页查部署及来源构建。ADR-0035 B / 0037 B 真实采集与整链验收暂缓 | [交付专题](../topics.md#delivery-integration) |
 | 运行与产品交付 | Web、自部署、升级恢复、单 Project 上下文包及补验已有指定环境证据；U27、生产容量、更广迁移、有效试用授权与独立持续使用未闭合 | [运行交付专题](../topics.md#product-delivery) |
 
 内部契约、正式入口 / 浏览器、普通用户独立操作与持续使用分别判断。原逐切片矩阵保留于[历史快照](history/planning-structure-2026-11-01.md#完成线与成熟度)，原验收记录仍限定其版本、环境及范围。
@@ -50,33 +50,9 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-staging 环境已有独立详情地址。成员从工作区列表进入环境，打开某次 Deployment 后可点环境名返回。刷新、浏览器前进后退、新标签页及撤权后的旧地址已通过回环 HTTPS 验收。[验收记录](reviews/2026-11-29-staging-environment-deployment-history.md)
+**优先补齐工单历史的逐页返回。** 工单有三页以上活动时，成员从第三页复查第二页，目前要先回首页再向后翻。下一批在 Activity 区增加“较新一页”，保留“查看更早的历史”和“返回最新历史”。复用现有游标重新请求目标页，沿用 Ticket 历史 GET 和当前读权。[工单历史分页合同](../adr/0059-ticket-activity-pagination.md)
 
-同日已接通组件与构建的双向浏览。普通成员可从组件名找到具体 CI Run，查看结果与完成时间，并从构建详情返回所属组件。[组件与构建验收](reviews/2026-11-29-component-ci-run-navigation.md)
-
-代码库目录、组件关联和构建的 checkout 来源现在都指向同一代码库详情。成员可按仓库名进入，然后打开关联组件或已有来源构建。[代码库导航验收](reviews/2026-11-29-repository-navigation.md)
-
-项目文档列表已支持双向翻页。回到前一页可看到文档的最新标题与版本，失去项目读权后清空列表。普通成员已通过真实 HTTPS 和 PostgreSQL 验证 41 篇文档的三页往返。[项目文档分页验收](reviews/2026-11-29-project-document-pagination.md)
-
-文档版本历史已支持双向翻页。翻页清除上一页的对比，所选版本与当前版本须经确认才可恢复。已通过 41 个版本往返、并发保存后的重新确认及撤权验收。[版本历史验收](reviews/2026-11-29-document-revision-pagination.md)
-
-文档信息的“最近活动”已能直接打开该次创建、保存或恢复产生的版本，与当前正文对照。桌面和窄屏已验收准确版本、键盘焦点及撤权后清空。[活动与版本验收](reviews/2026-11-29-document-activity-revision.md)
-
-文档保存、草稿预览或版本恢复收到 403 后，页面会清除草稿与旧内容，自动重读文档。读权仍有效时展示最新正文，可继续查看历史。已用只读成员、编辑中被降权的成员，以及复核前被移出项目的成员验证。[写操作被拒后的阅读验收](reviews/2026-11-29-document-write-refusal.md)
-
-工单详情中的文档创建或预览被拒后，会关闭表单并重读来源工单。读权仍有效的成员可继续查看工单和已有关系。工单失权后清空详情和待创建内容。[工单文档入口验收](reviews/2026-11-29-ticket-document-creation-refusal.md)
-
-工单确认设计文档创建成功后会自动重读当前关联页。成员可直接打开新文档，也可沿原顺序翻页找到它。已验证跨过每页 25 项的边界、创建响应丢失后的精确重试，以及重试读取时撤权。数据库中的 28 篇文档各有一条对应关系。[创建后刷新关联验收](reviews/2026-11-29-ticket-document-relation-refresh.md)
-
-工单和文档的详情已支持读取当前成员的文档写权限。只读成员首次打开即可查看工单关联、正文和历史版本。有权成员仍可创建、保存和恢复。重读确认降权后会丢弃未提交草稿及待重试操作。[ADR-0065](../adr/0065-document-write-capabilities.md) · [权限与兼容验收](reviews/2026-11-29-document-write-capabilities.md)
-
-成员已能从工单 Activity 的建单记录打开来源决策或原消息，也可从决策提案记录回到原讨论。执行讨论的关联与解除记录按当前读权提供入口。[活动来源导航验收](reviews/2026-11-29-activity-source-navigation.md)
-
-接下来优先补齐长工单历史的逐页往返。当前可以查看更早事件或直接返回最新历史，从第三页复查第二页仍要绕回首页。可复用已有游标路径重读较新一页，并复验返回时的权限变化。[工单历史分页合同](../adr/0059-ticket-activity-pagination.md)
-
-11 月 15 日交付覆盖工单截止日期、消息建单与执行讨论、分类与查找、构建关联及原讨论追溯，并完成核心协作关系分页和 schema 030 升级恢复验证。各实现及证据沿对应 ADR 查阅。 [2026-11-15 提交回顾](reviews/2026-11-15-daily-closeout.md)
-
-已完成的负责人、优先级及上下文迁移补验沿[原记录](reviews/2026-10-28-daily-closeout.md)转入有界观察；遇到实际 BFCache、原生控件、慢查询或新候选差异时定向复验，不把合成查询计划写成生产容量。单宿主身份拆分沿[ADR-0051](../adr/0051-single-host-database-roles.md)及[隔离证据](reviews/2026-11-08-single-host-database-roles.md)复用，M1 文件、通知、审计运营、Attention Item 与更广生产运维仍按路线图独立推进。
+验收用同一张工单完成首页 → 第二页 → 第三页 → 第二页，并从第二页直接回到最新历史。返回途中若来源失权，旧链接应消失；若页边界失效（409），从首页重读一次；若工单失权，清空详情。普通读取失败可重试目标页，迟到的响应不能恢复旧事件或链接。
 
 <a id="resume-conditions"></a>
 
@@ -92,6 +68,8 @@ staging 环境已有独立详情地址。成员从工作区列表进入环境，
 | 原生中文 IME 真人实测：暂缓 | 所有者决定开展后，由维护者与所有者落实实际输入法、浏览器、操作者和正式 Document 场景，确认人工复核安排 | 所选场景包含中文输入时，须实际验证组合、候选确认、Enter 与保存读回。中文文档体验保持未验收。 [原缺口](reviews/2026-09-26-markdown-document.md) |
 | ADR-0035 B / 0037 B 与真实交付整链：暂缓 | 部署负责人落实受支持的原生 Linux 持久目录、真实 Jenkins / SCM、凭据受控提供、重启 / 挂载及双边清理范围，所有者确认联调授权 | 不阻塞有限 Web 协作技术批次，继续阻塞完整交付链结论；按下节依赖恢复。Ticket 与 CI Run 的人工关联已由 ADR-0056 接通，交付验证以实际外部记录为准 |
 
+已完成的负责人、优先级及上下文迁移补验沿[原记录](reviews/2026-10-28-daily-closeout.md)转入有界观察；遇到实际 BFCache、原生控件、慢查询或新候选差异时定向复验，不把合成查询计划写成生产容量。单宿主身份拆分沿[ADR-0051](../adr/0051-single-host-database-roles.md)及[隔离证据](reviews/2026-11-08-single-host-database-roles.md)复用，M1 文件、通知、审计运营、Attention Item 与更广生产运维仍按路线图独立推进。
+
 真实团队持续使用、生产容量、完整聊天、CRDT、Flutter、通用插件平台及更广迁移 profile 保持原阶段门槛。未就绪事项只在本节登记条件，后续复核由实际候选、人员或环境变化触发，不创建自动任务。
 
 ### 交付链保留完成线与恢复顺序
@@ -106,7 +84,7 @@ Ticket 与 Component 人工关联已按 ADR-0034 实现，浏览器后退、显�
 
 ## Document 实施边界
 
-M0.5 / M1 采用服务端权威 Markdown、显式保存与 revision 冲突控制，不引入 CRDT；已接受合同见 [ADR-0021](../adr/0021-document-editor-and-collaboration-foundation.md) 和 [ADR-0028](../adr/0028-minimal-markdown-document.md)。正式实现使用固定 `goldmark v1.8.6`，精确包 LICENSE、checksum、依赖图与模块漏洞公告已核验；检查方法及局限见[实施记录](reviews/2026-09-26-markdown-document.md)。
+M0.5 / M1 采用服务端权威 Markdown、显式保存与 revision 冲突控制，不引入 CRDT；已接受合同见 [ADR-0021](../adr/0021-document-editor-and-collaboration-foundation.md) 和 [ADR-0028](../adr/0028-minimal-markdown-document.md)。工单与文档详情按 [ADR-0065](../adr/0065-document-write-capabilities.md) 可选返回文档写能力。正式实现使用固定 `goldmark v1.8.6`，精确包 LICENSE、checksum、依赖图与模块漏洞公告已核验；检查方法及局限见[实施记录](reviews/2026-09-26-markdown-document.md)。
 
 读取、预览、历史和恢复复用同一 parser 与当前权限；Project 可见性、来源、不可变版本和恢复 receipt 已纳入真实数据库与备份测试。实现细节与端点见 [server](../../server/README.md#最小-markdown-document) 和 [Web](../../web/README.md#最小-markdown-document) 说明。当前剩余原生 IME 人工复核已按所有者要求暂缓，不能把中文字符串填充与 jsdom 当作输入法组合事件证据。
 
@@ -117,7 +95,7 @@ M0.5 / M1 采用服务端权威 Markdown、显式保存与 revision 冲突控制
 - 不把内部 service、静态 fixture、手工投影重建或一次浏览器验收描述成完整产品闭环。
 - 引用、反向关系、旧 membership、客户端角色和订阅状态都不授予权限；新入口继续复用既有当前权限与不可发现性。
 - SSE replay 不作权威存储，写 command 继续使用短请求；不引入隐藏 polling fallback、多副本 fan-out、独立消息中间件或新的实时 transport。
-- 近期不横向补齐完整聊天 UI、附件、表情、复杂搜索、未读与通知；对象发现只服务最小场景。Document 仅按已接受 ADR-0028 实施，正式富文本依赖、CRDT 与实时协同仍未授权。
+- 近期不横向补齐完整聊天 UI、附件、表情、复杂搜索、未读与通知；对象发现只服务最小场景。Document 沿 ADR-0028 和 ADR-0065 的 Markdown 与权限合同推进，正式富文本依赖、CRDT 与实时协同仍未授权。
 - 不启动 Flutter、微服务拆分、插件市场、通用多语言 SDK、完整软件目录或完整离线文档。
 - CI Run 成功不触发 Deployment；本阶段只记录外部已完成 staging 终态，不执行 production、审批或回滚，不自动确认 AI 草案。
 - 文档顺序调整不授权安装依赖、运行长期服务、改系统配置、提交、push、PR、发布、部署或发送外部消息；具体授权仍按根协作约定。

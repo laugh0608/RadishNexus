@@ -2,7 +2,7 @@
 
 状态：M0.5 纵向原型基线
 
-原型基线日期为 2026-09-05，有限检查点规划日期为 2026-11-10，最近合同同步于 2026-11-23。
+原型基线日期为 2026-09-05，有限检查点规划日期为 2026-11-10，最近合同同步于 2026-11-29。
 
 规划归属：本页是[能力专题地图](topics.md#golden-path)中的跨能力整合目标，串联各子专题的真实交付。各能力任务与细项标准仍在原合同 / 专题，整体退出只按本页与路线图判断；局部切片交付不代表整体退出，当前进度与接续见[当前状态](status/current.md)。
 
@@ -20,10 +20,10 @@ Golden Path 用最薄的可运行产品验证 RadishNexus 的核心价值，而�
 2. Thread 中形成结论，并创建一个 Proposed Decision；
 3. 决策人补充理由后将 Decision 标记为 Accepted；
 4. 从该 Decision 创建一个 Ticket，不复制原始讨论正文；
-5. Ticket 关联 `auth-service` Component 和设计 Document（人工组件关联已按 [ADR-0034](adr/0034-ticket-component-relations.md) 接通，不表示该 Ticket 已进入某次构建或部署）；
+5. 成员将 Ticket 关联到 `auth-service` Component。有文档写权的成员可从工单创建并打开设计文档，其他有读权的成员可从工单关系进入文档，查阅正文和历史版本。[组件关联](adr/0034-ticket-component-relations.md) · [文档写能力](adr/0065-document-write-capabilities.md)
 6. Jenkins Webhook 写入一次 CI Run，成员从工单详情选择该构建并确认关联。回到原 Thread，在“执行与交付”展开工单查看构建。 [ADR-0056](adr/0056-ticket-ci-run-traceability.md) 和 [ADR-0057](adr/0057-thread-delivery-trace.md)。
-7. 成功构建后，持有目标 Environment 显式授权的成员记录一次到 `staging` 的 Deployment。Thread 中的构建行可展开已有部署记录，并打开原部署详情。
-8. 从 Thread、Decision 或 Ticket 的 Nexus View 复核当前事实、来源与可读关联。各对象展示自身合同内的 Activity，Thread 的后续对象通过关系区和“执行与交付”发现。 [核心关系分页](adr/0058-nexus-view-relation-pagination.md)
+7. 外部已完成 staging 部署后，持有目标 Environment 显式授权的成员选择对应的成功构建并记录结果。其他可读成员可从 Thread 的构建行打开这次部署，点环境名查看部署历史，再打开任一可读记录的来源构建。[显式记录](adr/0031-session-scoped-staging-deployment-recording.md) · [环境部署历史](adr/0064-staging-environment-deployment-history.md)
+8. 回查决定依据时，成员可从 Ticket 的建单活动打开来源 Decision，再从提案活动回到原 Thread。每一步按当前读权显示来源。Thread 的后续对象仍可从关系区和“执行与交付”查找。[活动来源导航验收](status/reviews/2026-11-29-activity-source-navigation.md) · [核心关系分页](adr/0058-nexus-view-relation-pagination.md)
 9. 备份并恢复到新实例后，上述关系和来源仍然存在。
 
 ## 原型范围

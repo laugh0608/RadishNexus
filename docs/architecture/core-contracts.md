@@ -211,6 +211,7 @@ request_context
 
 - Environment 当前没有 restricted 可见性或对象成员字段；同一 Workspace 的 active 成员可以读取，非成员、暂停成员和跨 Workspace 主体不可发现。归档不会隐藏已有 Deployment 历史。
 - Deployment 只有在当前主体同时能读取目标 Environment 与来源 CI Run 时才可读取；环境级部署授权只控制写命令，不控制历史发现。
+- staging 环境详情按完成时间从新到旧列出已有部署，包含已归档的 staging 环境。每页在当前读权下先过滤，再返回可读部署的终态、完成时间与来源 CI Run 引用。生产环境不提供这个列表。[ADR-0064](../adr/0064-staging-environment-deployment-history.md)
 - Deployment Current 只返回终态、started / completed / recorded 时间、Environment 和来源 CI Run；Relations 与 Timeline 再次复用当前权限，不返回 authorization、调用 source、Jenkins receipt、digest、Secret、原始 payload 或外部 URL。
 - 不可读 Deployment 统一返回 not-found；未来 Environment 或 CI Run 权限收紧后，不能返回残缺 Current 暗示其存在。精确边界见 [ADR-0011](../adr/0011-workspace-scoped-deployment-read.md)。
 
@@ -358,6 +359,8 @@ Thread ← Decision、Decision ← Ticket 从同一权威 EntityLink 反向读�
 ## 最小 Document 合同
 
 [ADR-0028](../adr/0028-minimal-markdown-document.md) 冻结 Project 作用域 Document、不可变 Markdown revision、base revision 冲突、恢复追加、单一服务端安全解析、Ticket 来源关系以及新增 HTTP 面。版本是文档内编号，不是独立 EntityRef；正文中的引用不自动建立关系或授予权限。写入复用既有 collaboration receipt 范围，成功返回 applied revision 后重新读取当前权威对象。
+
+Ticket 和 Document 详情 GET 可选 `capabilities=document`。服务端在同一读取事务内核验对象读权，并按 Project 状态与当前成员角色分别返回 `data.capabilities.create_document` 或 `data.capabilities.write_document`。省略参数时沿用原响应。写命令执行时重新核验权限、版本与幂等条件。[ADR-0065](../adr/0065-document-write-capabilities.md)
 
 Document / revision、关系、receipt、领域事件和必要 Outbox 纳入权威恢复范围；展示树可重建，Activity 仍从事件重建。Go / SQL 注册表、resolver、版本 2 projector、Session HTTP 与 Web adapter 已按该合同接通；精确字段和事件以 ADR 为准，实际验收范围见[实施记录](../status/reviews/2026-09-26-markdown-document.md)。
 

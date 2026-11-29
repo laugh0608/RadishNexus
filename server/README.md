@@ -179,12 +179,15 @@ migration 018 与 Go / Web 配套升级，旧 schema readiness 不通过。角�
 
 - `/`：Session 检查、首次访问管理员初始化、邮箱登录、邀请兑换、Workspace 选择、Project / Channel 浏览、基础对象与首批成员配置、Workspace owner 主动交接及本人操作查询、Component / Environment 配置与环境授权、次级已知 ID 入口和 logout；
 - `/account`：当前账户登录方式、owner 创建邀请码、当前用户接受邀请；
-- `/workspaces/{workspace_id}/ci-runs/{ci_run_id}`：读取正式 CI Run 安全 DTO，查看终态、Component 与完成活动；
-- `/workspaces/{workspace_id}/deployments/{deployment_id}`：先验证 Session，再消费正式 Deployment Nexus View DTO；
+- `/workspaces/{workspace_id}/repositories/{repository_id}` 打开代码库映射，可查看关联组件和有 checkout 记录的来源构建。
+- `/workspaces/{workspace_id}/components/{component_id}` 打开组件，可查阅关联代码库、可读工单和组件的构建列表。
+- `/workspaces/{workspace_id}/ci-runs/{ci_run_id}` 显示构建终态和完成活动，可返回所属组件，有 checkout 记录时可打开来源代码库。
+- `/workspaces/{workspace_id}/environments/{environment_id}` 打开 staging 环境，按完成时间分页查阅可读部署及来源构建。
+- `/workspaces/{workspace_id}/deployments/{deployment_id}` 显示部署终态，可打开来源构建或返回目标 staging 环境。
 - `/workspaces/{workspace_id}/channels/{channel_id}`：先验证 Session，再分页读取 Message、幂等发送并从 Message 发起 Thread；
 - `/workspaces/{workspace_id}/threads/{thread_id}`：读取 Thread Nexus View 并创建 Proposed Decision；
 - `/workspaces/{workspace_id}/decisions/{decision_id}`：读取 Decision Nexus View，执行明确人工 acceptance，并在接受后创建 Ticket；
-- `/workspaces/{workspace_id}/tickets/{ticket_id}`：读取 Ticket Nexus View 与结构化 Source Decision；
+- `/workspaces/{workspace_id}/tickets/{ticket_id}` 显示工单、关联对象和分页历史。建单活动可打开当前可读的来源决策或原消息。
 - `/workspaces/{workspace_id}/documents/{document_id}`：文档阅读、编辑、预览、保存与历史恢复；
 - `/workspaces/{workspace_id}/projects/{project_id}/documents`：当前 Project 可读文档分页列表；
 - `/workspaces/{workspace_id}/projects/{project_id}/tickets`：当前 Project 可读工单分页列表；
