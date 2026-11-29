@@ -2,7 +2,8 @@ import { ContextSourceNotice } from "../ContextSourceNotice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   documentClient,
-  documentPath,
+  documentAccessDenied,
+  documentErrorMessage,
   documentsPath,
   DocumentError,
   format,
@@ -14,44 +15,9 @@ import {
   type View,
   type WriteInput,
 } from "./api";
+import { useDraftGuard } from "./useDraftGuard";
 import { MarkdownView } from "./MarkdownView";
 
-function message(e: unknown) {
-  return e instanceof Error ? e.message : "文档服务暂不可用。";
-}
-function revoked(e: unknown) {
-  return e instanceof DocumentError && [401, 403, 404].includes(e.status ?? 0);
-}
-function useDraftGuard(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return;
-    const unload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    const discard = (event: Event) => {
-      if (!window.confirm("有未保存的草稿，离开后将丢失。确定离开？"))
-        event.preventDefault();
-    };
-    const link = (event: MouseEvent) => {
-      if (
-        event.target instanceof Element &&
-        event.target.closest("a[href]") &&
-        !event.target.closest('a[target="_blank"]') &&
-        !event.target.closest('a[href^="#"]')
-      )
-        discard(event);
-    };
-    window.addEventListener("beforeunload", unload);
-    document.addEventListener("click", link, true);
-    window.addEventListener("radishnexus-before-discard", discard);
-    return () => {
-      window.removeEventListener("beforeunload", unload);
-      document.removeEventListener("click", link, true);
-      window.removeEventListener("radishnexus-before-discard", discard);
-    };
-  }, [dirty]);
-}
 function Source({ revision }: { revision: Revision }) {
   const [source, setSource] = useState(false);
   if (revision.view) return <MarkdownView view={revision.view} />;
@@ -196,9 +162,9 @@ export function DocumentPage({
   const fail = useCallback(
     (e: unknown, fromDocumentRead = false) => {
       if (!mounted.current) return;
-      const accessLost = revoked(e);
+      const accessLost = documentAccessDenied(e);
       setFailure({
-        message: message(e),
+        message: documentErrorMessage(e),
         clearOnRead: fromDocumentRead || accessLost,
       });
       if (accessLost) {
@@ -361,8 +327,8 @@ export function DocumentPage({
           setHistory({ cursors, page });
       } catch (e) {
         if (!mounted.current || ticket !== generation.current) return;
-        if (revoked(e)) throw e;
-        setHistory({ cursors, error: message(e) });
+        if (documentAccessDenied(e)) throw e;
+        setHistory({ cursors, error: documentErrorMessage(e) });
       }
     });
   const readHistory = (n: number) =>
@@ -873,142 +839,5 @@ export function DocumentPage({
         </div>
       )}
     </main>
-  );
-}
-
-export function CreateDocument({
-  workspaceID,
-  ticketID,
-  projectID,
-  onSessionExpired,
-  onRevoked,
-  client = documentClient,
-}: {
-  workspaceID: string;
-  ticketID: string;
-  projectID: string;
-  onSessionExpired: () => void;
-  onRevoked?: () => void;
-  client?: DocumentClient;
-}) {
-  const [title, setTitle] = useState(""),
-    [body, setBody] = useState(""),
-    [preview, setPreview] = useState<View | null>(null),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
-    [pending, setPending] = useState<WriteInput | null>(null),
-    [created, setCreated] = useState<string | null>(null),
-    [denied, setDenied] = useState(false);
-  const mounted = useRef(true),
-    busyRef = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  useDraftGuard(title !== "" || body !== "" || pending !== null);
-  const run = async (create: boolean) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      if (create) {
-        const input = pending ?? {
-          client_operation_id: crypto.randomUUID(),
-          title,
-          body_markdown: body,
-          format_version: format,
-        };
-        setPending(input);
-        const result = await client.create(workspaceID, ticketID, input);
-        if (!mounted.current) return;
-        setCreated(result.ref.id);
-        setTitle("");
-        setBody("");
-        setPreview(null);
-        setPending(null);
-      } else {
-        const view = await client.preview(workspaceID, projectID, body);
-        if (mounted.current) setPreview(view);
-      }
-    } catch (e) {
-      if (!mounted.current) return;
-      setError(message(e));
-      if (
-        e instanceof DocumentError &&
-        e.status !== undefined &&
-        e.status < 500
-      )
-        setPending(null);
-      if (revoked(e)) {
-        setTitle("");
-        setBody("");
-        setPreview(null);
-        setCreated(null);
-        setDenied(true);
-        onRevoked?.();
-        if (e instanceof DocumentError && e.status === 401) onSessionExpired();
-      }
-    } finally {
-      busyRef.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  };
-  return (
-    <section aria-label="创建设计文档">
-      <h3>创建设计文档</h3>
-      <p>
-        文档及全部历史对当前 Project 的可读成员开放。请确认填写内容适合此范围。
-      </p>
-      <p>草稿仅在当前页面保留，刷新或退出后丢失。</p>
-      {!denied ? (
-        <>
-          <label>
-            文档标题
-            <input
-              value={title}
-              disabled={busy || pending !== null}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </label>
-          <label>
-            Markdown 正文
-            <textarea
-              rows={8}
-              value={body}
-              disabled={busy || pending !== null}
-              onChange={(e) => {
-                setBody(e.target.value);
-                setPreview(null);
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={busy || pending !== null}
-            onClick={() => void run(false)}
-          >
-            预览文档
-          </button>
-          <button
-            type="button"
-            disabled={busy || !title.trim()}
-            onClick={() => void run(true)}
-          >
-            {pending ? "重试原创建操作" : "创建设计文档"}
-          </button>
-        </>
-      ) : null}
-      {error ? <p role="alert">{error}</p> : null}
-      {preview ? <MarkdownView view={preview} /> : null}
-      {created ? (
-        <p role="status">
-          文档已创建。
-          <a href={documentPath(workspaceID, created)}>打开设计文档</a>
-        </p>
-      ) : null}
-    </section>
   );
 }

@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
-import { DocumentPage, CreateDocument } from "./DocumentPage";
+import { DocumentPage } from "./DocumentPage";
 import {
   documentClient,
   DocumentError,
@@ -162,38 +162,6 @@ describe("Document editing", () => {
     await screen.findByRole("heading", { name: "标题 2" });
     await act(async () => resolve(view(1)));
     expect(screen.queryByRole("heading", { name: "标题 1" })).toBeNull();
-  });
-  it("shows Project visibility before creating and preserves uncertain creation", async () => {
-    const client = {
-      ...mockClient(),
-      create: vi
-        .fn()
-        .mockRejectedValueOnce(new DocumentError("结果不明"))
-        .mockResolvedValue({
-          ref: { type: "document", id: "doc_created" },
-          applied_revision: 1,
-        }),
-    };
-    render(
-      <CreateDocument
-        workspaceID="wrk_test"
-        ticketID="tkt_test"
-        projectID="prj_test"
-        client={client}
-        onSessionExpired={noop}
-      />,
-    );
-    expect(screen.getByText(/文档及全部历史对当前 Project/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("文档标题"), {
-      target: { value: "设计" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "创建设计文档" }));
-    await screen.findByText("结果不明");
-    const retry = screen.getByRole("button", { name: "重试原创建操作" });
-    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(retry);
-    await screen.findByRole("link", { name: "打开设计文档" });
-    expect(client.create.mock.calls[0]).toEqual(client.create.mock.calls[1]);
   });
 });
 describe("document write refusal", () => {

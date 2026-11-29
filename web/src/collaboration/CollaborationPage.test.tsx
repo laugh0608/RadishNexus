@@ -6,15 +6,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CollaborationPage } from "./CollaborationPage";
 import { AuthRequestError } from "../auth/api";
+import { documentClient, DocumentError } from "../document/api";
 import {
   CollaborationRequestError,
   type CollaborationClient,
   type CollaborationView,
   type DecisionCurrent,
   type ThreadCurrent,
+  type TicketCurrent,
 } from "./api";
 
 const now = "2026-09-02T03:04:05Z";
@@ -771,6 +773,229 @@ it("aborts a pending relation page on a Workspace and Thread switch", async () =
     }),
   );
   expect(within(region).queryByText("Stale old Workspace relation")).toBeNull();
+});
+
+describe("creating a document from a Ticket", () => {
+  const ticket: CollaborationView<TicketCurrent> = {
+    current: {
+      ref: { type: "ticket", id: "tkt_one" },
+      project: thread.project,
+      createdBy: thread.createdBy,
+      title: "来源工单",
+      status: "open",
+      statusRevision: 1,
+      createdAt: now,
+      updatedAt: now,
+    },
+    capabilities: { changeStatus: false },
+    relations: [],
+    timeline: [],
+  };
+  const relationPage = (title: string) => ({
+    items: [
+      {
+        id: "rel_design",
+        relation: {
+          visibility: "readable" as const,
+          direction: "outgoing" as const,
+          relationType: "relates-to" as const,
+          target: {
+            ref: { type: "document" as const, id: "doc_design" },
+            title,
+          },
+        },
+      },
+    ],
+    nextCursor: null,
+  });
+  const button = (name: string) => screen.getByRole("button", { name });
+  async function fillForm() {
+    const form = await screen.findByRole("region", { name: "创建设计文档" });
+    expect(within(form).getByText(/文档及全部历史对当前 Project/)).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText("文档标题"), {
+      target: { value: "合成设计" },
+    });
+    fireEvent.change(within(form).getByLabelText("Markdown 正文"), {
+      target: { value: "合成正文" },
+    });
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(["create", "preview"] as const)(
+    "rechecks the source after refused %s and shows only newly authorized Ticket data",
+    async (operation) => {
+      const write = vi
+        .spyOn(documentClient, operation)
+        .mockRejectedValue(new DocumentError("文档操作被拒绝。", 403));
+      let finish!: (value: CollaborationView) => void;
+      const loadView = vi
+        .fn()
+        .mockResolvedValueOnce(ticket)
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+        );
+      const loadRelations = vi
+        .fn()
+        .mockResolvedValueOnce(relationPage("旧关联标题"))
+        .mockResolvedValueOnce(relationPage("最新关联标题"));
+      renderPage("ticket", "tkt_one", testClient({ loadView, loadRelations }));
+      await fillForm();
+      await screen.findByText("旧关联标题");
+      fireEvent.click(
+        button(operation === "create" ? "创建设计文档" : "预览文档"),
+      );
+      await screen.findByRole("heading", { name: "正在读取协作对象" });
+      expect(screen.queryByText("旧关联标题")).toBeNull();
+      expect(screen.queryByDisplayValue("合成正文")).toBeNull();
+      expect(screen.queryByRole("heading", { name: "来源工单" })).toBeNull();
+      await act(async () =>
+        finish({
+          ...ticket,
+          current: { ...ticket.current, title: "重新读取的工单" },
+        }),
+      );
+      await screen.findByRole("heading", { name: "重新读取的工单" });
+      await screen.findByText("最新关联标题");
+      expect(screen.getByText(/文档表单已关闭/)).toBeTruthy();
+      expect(screen.queryByLabelText("文档标题")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "重试原创建操作" }),
+      ).toBeNull();
+      expect(loadView.mock.calls[1]).toEqual([
+        "wrk_main",
+        "ticket",
+        "tkt_one",
+        expect.any(AbortSignal),
+        "ticket-page",
+      ]);
+      expect(write).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("keeps an unreadable Ticket empty and retries only its read after a temporary failure", async () => {
+    const create = vi
+      .spyOn(documentClient, "create")
+      .mockRejectedValue(new DocumentError("文档不可用", 404));
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(ticket)
+      .mockRejectedValueOnce(
+        new CollaborationRequestError("工单读取中断", { status: 503 }),
+      )
+      .mockRejectedValueOnce(
+        new CollaborationRequestError("没有工单读权", { status: 404 }),
+      );
+    renderPage(
+      "ticket",
+      "tkt_one",
+      testClient({
+        loadView,
+        loadRelations: vi.fn().mockResolvedValue(relationPage("已有文档")),
+      }),
+    );
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByText("工单读取中断");
+    fireEvent.click(button("重新读取"));
+    await screen.findByText("没有工单读权");
+    expect(screen.queryByText("已有文档")).toBeNull();
+    expect(screen.queryByText("来源工单")).toBeNull();
+    expect(screen.queryByText(/文档表单已关闭/)).toBeNull();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves an uncertain create through a source refresh and retries only the original input", async () => {
+    const create = vi
+      .spyOn(documentClient, "create")
+      .mockRejectedValueOnce(new DocumentError("结果不明"))
+      .mockResolvedValueOnce({
+        ref: { type: "document", id: "doc_created" },
+        applied_revision: 1,
+      });
+    const loadView = vi.fn().mockResolvedValue(ticket);
+    renderPage("ticket", "tkt_one", testClient({ loadView }));
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByText("结果不明");
+    fireEvent.focus(window);
+    await waitFor(() => expect(loadView).toHaveBeenCalledTimes(2));
+    const retry = await screen.findByRole("button", { name: "重试原创建操作" });
+    expect(screen.getByLabelText("文档标题")).toHaveProperty("disabled", true);
+    expect(create).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry);
+    expect(
+      (await screen.findByRole("link", { name: "打开设计文档" })).getAttribute(
+        "href",
+      ),
+    ).toBe("/workspaces/wrk_main/documents/doc_created");
+    expect(create.mock.calls[1]!.slice(0, 3)).toEqual(
+      create.mock.calls[0]!.slice(0, 3),
+    );
+  });
+
+  it("clears a pending creation on loss of source access and ignores its late success", async () => {
+    let finish!: (
+      value: Awaited<ReturnType<typeof documentClient.create>>,
+    ) => void;
+    const create = vi.spyOn(documentClient, "create").mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(ticket)
+      .mockRejectedValueOnce(
+        new CollaborationRequestError("工单读权已撤销", { status: 403 }),
+      )
+      .mockResolvedValueOnce(ticket);
+    renderPage("ticket", "tkt_one", testClient({ loadView }));
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    const signal = create.mock.calls[0]![3]!;
+    fireEvent.focus(window);
+    await screen.findByText("工单读权已撤销");
+    expect(signal.aborted).toBe(true);
+    await act(async () =>
+      finish({
+        ref: { type: "document", id: "doc_stale" },
+        applied_revision: 1,
+      }),
+    );
+    fireEvent.click(button("重新读取"));
+    expect(await screen.findByLabelText("文档标题")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.queryByRole("link", { name: "打开设计文档" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试原创建操作" })).toBeNull();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns an expired preview session to login without reloading the Ticket", async () => {
+    vi.spyOn(documentClient, "preview").mockRejectedValueOnce(
+      new DocumentError("会话已失效。", 401),
+    );
+    const expired = vi.fn();
+    const loadView = vi.fn().mockResolvedValue(ticket);
+    render(
+      <CollaborationPage
+        workspaceID="wrk_main"
+        entityType="ticket"
+        entityID="tkt_one"
+        client={testClient({ loadView })}
+        onSessionExpired={expired}
+      />,
+    );
+    await fillForm();
+    fireEvent.click(button("预览文档"));
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("heading", { name: "来源工单" })).toBeNull();
+    expect(screen.queryByLabelText("Markdown 正文")).toBeNull();
+    expect(loadView).toHaveBeenCalledTimes(1);
+  });
 });
 
 function renderPage(

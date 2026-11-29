@@ -23,7 +23,7 @@ import { ticketStatusLabels } from "./ticket-status";
 import { TicketComponents } from "./TicketComponents";
 import { componentPagePath } from "./ticket-component-api";
 import { projectTicketsPath } from "../workspace/project-tickets-api";
-import { CreateDocument } from "../document/DocumentPage";
+import { useTicketDocumentCreation } from "../document/useTicketDocumentCreation";
 import { documentPath } from "../document/api";
 import {
   useCallback,
@@ -62,7 +62,7 @@ interface CollaborationPageProps {
 
 type PageState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; message: string; accessLost: boolean }
   | { status: "ready"; view: CollaborationView };
 
 interface PendingProposal {
@@ -128,11 +128,23 @@ function CollaborationPageContent({
             return;
           }
           if (isExpiredSession(error)) {
-            setState({ status: "error", message: "登录已失效，请重新登录。" });
+            setState({
+              status: "error",
+              message: "登录已失效，请重新登录。",
+              accessLost: true,
+            });
             onSessionExpired();
             return;
           }
-          setState({ status: "error", message: collaborationError(error) });
+          const status =
+            error instanceof CollaborationRequestError
+              ? error.status
+              : undefined;
+          setState({
+            status: "error",
+            message: collaborationError(error),
+            accessLost: status === 403 || status === 404,
+          });
         },
       );
     return () => controller.abort();
@@ -143,11 +155,14 @@ function CollaborationPageContent({
     setState({ status: "loading" });
     setReloadKey((k) => k + 1);
   }, []);
-  const relationUnavailable = useCallback(
-    () =>
-      setState({ status: "error", message: "当前权限已变化，请重新读取。" }),
-    [],
-  );
+  const relationUnavailable = useCallback(() => {
+    activeRead.current?.abort();
+    setState({
+      status: "error",
+      message: "当前权限已变化，请重新读取。",
+      accessLost: true,
+    });
+  }, []);
   useEffect(() => {
     const visible = () => {
       if (document.visibilityState === "visible") relationChanged();
@@ -265,6 +280,18 @@ function CollaborationPageContent({
     onUnavailable: relationUnavailable,
     onSessionExpired,
   });
+  const documentCreation = useTicketDocumentCreation({
+    workspaceID,
+    ticketID: entityID,
+    projectID:
+      entityType === "ticket" && state.status === "ready"
+        ? state.view.current.project.id
+        : undefined,
+    accessLost: state.status === "error" && state.accessLost,
+    onRecheck: relationChanged,
+    onUnavailable: relationUnavailable,
+    onSessionExpired,
+  });
   const ticketAssignmentActions = useTicketAssignmentActions({
     workspaceID,
     ticketID: entityID,
@@ -311,7 +338,11 @@ function CollaborationPageContent({
       setPendingProposal(null);
       setProposalResult(null);
       setTicketResult(null);
-      setState({ status: "error", message: error.userMessage });
+      setState({
+        status: "error",
+        message: error.userMessage,
+        accessLost: true,
+      });
       return true;
     }
     return false;
@@ -428,7 +459,11 @@ function CollaborationPageContent({
         entityID={entityID}
         onSessionExpired={onSessionExpired}
         onUnavailable={() =>
-          setState({ status: "error", message: "当前无法访问这个协作对象。" })
+          setState({
+            status: "error",
+            message: "当前无法访问这个协作对象。",
+            accessLost: true,
+          })
         }
       />
       {userID &&
@@ -690,18 +725,7 @@ function CollaborationPageContent({
                 onUnavailable={relationUnavailable}
                 onChanged={relationChanged}
               />
-              <CreateDocument
-                workspaceID={workspaceID}
-                ticketID={entityID}
-                projectID={current.project.id}
-                onSessionExpired={onSessionExpired}
-                onRevoked={() =>
-                  setState({
-                    status: "error",
-                    message: "当前权限已变化，请重新读取。",
-                  })
-                }
-              />
+              {documentCreation}
             </div>
           )}
           {actionError === null ? null : (

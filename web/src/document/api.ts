@@ -83,6 +83,17 @@ export class DocumentError extends AuthRequestError {
     this.name = "DocumentError";
   }
 }
+export function documentErrorMessage(e: unknown) {
+  return e instanceof Error ? e.message : "文档服务暂不可用。";
+}
+export function documentAccessDenied(
+  e: unknown,
+): e is DocumentError & { status: 401 | 403 | 404 } {
+  return (
+    e instanceof DocumentError &&
+    (e.status === 401 || e.status === 403 || e.status === 404)
+  );
+}
 export function documentPath(workspace: string, id: string) {
   return `/workspaces/${encodeURIComponent(workspace)}/documents/${encodeURIComponent(id)}`;
 }
@@ -516,11 +527,17 @@ export const documentClient = {
       undefined,
       signal,
     ),
-  create: (w: string, ticket: string, input: WriteInput) =>
+  create: (
+    w: string,
+    ticket: string,
+    input: WriteInput,
+    signal?: AbortSignal,
+  ) =>
     request(
       `${base(w)}/tickets/${encodeURIComponent(ticket)}/documents`,
       result,
       input,
+      signal,
     ),
   save: (w: string, id: string, input: WriteInput) =>
     request(

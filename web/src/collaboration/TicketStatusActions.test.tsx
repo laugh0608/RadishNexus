@@ -15,7 +15,9 @@ import {
   type TicketCurrent,
 } from "./api";
 vi.mock("./TicketComponents", () => ({ TicketComponents: () => null }));
-vi.mock("../document/DocumentPage", () => ({ CreateDocument: () => null }));
+vi.mock("../document/useTicketDocumentCreation", () => ({
+  useTicketDocumentCreation: () => null,
+}));
 const current: TicketCurrent = {
   ref: { type: "ticket", id: "tkt_one" },
   project: { type: "project", id: "prj_one" },
