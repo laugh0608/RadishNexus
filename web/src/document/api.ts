@@ -47,6 +47,7 @@ export type Timeline = {
   )[];
 };
 export type DocumentView = {
+  capabilities: { write_document: boolean };
   current: Revision;
   relations: Relation[];
   timeline: Timeline[];
@@ -299,8 +300,13 @@ function visible(value: unknown) {
 }
 function parseDocument(value: unknown): DocumentView {
   const v = record(value);
-  keys(v, ["current", "relations", "timeline"]);
+  keys(v, ["current", "relations", "timeline", "capabilities"]);
+  const capabilities = record(v.capabilities);
+  keys(capabilities, ["write_document"]);
+  if (typeof capabilities.write_document !== "boolean")
+    throw new TypeError("无效文档写权限");
   return {
+    capabilities: { write_document: capabilities.write_document },
     current: parseRevision(v.current),
     relations: list(v.relations).map((value) => {
       const r = record(value);
@@ -491,7 +497,7 @@ const after = (cursor?: string) =>
 export const documentClient = {
   read: (w: string, id: string, signal?: AbortSignal) =>
     request(
-      `${base(w)}/documents/${encodeURIComponent(id)}/nexus-view`,
+      `${base(w)}/documents/${encodeURIComponent(id)}/nexus-view?capabilities=document`,
       (value) => {
         const view = parseDocument(value);
         if (view.current.ref.id !== id)

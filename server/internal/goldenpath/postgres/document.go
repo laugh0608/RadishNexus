@@ -14,25 +14,30 @@ import (
 
 // Lock account and Workspace membership before Project, then role, then
 // Document. Configuration writes lock the same Project before changing roles.
-func documentProject(ctx context.Context, tx pgx.Tx, p authz.Principal, project string, write bool) error {
+func documentProject(ctx context.Context, tx pgx.Tx, p authz.Principal, project string, write bool) (projectAccess, error) {
 	if _, err := configurationActor(ctx, tx, p); err != nil {
-		return err
+		return projectAccess{}, err
 	}
 	access, readable, err := readProjectAccess(ctx, tx, p, project)
 	if err != nil {
-		return err
+		return projectAccess{}, err
 	}
 	if !readable {
-		return authz.ErrNotFound
+		return projectAccess{}, authz.ErrNotFound
 	}
 	if write {
-		if !access.active {
-			return authz.ErrForbidden
-		}
-		return authz.RequireContribute(access.role)
+		return access, access.requireDocumentWrite()
 	}
-	return nil
+	return access, nil
 }
+
+func (access projectAccess) requireDocumentWrite() error {
+	if !access.active {
+		return authz.ErrForbidden
+	}
+	return authz.RequireContribute(access.role)
+}
+
 func projectEntityScope(ctx context.Context, tx pgx.Tx, p authz.Principal, kind, id string) (string, error) {
 	var table string
 	switch kind {
@@ -70,7 +75,7 @@ func (s *Store) WriteDocument(ctx context.Context, c goldenpath.DocumentCommand)
 	if err != nil {
 		return result, err
 	}
-	if err = documentProject(ctx, tx, c.Principal, project, true); err != nil {
+	if _, err = documentProject(ctx, tx, c.Principal, project, true); err != nil {
 		return result, err
 	}
 	// Creation receipts serialize before creating a new identity. Existing
@@ -173,7 +178,8 @@ func (s *Store) ReadDocument(ctx context.Context, p authz.Principal, id string, 
 	if err != nil {
 		return view, err
 	}
-	if err = documentProject(ctx, tx, p, project, false); err != nil {
+	access, err := documentProject(ctx, tx, p, project, false)
+	if err != nil {
 		return view, err
 	}
 	view.Current, err = loadDocumentRevision(ctx, tx, p.WorkspaceID, id, revision)
@@ -191,6 +197,7 @@ func (s *Store) ReadDocument(ctx context.Context, p authz.Principal, id string, 
 		view.Current.View = &projection
 	}
 	if revision == 0 {
+		view.WriteDocument = access.requireDocumentWrite() == nil
 		view.Relations, err = listRelationProjections(ctx, tx, p, view.Current.Ref, false)
 		if err != nil {
 			return view, err
@@ -209,7 +216,7 @@ func (s *Store) PreviewDocument(ctx context.Context, p authz.Principal, project,
 		return view, err
 	}
 	defer rollback(ctx, tx, &err)
-	if err = documentProject(ctx, tx, p, project, true); err != nil {
+	if _, err = documentProject(ctx, tx, p, project, true); err != nil {
 		return view, err
 	}
 	view, err = markdown.Parse(body, format)
@@ -226,7 +233,7 @@ func (s *Store) ListDocuments(ctx context.Context, p authz.Principal, project st
 		return page, err
 	}
 	defer rollback(ctx, tx, &err)
-	if err = documentProject(ctx, tx, p, project, false); err != nil {
+	if _, err = documentProject(ctx, tx, p, project, false); err != nil {
 		return page, err
 	}
 	rows, err := tx.Query(ctx, `SELECT d.id,r.title,r.revision,d.created_at,r.created_at FROM radishnexus.documents d JOIN radishnexus.document_revisions r ON r.workspace_id=d.workspace_id AND r.document_id=d.id AND r.revision=d.current_revision WHERE d.workspace_id=$1 AND d.governing_project_id=$2 AND d.id>$3 ORDER BY d.id LIMIT $4`, p.WorkspaceID, project, in.AfterID, in.Limit+1)
@@ -264,7 +271,7 @@ func (s *Store) ListDocumentRevisions(ctx context.Context, p authz.Principal, id
 	if err != nil {
 		return page, err
 	}
-	if err = documentProject(ctx, tx, p, project, false); err != nil {
+	if _, err = documentProject(ctx, tx, p, project, false); err != nil {
 		return page, err
 	}
 	rows, err := tx.Query(ctx, `SELECT revision,title,created_by,created_at,restored_from_revision FROM radishnexus.document_revisions WHERE workspace_id=$1 AND document_id=$2 AND ($3::integer=0 OR revision<$3) ORDER BY revision DESC LIMIT $4`, p.WorkspaceID, id, before, limit+1)

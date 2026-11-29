@@ -98,6 +98,8 @@ export function DocumentPage({
     [selected, setSelected] = useState<Revision | null>(null);
   const [informationOpen, setInformationOpen] = useState(false);
   const [readOnlyReason, setReadOnlyReason] = useState("");
+  const canWrite =
+    view?.capabilities.write_document === true && !readOnlyReason;
   const informationButton = useRef<HTMLButtonElement>(null);
   const informationPanel = useRef<HTMLElement>(null);
   const readingScroll = useRef(0);
@@ -189,6 +191,16 @@ export function DocumentPage({
           setView(next);
           setFailure((previous) => (previous?.clearOnRead ? null : previous));
           setDenied(false);
+          if (!next.capabilities.write_document) {
+            previewRequest.current?.abort();
+            draftChanged.current = false;
+            setEditing(false);
+            setPreview(null);
+            setPending(null);
+            setConflict(false);
+            setFailure(null);
+            setNotice("");
+          }
           if (!draftChanged.current) {
             setTitle(next.current.title);
             setBody(next.current.body_markdown);
@@ -461,7 +473,7 @@ export function DocumentPage({
                   保存新版本
                 </button>
               </>
-            ) : !readOnlyReason ? (
+            ) : canWrite ? (
               <button
                 className="primary-button"
                 type="button"
@@ -484,9 +496,11 @@ export function DocumentPage({
           {notice}
         </p>
       ) : null}
-      {view && readOnlyReason ? (
+      {view && !canWrite ? (
         <p className="document-feedback" role="status">
-          {readOnlyReason} 本页已切换为只读。重新进入文档后可再次尝试修改。
+          {readOnlyReason
+            ? `${readOnlyReason} 本页已切换为只读。`
+            : "当前文档为只读，可查看正文和版本历史。"}
         </p>
       ) : null}
       {!view ? (
@@ -733,7 +747,7 @@ export function DocumentPage({
                   key={`current-${view.current.revision}`}
                   revision={view.current}
                 />
-                {!readOnlyReason ? (
+                {canWrite ? (
                   <>
                     <p>
                       恢复会将所选历史内容追加为新版本，保留现有历史。未保存草稿需先保存或放弃。

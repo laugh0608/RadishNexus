@@ -361,6 +361,8 @@ go run ./cmd/nexus-restore --input /path/to/completed-backup-directory
 
 所有端点在 `/api/v1/workspaces/{workspace_id}` 下，要求当前 Session 与 Workspace membership；POST 另要求同源 CSRF。查询返回 `private, no-store`，不能通过引用授予权限。
 
+工单和文档的详情 GET 支持可选参数 `capabilities=document`。工单响应增加 `data.capabilities.create_document`，文档响应增加 `data.capabilities.write_document`。两者均使用读取当前对象时的 Project 授权，省略参数沿用原响应结构。[ADR-0065](../docs/adr/0065-document-write-capabilities.md)
+
 | 方法与路径 | 用途 |
 | --- | --- |
 | `POST /tickets/{ticket_id}/documents` | 从当前可读 Ticket 创建 Project 可见文档、首版和来源关系 |

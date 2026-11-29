@@ -14,7 +14,7 @@ import (
 )
 
 type collaborationReadOptions struct {
-	summary, separate bool
+	summary, separate, documentCapabilities bool
 	goldenpath.TicketTimelineSelection
 }
 
@@ -28,6 +28,11 @@ func parseCollaborationReadOptions(raw, entityType string) (options collaboratio
 			return options, authz.ErrInvalid
 		}
 		switch key {
+		case "capabilities":
+			if entityType != "ticket" || values[0] != "document" {
+				return options, authz.ErrInvalid
+			}
+			options.documentCapabilities = true
 		case "timeline":
 			if entityType != "ticket" || values[0] != "separate" {
 				return options, authz.ErrInvalid

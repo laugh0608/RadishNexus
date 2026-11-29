@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   documentAccessDenied,
   documentClient,
@@ -18,6 +18,7 @@ export function useTicketDocumentCreation({
   projectID,
   onSessionExpired,
   accessLost,
+  canCreate,
   onRecheck,
   onCreated,
   onUnavailable,
@@ -27,6 +28,7 @@ export function useTicketDocumentCreation({
   projectID?: string;
   onSessionExpired: () => void;
   accessLost: boolean;
+  canCreate: boolean | undefined;
   onRecheck: () => void;
   onCreated: () => void;
   onUnavailable: () => void;
@@ -48,25 +50,26 @@ export function useTicketDocumentCreation({
     setCreated(createdID);
     setError("");
   };
-  const [wasAccessLost, setWasAccessLost] = useState(accessLost);
-  if (wasAccessLost !== accessLost) {
-    setWasAccessLost(accessLost);
-    if (accessLost) {
+  const unavailable = accessLost || canCreate === false;
+  const [wasUnavailable, setWasUnavailable] = useState(unavailable);
+  if (wasUnavailable !== unavailable) {
+    setWasUnavailable(unavailable);
+    if (unavailable) {
       clearForm();
-      setRefusal("");
+      if (accessLost) setRefusal("");
       setBusy(false);
     }
   }
-  useEffect(
+  useLayoutEffect(
     () => () => {
       active.current?.abort();
       active.current = null;
     },
-    [accessLost],
+    [unavailable],
   );
   useDraftGuard(title !== "" || body !== "" || pending !== null);
   const run = async (create: boolean) => {
-    if (!projectID || active.current || refusal) return;
+    if (!projectID || !canCreate || active.current || refusal) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
@@ -126,7 +129,7 @@ export function useTicketDocumentCreation({
       }
     }
   };
-  if (!projectID) return null;
+  if (!projectID || (!canCreate && !refusal)) return null;
   return (
     <section aria-label="创建设计文档">
       <h3>创建设计文档</h3>

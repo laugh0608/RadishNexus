@@ -84,7 +84,10 @@ func (store *Store) getNexusView(ctx context.Context, principal authz.Principal,
 		if !readable {
 			return view, authz.ErrNotFound
 		}
-		view.TicketCapabilities = &goldenpath.TicketCapabilities{ChangeStatus: access.active && authz.RequireContribute(access.role) == nil && view.Current.StatusRevision < goldenpath.MaxTicketStatusRevision}
+		view.TicketCapabilities = &goldenpath.TicketCapabilities{
+			ChangeStatus:   access.active && access.role.CanContribute() && view.Current.StatusRevision < goldenpath.MaxTicketStatusRevision,
+			CreateDocument: access.requireDocumentWrite() == nil,
+		}
 	}
 	if target.Type == "decision" {
 		access, readable, e := readProjectAccess(ctx, tx, principal, view.Current.GoverningProjectID)

@@ -172,7 +172,7 @@ func TestCollaborationHandlerReadsMessagingOriginThreadWithoutMessageBody(t *tes
 
 	for _, invalid := range [][]goldenpath.RelationProjection{nil, {opaque, opaque}, {{State: goldenpath.ProjectionRestricted, Target: entityref.Ref{Type: "message", ID: "msg_private"}}}} {
 		application.view.Relations = invalid
-		if _, err := publicCollaborationView(threadRef, application.view); err == nil {
+		if _, err := publicCollaborationView(threadRef, application.view, false); err == nil {
 			t.Fatalf("accepted invalid source projection %+v", invalid)
 		}
 	}
@@ -370,7 +370,7 @@ func TestCollaborationViewIncomingContract(t *testing.T) {
 				Target: entityref.Ref{Type: "ticket", ID: "tkt_result"}, Title: "Result"},
 		},
 	}
-	dto, err := publicCollaborationView(view.Current.Ref, view)
+	dto, err := publicCollaborationView(view.Current.Ref, view, false)
 	if err != nil || len(dto.Relations) != 2 || dto.Relations[1].Direction != "incoming" {
 		t.Fatalf("valid incoming projection = %#v, %v", dto, err)
 	}
@@ -386,7 +386,7 @@ func TestCollaborationViewIncomingContract(t *testing.T) {
 		invalid := view
 		invalid.Relations = append([]goldenpath.RelationProjection(nil), view.Relations...)
 		mutate(&invalid)
-		if _, err := publicCollaborationView(invalid.Current.Ref, invalid); err == nil {
+		if _, err := publicCollaborationView(invalid.Current.Ref, invalid, false); err == nil {
 			t.Fatalf("accepted direction/source drift: %#v", invalid.Relations)
 		}
 	}
@@ -507,7 +507,7 @@ func TestPublicCollaborationViewFailsClosedOnProjectionDrift(t *testing.T) {
 			Target: entityref.Ref{Type: "decision", ID: "dec_target"}, Title: "Decision",
 		}},
 	}
-	if _, err := publicCollaborationView(base.Current.Ref, base); err != nil {
+	if _, err := publicCollaborationView(base.Current.Ref, base, false); err != nil {
 		t.Fatal("invalid positive baseline", err)
 	}
 	for _, mutate := range []func(*goldenpath.NexusView){
@@ -523,7 +523,7 @@ func TestPublicCollaborationViewFailsClosedOnProjectionDrift(t *testing.T) {
 		view := base
 		view.Relations = append([]goldenpath.RelationProjection(nil), base.Relations...)
 		mutate(&view)
-		if _, err := publicCollaborationView(entityref.Ref{Type: "ticket", ID: "tkt_target"}, view); err == nil {
+		if _, err := publicCollaborationView(entityref.Ref{Type: "ticket", ID: "tkt_target"}, view, false); err == nil {
 			t.Fatalf("publicCollaborationView(%#v) error = nil", view)
 		}
 	}

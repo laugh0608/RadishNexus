@@ -198,7 +198,7 @@ func entityAccess(
 		if err != nil {
 			return false, false, err
 		}
-		err = documentProject(ctx, tx, principal, project, false)
+		_, err = documentProject(ctx, tx, principal, project, false)
 		if errors.Is(err, authz.ErrNotFound) {
 			return true, false, nil
 		}

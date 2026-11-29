@@ -62,7 +62,8 @@ type TimelineItem struct {
 }
 
 type TicketCapabilities struct {
-	ChangeStatus bool
+	ChangeStatus   bool
+	CreateDocument bool
 }
 
 type DecisionCapabilities struct {

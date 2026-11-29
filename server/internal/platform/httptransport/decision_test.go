@@ -77,7 +77,7 @@ func TestDecisionRejectionTransportAndProjection(t *testing.T) {
 		t.Fatal("method", w.Code, w.Header())
 	}
 	view := goldenpath.NexusView{Current: goldenpath.CurrentProjection{DecisionRevision: d.DecisionRevision, Ref: entityref.Ref{Type: "decision", ID: d.ID}, GoverningProjectID: d.GoverningProjectID, Title: d.Question, Status: d.Status, RejectionReason: d.RejectionReason, ProposerID: d.ProposerID, DeciderIDs: d.DeciderIDs, DecidedAt: d.DecidedAt, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt}, DecisionCapabilities: &goldenpath.DecisionCapabilities{}, Relations: []goldenpath.RelationProjection{{State: goldenpath.ProjectionRestricted}}, Timeline: []goldenpath.TimelineItem{{EventID: "evt_rejected", ActivityType: "decision.rejected", Actor: goldenpath.ActorRef{Kind: "user", ID: "usr_reader"}, OccurredAt: now, ProjectionVersion: goldenpath.ActivityProjectionVersion, SafeFacts: map[string]string{"status": "rejected"}}}}
-	if _, e := publicCollaborationView(view.Current.Ref, view); e != nil {
+	if _, e := publicCollaborationView(view.Current.Ref, view, false); e != nil {
 		t.Fatal("rejected view", e)
 	}
 	for _, mutate := range []func(*goldenpath.NexusView){func(v *goldenpath.NexusView) { v.DecisionCapabilities = nil }, func(v *goldenpath.NexusView) {
@@ -85,7 +85,7 @@ func TestDecisionRejectionTransportAndProjection(t *testing.T) {
 	}, func(v *goldenpath.NexusView) { v.Current.RejectionReason = "" }, func(v *goldenpath.NexusView) { v.Current.Outcome = "invalid" }} {
 		bad := view
 		mutate(&bad)
-		if _, e := publicCollaborationView(bad.Current.Ref, bad); e == nil {
+		if _, e := publicCollaborationView(bad.Current.Ref, bad, false); e == nil {
 			t.Fatal("invalid rejected projection accepted")
 		}
 	}

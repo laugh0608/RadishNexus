@@ -787,7 +787,7 @@ describe("creating a document from a Ticket", () => {
       createdAt: now,
       updatedAt: now,
     },
-    capabilities: { changeStatus: false },
+    capabilities: { changeStatus: false, createDocument: true },
     relations: [],
     timeline: [],
   };
@@ -820,6 +820,91 @@ describe("creating a document from a Ticket", () => {
     });
   }
   afterEach(() => vi.restoreAllMocks());
+
+  it("keeps the readable Ticket and document links on first read or downgrade, discarding a late preview", async () => {
+    const readOnly = {
+      ...ticket,
+      capabilities: { changeStatus: false, createDocument: false },
+    };
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(readOnly)
+      .mockResolvedValueOnce(ticket)
+      .mockResolvedValueOnce(readOnly)
+      .mockResolvedValue(ticket);
+    let finishPreview!: (
+      v: Awaited<ReturnType<typeof documentClient.preview>>,
+    ) => void;
+    const preview = vi.spyOn(documentClient, "preview").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPreview = resolve;
+        }),
+    );
+    renderPage(
+      "ticket",
+      "tkt_one",
+      testClient({
+        loadView,
+        loadRelations: vi.fn().mockResolvedValue(relationPage("已关联文档")),
+      }),
+    );
+    await screen.findByText("已关联文档");
+    expect(screen.queryByRole("region", { name: "创建设计文档" })).toBeNull();
+    fireEvent.focus(window);
+    await fillForm();
+    fireEvent.click(button("预览文档"));
+    fireEvent.focus(window);
+    await screen.findByRole("link", { name: "打开关联文档" });
+    expect(screen.queryByLabelText("Markdown 正文")).toBeNull();
+    expect(preview.mock.calls[0]![3]!.aborted).toBe(true);
+    await act(async () =>
+      finishPreview({
+        format: "nexus-markdown-view-v1",
+        nodes: [
+          {
+            kind: "paragraph",
+            children: [{ kind: "text", text: "迟到的预览" }],
+          },
+        ],
+      }),
+    );
+    fireEvent.focus(window);
+    expect(await screen.findByLabelText("文档标题")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.getByLabelText("Markdown 正文")).toHaveProperty("value", "");
+    expect(screen.queryByText("迟到的预览")).toBeNull();
+  });
+
+  it("forgets an uncertain creation when a fresh Ticket read confirms read-only access", async () => {
+    const create = vi
+      .spyOn(documentClient, "create")
+      .mockRejectedValueOnce(new DocumentError("结果不明", 503));
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(ticket)
+      .mockResolvedValueOnce({
+        ...ticket,
+        capabilities: { changeStatus: false, createDocument: false },
+      })
+      .mockResolvedValue(ticket);
+    renderPage("ticket", "tkt_one", testClient({ loadView }));
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByRole("button", { name: "重试原创建操作" });
+    fireEvent.focus(window);
+    await screen.findByRole("heading", { name: "来源工单" });
+    expect(screen.queryByRole("region", { name: "创建设计文档" })).toBeNull();
+    fireEvent.focus(window);
+    expect(await screen.findByLabelText("文档标题")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.queryByRole("button", { name: "重试原创建操作" })).toBeNull();
+    expect(create).toHaveBeenCalledOnce();
+  });
 
   it("rereads the current relation page after creation and ignores its earlier response", async () => {
     const create = vi.spyOn(documentClient, "create").mockResolvedValue({

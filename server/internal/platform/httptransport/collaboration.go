@@ -71,7 +71,8 @@ type collaborationViewResponse struct {
 }
 
 type ticketCapabilitiesDTO struct {
-	ChangeStatus bool `json:"change_status"`
+	ChangeStatus   bool  `json:"change_status"`
+	CreateDocument *bool `json:"create_document,omitempty"`
 }
 
 type collaborationViewDTO struct {
@@ -283,7 +284,7 @@ func (handler *CollaborationHandler) getView(
 		view.Timeline = timeline
 	}
 
-	dto, err := publicCollaborationView(target, view)
+	dto, err := publicCollaborationView(target, view, options.documentCapabilities)
 	if err != nil {
 		handler.writeError(response, request, err)
 		return
@@ -492,7 +493,7 @@ func validateCollaborationPath(workspaceID string, entityType string, entityID s
 	return target, nil
 }
 
-func publicCollaborationView(target entityref.Ref, view goldenpath.NexusView) (collaborationViewDTO, error) {
+func publicCollaborationView(target entityref.Ref, view goldenpath.NexusView, documentCapabilities bool) (collaborationViewDTO, error) {
 	if view.Current.Ref != target {
 		return collaborationViewDTO{}, errors.New("collaboration Current projection does not match target")
 	}
@@ -513,7 +514,11 @@ func publicCollaborationView(target entityref.Ref, view goldenpath.NexusView) (c
 		if view.TicketCapabilities == nil || (view.TicketCapabilities.ChangeStatus && view.Current.StatusRevision == goldenpath.MaxTicketStatusRevision) {
 			return collaborationViewDTO{}, errors.New("invalid Ticket capabilities")
 		}
-		dto.Capabilities = &ticketCapabilitiesDTO{ChangeStatus: view.TicketCapabilities.ChangeStatus}
+		cap := &ticketCapabilitiesDTO{ChangeStatus: view.TicketCapabilities.ChangeStatus}
+		if documentCapabilities {
+			cap.CreateDocument = &view.TicketCapabilities.CreateDocument
+		}
+		dto.Capabilities = cap
 	} else if view.TicketCapabilities != nil || view.Current.StatusRevision != 0 {
 		return collaborationViewDTO{}, errors.New("unexpected Ticket state fields")
 	}

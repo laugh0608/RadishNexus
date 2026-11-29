@@ -17,7 +17,8 @@ import {
   type Page,
 } from "./api";
 import { MarkdownView } from "./MarkdownView";
-const view = (revision = 1): DocumentView => ({
+const view = (revision = 1, canWrite = true): DocumentView => ({
+  capabilities: { write_document: canWrite },
   current: {
     ref: { type: "document", id: "doc_test" },
     project: { type: "project", id: "prj_test" },
@@ -176,6 +177,85 @@ describe("document write refusal", () => {
     );
   }
   const button = (name: string) => screen.getByRole("button", { name });
+
+  it("opens read-only with history and comparisons available", async () => {
+    const client = mockClient();
+    vi.mocked(client.read).mockResolvedValue(view(3, false));
+    client.history = vi
+      .fn()
+      .mockResolvedValue({ items: [view(1).current], next_cursor: null });
+    client.revision = vi.fn().mockResolvedValue(view(1).current);
+    open(client);
+    await screen.findByText("正文 3");
+    expect(screen.queryByRole("button", { name: "编辑文档" })).toBeNull();
+    fireEvent.click(button("版本历史"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "版本 1 · 标题 1" }),
+    );
+    await screen.findByText("正文 1");
+    expect(
+      screen.queryByRole("button", { name: "确认恢复为新版本" }),
+    ).toBeNull();
+  });
+
+  it("clears the draft, preview and uncertain save when focus reads a downgrade", async () => {
+    const client = mockClient();
+    vi.mocked(client.read)
+      .mockResolvedValueOnce(view())
+      .mockResolvedValueOnce(view(2, false))
+      .mockResolvedValue(view(3));
+    client.preview = vi.fn().mockResolvedValue(view(9).current.view);
+    vi.mocked(client.save).mockRejectedValueOnce(
+      new DocumentError("结果未确认", 503),
+    );
+    open(client);
+    await edit();
+    fireEvent.click(button("预览草稿"));
+    await screen.findByText("正文 9");
+    fireEvent.click(button("保存新版本"));
+    await screen.findByRole("button", { name: "重试原操作" });
+    fireEvent.focus(window);
+    await screen.findByText("正文 2");
+    expect(screen.queryByText("正文 9")).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试原操作" })).toBeNull();
+    expect(screen.queryByLabelText("Markdown 正文")).toBeNull();
+    fireEvent.focus(window);
+    fireEvent.click(await screen.findByRole("button", { name: "编辑文档" }));
+    expect(screen.getByLabelText("Markdown 正文")).toHaveProperty(
+      "value",
+      "正文 3",
+    );
+    expect(client.save).toHaveBeenCalledOnce();
+  });
+
+  it("requires the negotiated document boolean on current reads", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    try {
+      for (const capabilities of [
+        undefined,
+        {},
+        { write_document: "true" },
+        { write_document: false, role: "viewer" },
+      ]) {
+        fetch.mockResolvedValueOnce(
+          Response.json({ data: { ...view(), capabilities } }),
+        );
+        await expect(
+          documentClient.read("wrk_test", "doc_test"),
+        ).rejects.toThrow("响应不符合文档协议");
+      }
+      fetch.mockResolvedValueOnce(Response.json({ data: view(2, false) }));
+      expect(
+        (await documentClient.read("wrk_test", "doc_test")).capabilities
+          .write_document,
+      ).toBe(false);
+      expect(fetch.mock.calls.at(-1)?.[0]).toBe(
+        "/api/v1/workspaces/wrk_test/documents/doc_test/nexus-view?capabilities=document",
+      );
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 
   it("discards the draft, preview and pending save before rechecking access, then displays only the newly read revision", async () => {
     const client = mockClient();

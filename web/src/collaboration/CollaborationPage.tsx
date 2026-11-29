@@ -288,6 +288,10 @@ function CollaborationPageContent({
       entityType === "ticket" && state.status === "ready"
         ? state.view.current.project.id
         : undefined,
+    canCreate:
+      state.status === "ready"
+        ? state.view.capabilities?.createDocument === true
+        : undefined,
     accessLost: state.status === "error" && state.accessLost,
     onRecheck: relationChanged,
     onCreated: () => setRelationsRevision((revision) => revision + 1),
