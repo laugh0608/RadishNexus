@@ -88,6 +88,7 @@
 | --- | --- | --- |
 | [受认证 Jenkins 适配：ADR-0030](adr/0030-authenticated-jenkins-delivery-adapter.md)、[staging 记录：ADR-0031](adr/0031-session-scoped-staging-deployment-recording.md) | M0.5 / M3；原来源、幂等、授权与真实外部事实验收 | 身份、研发上下文 |
 | [组件 / 环境配置与授权：ADR-0032](adr/0032-component-environment-configuration-and-authorization.md) | 原配置 / receipt / 恢复范围，部署记录复用显式授权 | 身份与管理 |
+| [环境部署历史：ADR-0064](adr/0064-staging-environment-deployment-history.md) | 成员从 staging 环境分页查阅已有部署，沿来源打开 CI Run。[技术验收](status/reviews/2026-11-29-staging-environment-deployment-history.md) | Environment、CI Run、Deployment |
 | [持久终态发送：ADR-0035](adr/0035-durable-jenkins-terminal-delivery.md) | A / B 与双边清理分别留证；[采集记录](status/reviews/2026-10-09-jenkins-collector.md)、[清理记录](status/reviews/2026-10-09-jenkins-cleanup.md) | 外部 controller、持久目录 |
 | [checkout 来源：ADR-0037](adr/0037-ci-run-repository-checkout-provenance.md) | A 接收 / 发现与 B 真实采集分开；[原证据](status/reviews/2026-10-13-checkout-provenance.md) | Repository、后续 Ticket 具体交付关系 |
 | [插件系统](architecture/plugin-system.md) | M6 的 Host API / SDK / 扩展范围；不因已有 Jenkins 切片进入通用市场 | 所有受控接入 |

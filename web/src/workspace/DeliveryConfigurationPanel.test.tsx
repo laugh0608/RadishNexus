@@ -4,9 +4,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
+import { ciRunTraceClient } from "../nexus-view/ci-run-trace-api";
 import { EnvironmentAuthorizationEditor } from "./EnvironmentAuthorizationEditor";
 import { DeliveryConfigurationPanel } from "./DeliveryConfigurationPanel";
 import { configurationClient } from "./configuration-api";
@@ -144,6 +146,22 @@ it("cleans an archived environment grant and retains the exact observed generati
 });
 it("does not load privileged directories for ordinary members", async () => {
   const c = client();
+  const deployment = {
+    id: "dpl_first",
+    runID: "cir_first",
+    status: "failed" as const,
+    completedAt: "2026-11-29T00:00:00Z",
+  };
+  const history = vi
+    .spyOn(ciRunTraceClient, "environmentDeployments")
+    .mockResolvedValueOnce({ items: [deployment], nextCursor: "next" })
+    .mockResolvedValueOnce({
+      items: [{ ...deployment, id: "dpl_second" }],
+      nextCursor: null,
+    })
+    .mockRejectedValueOnce(
+      new AuthRequestError("当前环境不可读", { status: 404 }),
+    );
   c.read.mockResolvedValue({
     ...environment,
     canManage: false,
@@ -167,6 +185,31 @@ it("does not load privileged directories for ordinary members", async () => {
   });
   fireEvent.click(await screen.findByRole("button", { name: "Stage · stage" }));
   await screen.findByText("授权管理由当前 Workspace owner 操作。");
+  const panel = within(screen.getByRole("region", { name: "部署历史" }));
+  expect(
+    (await panel.findByRole("link", { name: "部署 dpl_first" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/workspaces/wrk_main/deployments/dpl_first");
+  expect(
+    panel
+      .getByRole("link", { name: "来源构建 cir_first" })
+      .getAttribute("href"),
+  ).toBe("/workspaces/wrk_main/ci-runs/cir_first");
+  fireEvent.click(panel.getByRole("button", { name: "下一页" }));
+  expect(panel.queryByRole("link", { name: "部署 dpl_first" })).toBeNull();
+  await panel.findByRole("link", { name: "部署 dpl_second" });
+  expect(history.mock.calls[1]?.slice(0, 3)).toEqual([
+    "wrk_main",
+    "env_stage",
+    "next",
+  ]);
+  fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  expect(panel.queryByRole("link", { name: "部署 dpl_second" })).toBeNull();
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "交付对象详情" })).toBeNull(),
+  );
+  expect(history.mock.calls[2]?.[2]).toBeUndefined();
   expect(c.authorizations).not.toHaveBeenCalled();
   expect(members).not.toHaveBeenCalled();
   expect(

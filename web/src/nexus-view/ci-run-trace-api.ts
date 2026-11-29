@@ -208,6 +208,37 @@ export const ciRunTraceClient = {
       after,
     );
   },
+  async environmentDeployments(
+    workspace: string,
+    environment: string,
+    after: string | undefined,
+    signal: AbortSignal,
+  ) {
+    return parsePage(
+      await request(
+        workspace,
+        `/environments/${encodeURIComponent(requireID(environment, "env_"))}/deployments${query(after)}`,
+        "GET",
+        undefined,
+        signal,
+      ),
+      (value) => {
+        const row = object(value, ["ref", "status", "completed_at", "ci_run"]);
+        return {
+          id: ref(row.ref, "deployment", "dpl_"),
+          status: terminal(row.status),
+          completedAt: instant(row.completed_at),
+          runID: ref(row.ci_run, "ci-run", "cir_"),
+        };
+      },
+      after,
+      (previous, current) => {
+        const a = instantKey(previous.completedAt);
+        const b = instantKey(current.completedAt);
+        return b < a || (b === a && current.id > previous.id);
+      },
+    );
+  },
   async deployments(
     workspace: string,
     run: string,

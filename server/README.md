@@ -461,6 +461,8 @@ migration 014 增加 `ticket --affects--> component`、来源约束、active 唯
 
 [ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md) 增加 Ticket 与 Jenkins CI Run 的人工关联、解除与专用历史，CI Run 可分页反查当前可读 Ticket 和已有 staging 记录。029 与 Activity 17 配套。单 Project 取回沿 v9 的协作范围。可用 `RADISHNEXUS_CI_RUN_TRACE_LEGACY_REF=ad50ff1 ./scripts/check-server-backup-restore.sh` 验证本地 028 匹配工件恢复后升级。
 
+Session 只读 `GET /api/v1/workspaces/{workspace_id}/environments/{environment_id}/deployments` 读取 staging 环境已记录的部署。默认 25 条，最多 50 条，先按完成时间倒序，同一时间按 ID 升序。每页复核环境和来源构建的读权。[ADR-0064](../docs/adr/0064-staging-environment-deployment-history.md)
+
 ### 从原讨论追踪交付
 
 Thread 使用 `GET /api/v1/workspaces/{workspace_id}/threads/{thread_id}/delivery-tickets`，并在该路径下按工单分页读取 `/{ticket_id}/ci-runs`，按构建分页读取 `/{ticket_id}/ci-runs/{ci_run_id}/deployments`。每次读取在同一快照中复核当前 Session、Thread、工单来源和完整父级路径。失效路径返回 404。三页均只接受 `limit`、`after` 并使用 `private, no-store`。首次交付采用 schema 029、Activity 17 和单 Project v9。 [ADR-0057](../docs/adr/0057-thread-delivery-trace.md)

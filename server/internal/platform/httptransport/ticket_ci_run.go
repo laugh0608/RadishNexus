@@ -13,23 +13,25 @@ import (
 )
 
 const (
-	componentRunsPattern    = "/api/v1/workspaces/{workspace_id}/components/{component_id}/ci-runs"
-	ticketRunsPattern       = "/api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/ci-runs"
-	ticketRunHistoryPattern = "/api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/ci-run-link-history"
-	ticketRunLinkPattern    = "/api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/ci-run-links/{link_id}"
-	runTicketsPattern       = "/api/v1/workspaces/{workspace_id}/ci-runs/{ci_run_id}/tickets"
-	runDeploymentsPattern   = "/api/v1/workspaces/{workspace_id}/ci-runs/{ci_run_id}/deployments"
+	componentRunsPattern          = "/api/v1/workspaces/{workspace_id}/components/{component_id}/ci-runs"
+	ticketRunsPattern             = "/api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/ci-runs"
+	ticketRunHistoryPattern       = "/api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/ci-run-link-history"
+	ticketRunLinkPattern          = "/api/v1/workspaces/{workspace_id}/tickets/{ticket_id}/ci-run-links/{link_id}"
+	runTicketsPattern             = "/api/v1/workspaces/{workspace_id}/ci-runs/{ci_run_id}/tickets"
+	runDeploymentsPattern         = "/api/v1/workspaces/{workspace_id}/ci-runs/{ci_run_id}/deployments"
+	environmentDeploymentsPattern = "/api/v1/workspaces/{workspace_id}/environments/{environment_id}/deployments"
 )
 
 type ciRunTraceRoute struct{ kind, source, methods string }
 
 var ciRunTraceRoutes = map[string]ciRunTraceRoute{
-	componentRunsPattern:    {goldenpath.TraceComponentRuns, "component_id", "GET"},
-	ticketRunsPattern:       {goldenpath.TraceTicketRuns, "ticket_id", "GET, POST"},
-	ticketRunHistoryPattern: {goldenpath.TraceTicketRunHistory, "ticket_id", "GET"},
-	ticketRunLinkPattern:    {"", "ticket_id", "DELETE"},
-	runTicketsPattern:       {goldenpath.TraceRunTickets, "ci_run_id", "GET"},
-	runDeploymentsPattern:   {goldenpath.TraceRunDeployments, "ci_run_id", "GET"},
+	componentRunsPattern:          {goldenpath.TraceComponentRuns, "component_id", "GET"},
+	ticketRunsPattern:             {goldenpath.TraceTicketRuns, "ticket_id", "GET, POST"},
+	ticketRunHistoryPattern:       {goldenpath.TraceTicketRunHistory, "ticket_id", "GET"},
+	ticketRunLinkPattern:          {"", "ticket_id", "DELETE"},
+	runTicketsPattern:             {goldenpath.TraceRunTickets, "ci_run_id", "GET"},
+	runDeploymentsPattern:         {goldenpath.TraceRunDeployments, "ci_run_id", "GET"},
+	environmentDeploymentsPattern: {goldenpath.TraceEnvironmentDeployments, "environment_id", "GET"},
 }
 
 func RegisterTicketCIRunRoutes(mux *http.ServeMux, handler http.Handler) {
@@ -134,8 +136,9 @@ func readCIRunTrace(r *http.Request, p authz.Principal, app *goldenpath.TicketCI
 		return nil, err
 	}
 	in := goldenpath.CIRunTraceInput{DiscoveryPageInput: q}
-	if kind == goldenpath.TraceTicketRunHistory && q.AfterID != "" {
-		in.AfterID, in.AfterTime, err = parseCIRunHistoryBoundary(q.AfterID)
+	timeOrdered := kind == goldenpath.TraceTicketRunHistory || kind == goldenpath.TraceEnvironmentDeployments
+	if timeOrdered && q.AfterID != "" {
+		in.AfterID, in.AfterTime, err = parseTraceTimeBoundary(kind, q.AfterID)
 		if err != nil {
 			return nil, err
 		}
@@ -154,11 +157,15 @@ func readCIRunTrace(r *http.Request, p authz.Principal, app *goldenpath.TicketCI
 		if !validCIRunTraceItem(kind, item, page.CanLink) {
 			return nil, invalid
 		}
-		if kind == goldenpath.TraceTicketRunHistory {
-			if !previousTime.IsZero() && (item.OccurredAt.After(previousTime) || (item.OccurredAt.Equal(previousTime) && item.Ref.ID >= previous)) {
+		if timeOrdered {
+			at, orderedTie := item.OccurredAt, item.Ref.ID < previous
+			if kind == goldenpath.TraceEnvironmentDeployments {
+				at, orderedTie = item.CompletedAt, item.Ref.ID > previous
+			}
+			if !previousTime.IsZero() && (at.After(previousTime) || (at.Equal(previousTime) && !orderedTie)) {
 				return nil, invalid
 			}
-			previousTime = *item.OccurredAt
+			previousTime = *at
 		} else if item.Ref.ID <= previous {
 			return nil, invalid
 		}
@@ -169,7 +176,7 @@ func readCIRunTrace(r *http.Request, p authz.Principal, app *goldenpath.TicketCI
 		if len(page.Items) != in.Limit || boundary != previous {
 			return nil, invalid
 		}
-		if kind == goldenpath.TraceTicketRunHistory {
+		if timeOrdered {
 			if !page.NextTime.Equal(previousTime) {
 				return nil, invalid
 			}
@@ -187,10 +194,14 @@ func readCIRunTrace(r *http.Request, p authz.Principal, app *goldenpath.TicketCI
 	return data, nil
 }
 
-func parseCIRunHistoryBoundary(value string) (string, time.Time, error) {
+func parseTraceTimeBoundary(kind, value string) (string, time.Time, error) {
+	prefix := "evt_"
+	if kind == goldenpath.TraceEnvironmentDeployments {
+		prefix = "dpl_"
+	}
 	id, stamp, ok := strings.Cut(value, ",")
 	at, err := time.Parse(time.RFC3339Nano, stamp)
-	if !ok || !cp.ValidID(id, "evt_") || err != nil || at.IsZero() || stamp != at.UTC().Format(time.RFC3339Nano) {
+	if !ok || !cp.ValidID(id, prefix) || err != nil || at.IsZero() || stamp != at.UTC().Format(time.RFC3339Nano) {
 		return "", time.Time{}, authz.ErrInvalid
 	}
 	return id, at, nil
@@ -214,6 +225,10 @@ func validCIRunTraceItem(kind string, item goldenpath.CIRunTraceItem, canLink bo
 	case goldenpath.TraceRunDeployments:
 		return terminal && traceRef(ref, "deployment", "dpl_") && item.Environment != nil &&
 			traceRef(&item.Environment.Ref, "environment", "env_") && validDiscoveryTitle(item.Environment.Name)
+	case goldenpath.TraceEnvironmentDeployments:
+		return terminal && traceRef(ref, "deployment", "dpl_") && traceRef(item.Run, "ci-run", "cir_") &&
+			item.Component == nil && item.Environment == nil && item.Link == nil && item.CanUnlink == nil &&
+			item.Title == "" && item.Project == nil && item.Actor == nil && item.OccurredAt == nil && item.RelationState == ""
 	case goldenpath.TraceTicketRunHistory:
 		return traceRef(ref, "event", "evt_") && traceRef(item.Actor, "user", "usr_") &&
 			traceRef(item.Run, "ci-run", "cir_") && traceRef(item.Link, "entity-link", "lnk_") &&

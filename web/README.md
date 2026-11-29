@@ -204,6 +204,8 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 工单详情从 Component 选择具体 Jenkins 终态构建，支持明确关联、解除及分页查看历史。CI Run 页可返回当前可读的关联工单，也可打开该运行已有的 staging 部署记录。关联与部署记录沿各自的权限和确认入口。 [ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md)
 
+在工作区首页展开“组件、环境与代码库”，选择 Environment 并打开 staging 环境，即可按完成时间查阅部署历史、前后翻页或打开 Deployment 和来源 CI Run。显式刷新从最新一页重读。[ADR-0064](../docs/adr/0064-staging-environment-deployment-history.md)
+
 ### 从原讨论追踪交付
 
 Thread 的“执行与交付”列出当前可读的工单及其来源。展开工单查阅构建，再展开构建查看已有 staging 记录，各层可独立翻页，链接打开原对象。重读从工单首页重新验证，失效路径清除相关子层。 [ADR-0057](../docs/adr/0057-thread-delivery-trace.md)

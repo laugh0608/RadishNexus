@@ -18,6 +18,7 @@ import {
 import { usePage, useAction } from "./configuration-hooks";
 import { PageControls, Feedback, Field } from "./configuration-ui";
 import { EnvironmentAuthorizationEditor } from "./EnvironmentAuthorizationEditor";
+import { EnvironmentDeploymentHistory } from "./EnvironmentDeploymentHistory";
 import {
   ComponentRepositories,
   RepositoryBrowser,
@@ -400,6 +401,14 @@ export function ObjectDetail(
           <p>
             创建环境不会执行部署。历史部署记录保持可读；只有明确获授权的成员才能记录新的外部部署结果。
           </p>
+          {value.category === "staging" && (
+            <EnvironmentDeploymentHistory
+              workspace={workspaceID}
+              environment={id}
+              onSessionExpired={onSessionExpired}
+              onUnavailable={onUnavailable}
+            />
+          )}
           {props.isOwner ? (
             <AuthorizationManager {...props} environment={value} />
           ) : (

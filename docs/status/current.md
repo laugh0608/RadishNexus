@@ -1,5 +1,7 @@
 # RadishNexus 当前状态
 
+2026-11-29 已接通 staging 环境详情中的部署历史。成员可以从环境查到已有部署、核对其来源构建；历史可见性随当前读权变化。[只读合同](../adr/0064-staging-environment-deployment-history.md) · [技术验收](reviews/2026-11-29-staging-environment-deployment-history.md)
+
 2026-11-23 的九笔功能提交已完成。成员可以分页查阅工单 Activity，在频道、讨论与原消息之间导航，按状态查找项目决策和替代候选，并从项目频道选择讨论作为复核证据或工单执行讨论。合成账号已从原讨论追溯到工单、构建和已有 staging 部署。[当日提交与技术验证](reviews/2026-11-23-daily-closeout.md)
 
 2026-11-15 完成工单截止日期、消息转工单与执行讨论、工单分类与项目内查找的开发和技术验证。工单与构建的可追溯关联已按 ADR-0056 接入。同日完成固定候选的本机 Web 协作技术验收及试用观察准备检查。规划收口记录日期为 2026-11-10。
@@ -48,8 +50,9 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-1. **建议下一步让成员从 staging 环境详情查阅已有部署。** 先确认只读列表合同，包括稳定排序、游标作用域，以及翻页中途失去 Environment 或来源 CI Run 读权时如何响应。每条 Deployment 沿用两端当前均可读的条件。仅撤销记录部署的授权时，只要两端仍可读，历史仍可查阅。[Deployment 读权](../adr/0011-workspace-scoped-deployment-read.md) · [环境与记录授权](../adr/0032-component-environment-configuration-and-authorization.md)
-2. **合同确认后接入 PostgreSQL、Go API 和 Web。** 用合成账号从环境详情翻页、打开已有部署、刷新并重新进入，再分别验证记录授权撤销和读取权限变化后的页面与接口结果。验证使用已记录的部署事实。
+环境部署历史已完成本轮技术验收，覆盖分页、详情往返、刷新与撤权。[验收记录](reviews/2026-11-29-staging-environment-deployment-history.md)
+
+下一轮继续从 M0.5 / M1 的 Web 使用缺口选取一个可独立验收的功能，具体顺位待定。真实 Jenkins、外部 staging 整链及真人观察仍沿下节恢复条件推进。
 
 11 月 15 日交付覆盖工单截止日期、消息建单与执行讨论、分类与查找、构建关联及原讨论追溯，并完成核心协作关系分页和 schema 030 升级恢复验证。各实现及证据沿对应 ADR 查阅。 [2026-11-15 提交回顾](reviews/2026-11-15-daily-closeout.md)
 
