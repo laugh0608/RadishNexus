@@ -132,7 +132,7 @@ Go / Web / CLI / schema 024 / Activity 12 / v5 包配套升级；桌面、390px�
 
 已登录页面由 `WorkbenchShell.tsx` 与 `workbench.css` 提供共享布局，采用 Radish 家族暖纸底、灰玉品牌色和墨蓝主操作。桌面侧栏宽 224px；900px 及以下改为顶部导航与原生模态 `dialog` 抽屉，支持 Escape、焦点约束与关闭后焦点返回。导航只使用 Session 中的 Workspace 和现有入口，不推断 Project 名称或权限。
 
-Document 默认集中阅读，来源 Ticket 保留标题下入口；信息展开在宽屏显示 288px 侧栏，1180px 及以下进入单栏信息视图，关闭后返回触发按钮和阅读位置。编辑、冲突、历史恢复与错误状态沿用原有 API 与显式操作。样式局限于工作台与 Document，不改变登录及静态原型主题。范围和验证见[视觉落地记录](../docs/status/reviews/2026-09-26-workbench-ui.md)。
+Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信息”在宽屏展开 288px 侧栏，在 1180px 及以下切换为单栏。“返回阅读”和 Escape 将焦点与滚动位置还给原入口。在“最近活动”选中一条记录，会按当前读权打开该次操作产生的版本，并将焦点移到版本对比标题。例如，“版本 3 · 恢复自版本 1”打开版本 3，与当前正文对照。执行恢复仍需单独确认。[工作台布局](../docs/status/reviews/2026-09-26-workbench-ui.md) · [活动与版本验收](../docs/status/reviews/2026-11-29-document-activity-revision.md)
 
 ## 最小 Markdown Document
 

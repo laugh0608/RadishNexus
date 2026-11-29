@@ -355,6 +355,95 @@ describe("Document workbench", () => {
   });
 });
 
+describe("document activity revisions", () => {
+  function activityClient() {
+    const client = mockClient();
+    const doc = view(8);
+    doc.timeline = [
+      {
+        id: "activity_restored",
+        activity_type: "document.revised",
+        actor: { kind: "user", id: "usr_author" },
+        occurred_at: doc.current.created_at,
+        revision: 7,
+        restored_from_revision: 2,
+        subjects: [],
+        imported: true,
+      },
+    ];
+    vi.mocked(client.read).mockResolvedValue(doc);
+    client.revision = vi.fn().mockResolvedValue(view(7).current);
+    client.restore = vi.fn();
+    return client;
+  }
+  const openActivity = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "文档信息" }));
+    return screen.getByRole("button", { name: "版本 7 · 恢复自版本 2" });
+  };
+
+  it("reads the version produced by an imported restore and focuses its comparison", async () => {
+    const client = activityClient();
+    render(
+      <DocumentPage
+        workspaceID="wrk_test"
+        documentID="doc_test"
+        client={client}
+        onSessionExpired={noop}
+      />,
+    );
+    const activity = await openActivity();
+    expect(activity.closest("li")?.textContent).toContain("导入历史");
+    fireEvent.click(activity);
+    const heading = await screen.findByRole("heading", {
+      name: "历史版本 7 · 标题 7",
+    });
+    expect(document.activeElement).toBe(heading);
+    expect(
+      screen.getByRole("heading", { name: "当前版本 8 · 标题 8" }),
+    ).toBeTruthy();
+    expect(screen.getByText("正文 7")).toBeTruthy();
+    expect(
+      screen.queryByRole("complementary", { name: "文档信息" }),
+    ).toBeNull();
+    expect(vi.mocked(client.revision).mock.calls).toEqual([
+      ["wrk_test", "doc_test", 7],
+    ]);
+    expect(client.history).not.toHaveBeenCalled();
+    expect(client.restore).not.toHaveBeenCalled();
+  });
+
+  it("keeps the activity available to retry a transient failure and clears all content on denial", async () => {
+    const client = activityClient();
+    render(
+      <DocumentPage
+        workspaceID="wrk_test"
+        documentID="doc_test"
+        client={client}
+        onSessionExpired={noop}
+      />,
+    );
+    fireEvent.click(await openActivity());
+    await screen.findByText("正文 7");
+    vi.mocked(client.revision)
+      .mockRejectedValueOnce(new DocumentError("读取中断", 503))
+      .mockRejectedValueOnce(new DocumentError("不可用", 404));
+    const activity = await openActivity();
+    fireEvent.click(activity);
+    await screen.findByText("读取中断");
+    expect(screen.queryByText("正文 7")).toBeNull();
+    expect(screen.getByText("正文 8")).toBeTruthy();
+    fireEvent.click(activity);
+    await screen.findByRole("heading", { name: "文档不可用" });
+    expect(screen.queryByText("正文 8")).toBeNull();
+    expect(
+      screen.queryByRole("complementary", { name: "文档信息" }),
+    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "历史版本" })).toBeNull();
+    expect(screen.queryByText(/usr_author/)).toBeNull();
+    expect(client.restore).not.toHaveBeenCalled();
+  });
+});
+
 describe("document history pagination", () => {
   const page = (n: number, cursor: string | null): Page<HistoryItem> => ({
     items: [view(n).current],

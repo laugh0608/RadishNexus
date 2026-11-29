@@ -74,7 +74,7 @@
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
 | [编辑器与协同基础：ADR-0021](adr/0021-document-editor-and-collaboration-foundation.md) | 预研与候选边界；正式依赖、CRDT 与后续实验按原门槛 | Web 交付 |
-| [最小 Markdown：ADR-0028](adr/0028-minimal-markdown-document.md) | M0.5 最小切片与 M5 长期范围分开；[编辑与恢复验收](status/reviews/2026-09-26-markdown-document.md) · [项目文档分页验收](status/reviews/2026-11-29-project-document-pagination.md) · [版本历史分页与恢复](status/reviews/2026-11-29-document-revision-pagination.md) | Ticket 来源、备份 / 导入 |
+| [最小 Markdown：ADR-0028](adr/0028-minimal-markdown-document.md) | M0.5 最小切片与 M5 长期范围分开；[编辑与恢复验收](status/reviews/2026-09-26-markdown-document.md) · [项目文档分页验收](status/reviews/2026-11-29-project-document-pagination.md) · [版本历史分页与恢复](status/reviews/2026-11-29-document-revision-pagination.md) · [活动定位版本](status/reviews/2026-11-29-document-activity-revision.md) | Ticket 来源、备份 / 导入 |
 
 服务端权威 Markdown、显式保存、revision 冲突与恢复保持。自动化和隔离浏览器、原生中文 IME、普通成员独立持续使用分别验收；不由最小 Document 通过推定 CRDT 或离线协作完成。
 

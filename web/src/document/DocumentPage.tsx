@@ -131,6 +131,7 @@ export function DocumentPage({
   const informationPanel = useRef<HTMLElement>(null);
   const readingScroll = useRef(0);
   const historyHeading = useRef<HTMLHeadingElement>(null);
+  const comparisonHeading = useRef<HTMLHeadingElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (informationOpen) informationPanel.current?.focus();
@@ -138,6 +139,9 @@ export function DocumentPage({
   useEffect(() => {
     if (history?.page) historyHeading.current?.focus();
   }, [history]);
+  useEffect(() => {
+    if (selected) comparisonHeading.current?.focus();
+  }, [selected]);
   useEffect(() => {
     if (editing) titleInput.current?.focus();
   }, [editing]);
@@ -339,7 +343,10 @@ export function DocumentPage({
       const ticket = generation.current;
       setSelected(null);
       const result = await client.revision(workspaceID, documentID, n);
-      if (mounted.current && ticket === generation.current) setSelected(result);
+      if (mounted.current && ticket === generation.current) {
+        setInformationOpen(false);
+        setSelected(result);
+      }
     });
   const getPreview = () =>
     act(async () => {
@@ -713,7 +720,7 @@ export function DocumentPage({
             ) : null}
             {selected ? (
               <section className="document-panel" aria-label="历史版本">
-                <h2>
+                <h2 ref={comparisonHeading} tabIndex={-1}>
                   历史版本 {selected.revision} · {selected.title}
                 </h2>
                 <Source key={selected.revision} revision={selected} />
@@ -800,13 +807,19 @@ export function DocumentPage({
                 <ol>
                   {view.timeline.map((item) => (
                     <li key={item.id}>
-                      版本 {item.revision} {item.imported ? "· 导入历史 " : ""}·{" "}
-                      {item.restored_from_revision
-                        ? `恢复自 ${item.restored_from_revision}`
-                        : item.activity_type === "document.created"
-                          ? "创建"
-                          : "保存"}{" "}
-                      · {item.actor.id} ·{" "}
+                      <button
+                        type="button"
+                        disabled={busy || pending !== null}
+                        onClick={() => void readHistory(item.revision)}
+                      >
+                        版本 {item.revision} ·{" "}
+                        {item.restored_from_revision
+                          ? `恢复自版本 ${item.restored_from_revision}`
+                          : item.activity_type === "document.created"
+                            ? "创建"
+                            : "保存"}
+                      </button>{" "}
+                      {item.imported ? "· 导入历史 " : ""}· {item.actor.id} ·{" "}
                       {new Date(item.occurred_at).toLocaleString()}
                     </li>
                   ))}
