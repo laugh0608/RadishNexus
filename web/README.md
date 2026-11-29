@@ -82,6 +82,8 @@ npm run dev
 
 Project 名称 / 归档状态与列表共用请求代次，任一失败清空二者。游标栈仅存于页面内存。focus / 可见性恢复、popstate 和 BFCache pageshow 重读首页，pagehide 清理旧内容。401 返回登录，404 清除项目名。桌面、手机、键盘、证据隔离和撤权场景见[原列表验证](../docs/status/reviews/2026-10-18-project-decision-discovery.md)与[状态筛选验证](../docs/status/reviews/2026-11-23-project-decision-status-filter.md)。
 
+工单的 Activity 建单记录可直接打开来源决策。若工单来自消息，只有当前历史中的可读消息与详情返回的消息 ID 相符时，才提供“打开原消息”。频道消息定位到原频道，回复定位到所属讨论。执行讨论的关联与解除记录都可打开当前仍可读的讨论。决策的 Activity 可打开提案的原讨论或替代关系另一端的决策。[活动来源导航验收](../docs/status/reviews/2026-11-29-activity-source-navigation.md)
+
 ## Decision 接受与拒绝
 
 `collaboration/DecisionActions.tsx` 在同一详情按服务端 accept / reject 能力显示动作；拒绝需要可公开的理由和明确确认，修改理由或动作即清除旧确认。四状态严格渲染，拒绝保留主体、时间、理由、来源和 Activity，不提供创建 Ticket；accepted 继续按独立 create_ticket 能力显示工单创建。

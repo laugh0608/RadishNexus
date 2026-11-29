@@ -13,6 +13,7 @@ import { documentClient, DocumentError } from "../document/api";
 import {
   CollaborationRequestError,
   type CollaborationClient,
+  type CollaborationTimelineItem,
   type CollaborationView,
   type DecisionCurrent,
   type ThreadCurrent,
@@ -775,22 +776,227 @@ it("aborts a pending relation page on a Workspace and Thread switch", async () =
   expect(within(region).queryByText("Stale old Workspace relation")).toBeNull();
 });
 
-describe("creating a document from a Ticket", () => {
-  const ticket: CollaborationView<TicketCurrent> = {
-    current: {
-      ref: { type: "ticket", id: "tkt_one" },
-      project: thread.project,
-      createdBy: thread.createdBy,
-      title: "来源工单",
+const ticket: CollaborationView<TicketCurrent> = {
+  current: {
+    ref: { type: "ticket", id: "tkt_one" },
+    project: thread.project,
+    createdBy: thread.createdBy,
+    title: "来源工单",
+    status: "open",
+    statusRevision: 1,
+    createdAt: now,
+    updatedAt: now,
+  },
+  capabilities: { changeStatus: false, createDocument: true },
+  relations: [],
+  timeline: [],
+};
+
+describe("Activity source navigation", () => {
+  const activity = () =>
+    within(screen.getByRole("region", { name: "Activity" }));
+
+  it("links a Decision proposal to its discussion, and a supersession to its counterpart, only while readable", async () => {
+    const proposed: CollaborationTimelineItem = {
+      id: "evt_propose",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "decision.proposed",
+      status: "proposed",
+      subjects: [
+        {
+          visibility: "readable",
+          entity: { ref: thread.ref, title: thread.title },
+        },
+      ],
+    };
+    const superseded: CollaborationTimelineItem = {
+      id: "evt_supersede",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "decision.superseded",
+      supersession: { side: "superseded", fromRevision: 2, toRevision: 3 },
+      subjects: [
+        {
+          visibility: "readable",
+          entity: { ref: { type: "decision", id: "dec_new" }, title: "新结论" },
+        },
+      ],
+    };
+    const view = {
+      ...decisionView,
+      current: {
+        ...acceptedDecision,
+        status: "superseded",
+        decisionRevision: 3,
+      },
+      timeline: [proposed, superseded],
+    };
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(view)
+      .mockResolvedValue({
+        ...view,
+        timeline: [
+          { ...proposed, subjects: [{ visibility: "restricted" }] },
+          superseded,
+        ],
+      });
+    renderPage("decision", proposedDecision.ref.id, testClient({ loadView }));
+    await screen.findByText("decision.proposed");
+    expect(
+      activity()
+        .getByRole("link", { name: `打开讨论 ${thread.title}` })
+        .getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/threads/thr_source");
+    expect(
+      activity()
+        .getByRole("link", { name: "打开决策 新结论" })
+        .getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/decisions/dec_new");
+    fireEvent.focus(window);
+    await screen.findByText("受限对象 1");
+    expect(activity().queryByText(thread.title, { exact: false })).toBeNull();
+    expect(activity().getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("opens the subjects of ticket history pages and drops older links when the page changes", async () => {
+    const created: CollaborationTimelineItem = {
+      id: "evt_create",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "ticket.created",
       status: "open",
-      statusRevision: 1,
-      createdAt: now,
-      updatedAt: now,
+      subjects: [
+        {
+          visibility: "readable",
+          entity: {
+            ref: proposedDecision.ref,
+            title: proposedDecision.question,
+          },
+        },
+      ],
+    };
+    const unlinked: CollaborationTimelineItem = {
+      id: "evt_unlink",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "ticket.discussion-unlinked",
+      relationState: "removed",
+      subjects: [
+        {
+          visibility: "readable",
+          entity: { ref: thread.ref, title: thread.title },
+        },
+      ],
+    };
+    const loadTicketTimeline = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [unlinked], nextCursor: "earlier" })
+      .mockResolvedValueOnce({ items: [created], nextCursor: null })
+      .mockResolvedValue({ items: [], nextCursor: null });
+    renderPage(
+      "ticket",
+      ticket.current.ref.id,
+      testClient({
+        loadView: vi.fn().mockResolvedValue(ticket),
+        loadTicketTimeline,
+      }),
+    );
+    await screen.findByRole("heading", { name: ticket.current.title });
+    const history = activity();
+    expect(
+      (
+        await history.findByRole("link", { name: `打开讨论 ${thread.title}` })
+      ).getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/threads/thr_source");
+    expect(history.getByText(/已解除执行讨论/)).toBeTruthy();
+    fireEvent.click(history.getByRole("button", { name: "查看更早的历史" }));
+    expect(
+      (
+        await history.findByRole("link", {
+          name: `打开决策 ${proposedDecision.question}`,
+        })
+      ).getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/decisions/dec_choice");
+    expect(history.queryByText(thread.title, { exact: false })).toBeNull();
+    fireEvent.focus(window);
+    await screen.findByText(
+      "当前尚无已投影 Activity；权威对象与来源关系仍由数据库保存。",
+    );
+    expect(activity().queryByRole("link")).toBeNull();
+  });
+
+  it.each([
+    {
+      sourceID: "msg_origin",
+      threadID: null,
+      readable: true,
+      href: "/workspaces/wrk_main/channels/chn_team?message=msg_origin",
     },
-    capabilities: { changeStatus: false, createDocument: true },
-    relations: [],
-    timeline: [],
-  };
+    {
+      sourceID: "msg_origin",
+      threadID: "thr_reply",
+      readable: true,
+      href: "/workspaces/wrk_main/threads/thr_reply?message=msg_origin",
+    },
+    { sourceID: "msg_other", threadID: null, readable: true, href: null },
+    { sourceID: null, threadID: null, readable: true, href: null },
+    { sourceID: "msg_origin", threadID: null, readable: false, href: null },
+  ])(
+    "links only the readable creation message with a matching location ($sourceID, $threadID, $readable)",
+    async ({ sourceID, threadID, readable, href }) => {
+      const sourceMessage = sourceID
+        ? { messageID: sourceID, channelID: "chn_team", threadID }
+        : null;
+      const subject = readable
+        ? {
+            visibility: "readable",
+            entity: {
+              ref: { type: "message", id: "msg_origin" },
+              title: "Message",
+            },
+          }
+        : { visibility: "restricted" };
+      const loadTicketTimeline = vi.fn().mockResolvedValue({
+        items: [
+          {
+            id: "evt_original",
+            activityType: "ticket.created",
+            occurredAt: now,
+            actor: thread.createdBy,
+            status: "open",
+            subjects: [subject],
+          },
+        ],
+        nextCursor: null,
+      });
+      renderPage(
+        "ticket",
+        ticket.current.ref.id,
+        testClient({
+          loadView: vi.fn().mockResolvedValue({ ...ticket, sourceMessage }),
+          loadTicketTimeline,
+        }),
+      );
+      await screen.findByText("ticket.created");
+      if (href)
+        expect(
+          activity()
+            .getByRole("link", { name: "打开原消息" })
+            .getAttribute("href"),
+        ).toBe(href);
+      else {
+        expect(activity().queryByRole("link")).toBeNull();
+        expect(
+          activity().getByText(readable ? "Message" : "受限对象 1"),
+        ).toBeTruthy();
+      }
+    },
+  );
+});
+
+describe("creating a document from a Ticket", () => {
   const relationPage = (title: string) => ({
     items: [
       {

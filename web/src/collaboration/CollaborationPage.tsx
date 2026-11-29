@@ -45,6 +45,7 @@ import {
   type CollaborationView,
   type DecisionCurrent,
   type ThreadCurrent,
+  type VisibleEntity,
   type ProposeDecisionOutcome,
   type CreateTicketOutcome,
 } from "./api";
@@ -644,6 +645,7 @@ function CollaborationPageContent({
             {entityType === "ticket" ? (
               <TicketHistory
                 client={client}
+                sourceMessage={sourceMessage}
                 workspaceID={workspaceID}
                 ticketID={entityID}
                 onSessionExpired={onSessionExpired}
@@ -962,12 +964,14 @@ function TicketHistory({
   client,
   workspaceID,
   ticketID,
+  sourceMessage,
   onSessionExpired,
   onUnavailable,
 }: {
   client: CollaborationClient;
   workspaceID: string;
   ticketID: string;
+  sourceMessage: CollaborationView["sourceMessage"];
   onSessionExpired: () => void;
   onUnavailable: () => void;
 }) {
@@ -1008,7 +1012,11 @@ function TicketHistory({
   if (!page) return <p role="status">正在读取工单历史…</p>;
   return (
     <>
-      <TimelineList workspaceID={workspaceID} timeline={page.items} />
+      <TimelineList
+        workspaceID={workspaceID}
+        timeline={page.items}
+        sourceMessage={sourceMessage}
+      />
       {hasPrevious && (
         <button type="button" onClick={refresh}>
           返回最新历史
@@ -1026,9 +1034,11 @@ function TicketHistory({
 function TimelineList({
   workspaceID,
   timeline,
+  sourceMessage,
 }: {
   workspaceID: string;
   timeline: readonly CollaborationTimelineItem[];
+  sourceMessage?: CollaborationView["sourceMessage"];
 }) {
   if (timeline.length === 0) {
     return (
@@ -1072,17 +1082,22 @@ function TimelineList({
                           ? `${item.supersession.side === "superseded" ? "已被替代" : "替代了旧结论"}（版本 ${item.supersession.fromRevision} → ${item.supersession.toRevision}）`
                           : item.status}
           </span>
-          <SubjectSummary subjects={item.subjects} />
-          {item.subjects.map((subject) =>
-            subject.visibility === "readable" &&
-            subject.entity.ref.type === "component" ? (
-              <a
-                key={subject.entity.ref.id}
-                href={componentPagePath(workspaceID, subject.entity.ref.id)}
-              >
-                打开组件 {subject.entity.title}
-              </a>
-            ) : null,
+          {item.subjects.map((subject, index) =>
+            subject.visibility === "restricted" ? (
+              <p key={index}>受限对象 {index + 1}</p>
+            ) : (
+              <p key={subject.entity.ref.id}>
+                <ActivitySubject
+                  workspaceID={workspaceID}
+                  entity={subject.entity}
+                  sourceMessage={
+                    item.activityType === "ticket.created"
+                      ? sourceMessage
+                      : undefined
+                  }
+                />
+              </p>
+            ),
           )}
         </li>
       ))}
@@ -1090,25 +1105,34 @@ function TimelineList({
   );
 }
 
-function SubjectSummary({
-  subjects,
+function ActivitySubject({
+  workspaceID,
+  entity: { ref, title },
+  sourceMessage,
 }: {
-  subjects: CollaborationTimelineItem["subjects"];
+  workspaceID: string;
+  entity: VisibleEntity;
+  sourceMessage?: CollaborationView["sourceMessage"];
 }) {
-  if (subjects.length === 0) {
-    return null;
+  if (ref.type === "message" && sourceMessage?.messageID === ref.id) {
+    const href = executionMessageLink(workspaceID, sourceMessage);
+    if (href) return <a href={href}>打开原消息</a>;
   }
-  return (
-    <p>
-      {subjects
-        .map((subject, index) =>
-          subject.visibility === "restricted"
-            ? `受限对象 ${index + 1}`
-            : subject.entity.title,
-        )
-        .join(" · ")}
-    </p>
-  );
+  if (ref.type === "component") {
+    return (
+      <a href={componentPagePath(workspaceID, ref.id)}>打开组件 {title}</a>
+    );
+  }
+  if (ref.type === "thread" || ref.type === "decision") {
+    const href = collaborationPagePath(workspaceID, ref.type, ref.id);
+    if (href)
+      return (
+        <a href={href}>
+          打开{ref.type === "thread" ? "讨论" : "决策"} {title}
+        </a>
+      );
+  }
+  return title;
 }
 
 function CreatedObjectLink({
