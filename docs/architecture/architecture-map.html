@@ -172,7 +172,7 @@
 <script type="application/json" id="map-data">
 {
   "reviewed": "2026-11-29",
-  "baseline": "2a8a54c",
+  "baseline": "5581b13",
   "statuses": {
     "切片已验": "所述功能或实验已有指向具体环境、场景与结果的技术验证。",
     "已接通": "正式实现已有入口，验证范围沿节点所列合同或实现说明查阅。",
@@ -247,7 +247,7 @@
     {"id": "trace", "parent": "context", "title": "从 Thread 追溯交付", "status": "切片已验", "stage": "M4", "note": "从原讨论按三类来源查找工单，逐跳读取人工关联的 CI Run 与已有 staging 部署。合成场景已验证分层分页和授权。", "upstream": ["discussion", "ticket-build", "deployment-read"], "sources": {"从原讨论追踪工单、构建与部署技术验收": "../status/reviews/2026-11-15-thread-delivery-trace.md", "Ticket Activity 历史分页技术验收": "../status/reviews/2026-11-23-ticket-activity-pagination.md"}},
     {"id": "markdown", "parent": "documents", "title": "正式 Markdown Document", "status": "切片已验", "stage": "M0.5 / M5", "note": "从 Ticket 建立 Project 文档，使用服务端 goldmark 解析。正文、预览、来源与版本按当前权限读取。", "upstream": ["ticket-origin", "access"], "sources": {"最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md", "ADR-0028：最小 Markdown Document 与不可变版本": "../adr/0028-minimal-markdown-document.md"}},
     {"id": "document-list", "parent": "markdown", "title": "项目文档列表与双向翻页", "status": "切片已验", "stage": "M0.5 / M1", "note": "成员按项目浏览文档，返回上一页时按当前读权重新读取标题和版本。已验证三页往返与撤权清空。", "upstream": ["markdown", "discovery"], "sources": {"项目文档分页验收": "../status/reviews/2026-11-29-project-document-pagination.md", "项目文档读取合同": "../adr/0028-minimal-markdown-document.md"}},
-    {"id": "revision", "parent": "markdown", "title": "保存冲突、版本与恢复", "status": "切片已验", "stage": "M0.5 / M5", "note": "显式保存检查 revision，冲突进入处理路径。恢复追加新版本，原历史可读，备份保留不可变版本。", "upstream": ["postgres"], "sources": {"最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md", "ADR-0028：最小 Markdown Document 与不可变版本": "../adr/0028-minimal-markdown-document.md"}},
+    {"id": "revision", "parent": "markdown", "title": "保存冲突、版本与恢复", "status": "切片已验", "stage": "M0.5 / M5", "note": "历史版本按当前读权双向翻页。对比所选版本与当前版本后确认恢复，基线冲突时重新确认。恢复追加新版本，备份保留不可变历史。", "upstream": ["postgres"], "sources": {"版本历史分页与恢复验收": "../status/reviews/2026-11-29-document-revision-pagination.md", "最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md", "ADR-0028：最小 Markdown Document 与不可变版本": "../adr/0028-minimal-markdown-document.md"}},
     {"id": "ime", "parent": "markdown", "title": "正式页面原生中文 IME", "status": "暂缓", "stage": "M0.5 验收", "note": "正式 Document 的组合输入、候选确认、Enter 与保存读回待真人实测。实验编辑器已有的输入证据仅适用于实验。", "upstream": ["markdown"], "sources": {"RadishNexus 当前状态": "../status/current.md", "最小 Markdown Document 实施与验收": "../status/reviews/2026-09-26-markdown-document.md"}},
     {"id": "editor", "parent": "documents", "title": "结构化编辑器选型", "status": "部分交付", "stage": "M0 预研 / M5", "note": "阶段 A 在实验目录对照两种编辑器。Tiptap / ProseMirror 为后续候选，正式 Web 继续使用 Markdown。", "upstream": [], "sources": {"Document editor 可丢弃实验": "../../experiments/document-editor/README.md", "ADR-0021：Document 正文、编辑器与协同分层": "../adr/0021-document-editor-and-collaboration-foundation.md"}},
     {"id": "collab-doc", "parent": "documents", "title": "多人协作、评论与提及", "status": "规划", "stage": "M5", "note": "多人编辑、评论、文档跨对象引用和故障恢复待正式协议。Yjs / CRDT 阶段 B 已延后。", "upstream": ["editor", "access"], "sources": {"ADR-0021：Document 正文、编辑器与协同分层": "../adr/0021-document-editor-and-collaboration-foundation.md", "RadishNexus 产品路线图": "../roadmap.md"}},

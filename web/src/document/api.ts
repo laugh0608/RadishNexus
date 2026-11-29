@@ -472,14 +472,24 @@ export const documentClient = {
   read: (w: string, id: string, signal?: AbortSignal) =>
     request(
       `${base(w)}/documents/${encodeURIComponent(id)}/nexus-view`,
-      parseDocument,
+      (value) => {
+        const view = parseDocument(value);
+        if (view.current.ref.id !== id)
+          throw new TypeError("当前文档与请求不符");
+        return view;
+      },
       undefined,
       signal,
     ),
   revision: (w: string, id: string, n: number, signal?: AbortSignal) =>
     request(
       `${base(w)}/documents/${encodeURIComponent(id)}/revisions/${n}`,
-      parseRevision,
+      (value) => {
+        const version = parseRevision(value);
+        if (version.ref.id !== id || version.revision !== n)
+          throw new TypeError("历史版本与请求不符");
+        return version;
+      },
       undefined,
       signal,
     ),

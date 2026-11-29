@@ -13,6 +13,8 @@ import {
   parseView,
   type DocumentClient,
   type DocumentView,
+  type HistoryItem,
+  type Page,
 } from "./api";
 import { MarkdownView } from "./MarkdownView";
 const view = (revision = 1): DocumentView => ({
@@ -350,6 +352,200 @@ describe("Document workbench", () => {
       ),
     );
     confirm.mockRestore();
+  });
+});
+
+describe("document history pagination", () => {
+  const page = (n: number, cursor: string | null): Page<HistoryItem> => ({
+    items: [view(n).current],
+    next_cursor: cursor,
+  });
+  const button = (name: string) => screen.getByRole("button", { name });
+  async function open(client: DocumentClient, onExpired = noop) {
+    render(
+      <DocumentPage
+        workspaceID="wrk_test"
+        documentID="doc_test"
+        client={client}
+        onSessionExpired={onExpired}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "版本历史" }));
+  }
+
+  it("rereads the newer page, clears the prior comparison and retries only the confirmed restore", async () => {
+    const client = mockClient();
+    client.read = vi.fn().mockResolvedValue(view(3));
+    client.history = vi
+      .fn()
+      .mockResolvedValueOnce(page(3, "older_2"))
+      .mockResolvedValueOnce(page(2, "older_1"))
+      .mockResolvedValueOnce(page(1, null))
+      .mockResolvedValueOnce(page(2, "older_1"));
+    client.revision = vi.fn(async (_w, _d, n) => view(n).current);
+    client.restore = vi
+      .fn()
+      .mockRejectedValueOnce(new DocumentError("结果未知"))
+      .mockResolvedValue({ ref: view().current.ref, applied_revision: 4 });
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    try {
+      await open(client);
+      await screen.findByText("第 1 页");
+      expect(button("较新版本").hasAttribute("disabled")).toBe(true);
+      fireEvent.click(button("更早版本"));
+      await screen.findByText("第 2 页");
+      fireEvent.click(button("更早版本"));
+      await screen.findByText("第 3 页");
+      expect(button("更早版本").hasAttribute("disabled")).toBe(true);
+      fireEvent.click(button("版本 1 · 标题 1"));
+      await screen.findByRole("region", { name: "历史版本" });
+      fireEvent.click(button("较新版本"));
+      expect(screen.queryByRole("region", { name: "历史版本" })).toBeNull();
+      await screen.findByText("第 2 页");
+      expect(
+        vi.mocked(client.history).mock.calls.map((call) => call[2]),
+      ).toEqual([undefined, "older_2", "older_1", "older_2"]);
+      expect(client.restore).not.toHaveBeenCalled();
+      fireEvent.click(button("版本 2 · 标题 2"));
+      const restore = await screen.findByRole("button", {
+        name: "确认恢复为新版本",
+      });
+      fireEvent.click(restore);
+      expect(client.restore).not.toHaveBeenCalled();
+      fireEvent.click(restore);
+      await screen.findByText("结果未知");
+      expect(confirm).toHaveBeenLastCalledWith(
+        "以当前版本 3 为基础，将版本 2 的内容恢复为新版本？",
+      );
+      expect(button("较新版本").hasAttribute("disabled")).toBe(true);
+      expect(button("更早版本").hasAttribute("disabled")).toBe(true);
+      fireEvent.click(button("重试原操作"));
+      await waitFor(() => expect(client.restore).toHaveBeenCalledTimes(2));
+      const calls = vi.mocked(client.restore).mock.calls;
+      expect(calls[0]).toEqual([
+        "wrk_test",
+        "doc_test",
+        expect.objectContaining({
+          base_revision: 3,
+          restore_revision: 2,
+          confirmed: true,
+        }),
+      ]);
+      expect(calls[1]).toEqual(calls[0]);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("recovers the requested page after a transient error without losing its way back", async () => {
+    const client = mockClient();
+    client.history = vi
+      .fn()
+      .mockResolvedValueOnce(page(3, "older"))
+      .mockRejectedValueOnce(new DocumentError("读取中断"))
+      .mockResolvedValueOnce(page(2, null))
+      .mockResolvedValueOnce(page(3, "older"));
+    await open(client);
+    fireEvent.click(await screen.findByRole("button", { name: "更早版本" }));
+    await screen.findByRole("alert");
+    fireEvent.click(button("重试本页历史"));
+    await screen.findByText("第 2 页");
+    expect(screen.queryByText("读取中断")).toBeNull();
+    fireEvent.click(button("较新版本"));
+    await screen.findByText("第 1 页");
+    expect(vi.mocked(client.history).mock.calls.map((call) => call[2])).toEqual(
+      [undefined, "older", "older", undefined],
+    );
+  });
+
+  it.each([401, 403, 404])(
+    "clears document and history on a denied page retry (%i)",
+    async (status) => {
+      const client = mockClient(),
+        expired = vi.fn();
+      client.history = vi
+        .fn()
+        .mockResolvedValueOnce(page(3, "older_2"))
+        .mockResolvedValueOnce(page(2, "older_1"))
+        .mockResolvedValueOnce(page(1, null))
+        .mockRejectedValueOnce(new DocumentError("读取中断"))
+        .mockRejectedValueOnce(new DocumentError("失去读权", status));
+      await open(client, expired);
+      fireEvent.click(await screen.findByRole("button", { name: "更早版本" }));
+      await screen.findByText("第 2 页");
+      fireEvent.click(button("更早版本"));
+      await screen.findByText("第 3 页");
+      fireEvent.click(button("较新版本"));
+      await screen.findByText("读取中断");
+      expect(
+        screen.queryByRole("button", { name: "版本 1 · 标题 1" }),
+      ).toBeNull();
+      fireEvent.click(button("重试本页历史"));
+      await screen.findByRole("heading", { name: "文档不可用" });
+      expect(screen.queryByText("正文 1")).toBeNull();
+      expect(screen.queryByRole("region", { name: "版本历史" })).toBeNull();
+      expect(
+        vi
+          .mocked(client.history)
+          .mock.calls.slice(-2)
+          .map((call) => call[2]),
+      ).toEqual(["older_2", "older_2"]);
+      expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+    },
+  );
+
+  it("rechecks access after restoration even if a history request was already in progress", async () => {
+    const client = mockClient();
+    let finish!: (data: Page<HistoryItem>) => void;
+    client.history = vi.fn().mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          finish = done;
+        }),
+    );
+    client.read = vi
+      .fn()
+      .mockResolvedValueOnce(view())
+      .mockRejectedValueOnce(new DocumentError("不可访问", 404));
+    await open(client);
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    await act(async () => finish(page(1, null)));
+    await screen.findByRole("heading", { name: "文档不可用" });
+    expect(
+      screen.queryByRole("button", { name: "版本 1 · 标题 1" }),
+    ).toBeNull();
+  });
+
+  it("rejects a different document or revision before showing the comparison", async () => {
+    const payload = view(2).current;
+    const fetch = vi.spyOn(globalThis, "fetch");
+    try {
+      for (const value of [
+        { ...payload, revision: 3 },
+        { ...payload, ref: { type: "document", id: "doc_other" } },
+      ]) {
+        fetch.mockResolvedValueOnce(Response.json({ data: value }));
+        await expect(
+          documentClient.revision("wrk_test", "doc_test", 2),
+        ).rejects.toThrow("响应不符合文档协议");
+      }
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          data: {
+            ...view(2),
+            current: { ...payload, ref: { type: "document", id: "doc_other" } },
+          },
+        }),
+      );
+      await expect(documentClient.read("wrk_test", "doc_test")).rejects.toThrow(
+        "响应不符合文档协议",
+      );
+    } finally {
+      fetch.mockRestore();
+    }
   });
 });
 

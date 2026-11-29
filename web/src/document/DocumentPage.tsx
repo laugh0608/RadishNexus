@@ -96,6 +96,12 @@ function DocumentSources({
   );
 }
 
+type HistoryPage = {
+  cursors: readonly (string | undefined)[];
+  page?: Page<HistoryItem>;
+  error?: string;
+};
+
 export function DocumentPage({
   workspaceID,
   documentID,
@@ -118,7 +124,7 @@ export function DocumentPage({
     [denied, setDenied] = useState(false),
     [conflict, setConflict] = useState(false);
   const [preview, setPreview] = useState<View | null>(null),
-    [history, setHistory] = useState<Page<HistoryItem> | null>(null),
+    [history, setHistory] = useState<HistoryPage | null>(null),
     [selected, setSelected] = useState<Revision | null>(null);
   const [informationOpen, setInformationOpen] = useState(false);
   const informationButton = useRef<HTMLButtonElement>(null);
@@ -130,7 +136,7 @@ export function DocumentPage({
     if (informationOpen) informationPanel.current?.focus();
   }, [informationOpen]);
   useEffect(() => {
-    if (history) historyHeading.current?.focus();
+    if (history?.page) historyHeading.current?.focus();
   }, [history]);
   useEffect(() => {
     if (editing) titleInput.current?.focus();
@@ -150,6 +156,7 @@ export function DocumentPage({
     generation = useRef(0),
     draftChanged = useRef(false),
     busyRef = useRef(false),
+    refreshAfterAction = useRef(false),
     previewRequest = useRef<AbortController | null>(null);
   const dirty =
     editing &&
@@ -213,8 +220,13 @@ export function DocumentPage({
     mounted.current = true;
     void load();
     const focus = () => {
-      if (!busyRef.current) void load();
+      if (busyRef.current) refreshAfterAction.current = true;
+      else void load();
     };
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) focus();
+    };
+    window.addEventListener("pageshow", restored);
     window.addEventListener("focus", focus);
     const visible = () => {
       if (document.visibilityState === "visible") focus();
@@ -222,6 +234,8 @@ export function DocumentPage({
     document.addEventListener("visibilitychange", visible);
     return () => {
       mounted.current = false;
+      refreshAfterAction.current = false;
+      window.removeEventListener("pageshow", restored);
       window.removeEventListener("focus", focus);
       document.removeEventListener("visibilitychange", visible);
     };
@@ -237,7 +251,13 @@ export function DocumentPage({
       fail(e);
     } finally {
       busyRef.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        if (refreshAfterAction.current) {
+          refreshAfterAction.current = false;
+          void load();
+        }
+      }
     }
   };
   const write = async (kind: "save" | "restore") =>
@@ -262,14 +282,14 @@ export function DocumentPage({
               },
       };
       setPending(operation);
-      generation.current++;
+      const ticket = ++generation.current;
       try {
         const result = await client[operation.kind](
           workspaceID,
           documentID,
           operation.input,
         );
-        if (!mounted.current) return;
+        if (!mounted.current || ticket !== generation.current) return;
         setPending(null);
         setEditing(false);
         setConflict(false);
@@ -280,6 +300,7 @@ export function DocumentPage({
         setNotice(`已保存版本 ${result.applied_revision}，正在读取当前版本。`);
         await load();
       } catch (e) {
+        if (!mounted.current || ticket !== generation.current) return;
         if (
           e instanceof DocumentError &&
           e.status !== undefined &&
@@ -294,15 +315,29 @@ export function DocumentPage({
         throw e;
       }
     });
-  const loadHistory = (cursor?: string) =>
+  const loadHistory = (cursors: HistoryPage["cursors"] = [undefined]) =>
     act(async () => {
       const ticket = generation.current;
-      const result = await client.history(workspaceID, documentID, cursor);
-      if (mounted.current && ticket === generation.current) setHistory(result);
+      setHistory({ cursors });
+      setSelected(null);
+      try {
+        const page = await client.history(
+          workspaceID,
+          documentID,
+          cursors.at(-1),
+        );
+        if (mounted.current && ticket === generation.current)
+          setHistory({ cursors, page });
+      } catch (e) {
+        if (!mounted.current || ticket !== generation.current) return;
+        if (revoked(e)) throw e;
+        setHistory({ cursors, error: message(e) });
+      }
     });
   const readHistory = (n: number) =>
     act(async () => {
       const ticket = generation.current;
+      setSelected(null);
       const result = await client.revision(workspaceID, documentID, n);
       if (mounted.current && ticket === generation.current) setSelected(result);
     });
@@ -602,36 +637,78 @@ export function DocumentPage({
                 <h2 ref={historyHeading} tabIndex={-1}>
                   版本历史
                 </h2>
-                <ol>
-                  {history.items.map((item) => (
-                    <li key={item.revision}>
+                {history.page ? (
+                  <>
+                    <ol>
+                      {history.page.items.map((item) => (
+                        <li key={item.revision}>
+                          <button
+                            type="button"
+                            disabled={busy || pending !== null}
+                            onClick={() => void readHistory(item.revision)}
+                          >
+                            版本 {item.revision} · {item.title}
+                          </button>
+                          <span>
+                            {" "}
+                            {item.created_by.id} ·{" "}
+                            {new Date(item.created_at).toLocaleString()}
+                            {item.restored_from_revision
+                              ? ` · 恢复自版本 ${item.restored_from_revision}`
+                              : ""}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                    <nav
+                      className="discovery-pagination"
+                      aria-label="版本历史分页"
+                    >
                       <button
                         type="button"
-                        disabled={busy || pending !== null}
-                        onClick={() => void readHistory(item.revision)}
+                        disabled={
+                          busy ||
+                          pending !== null ||
+                          history.cursors.length === 1
+                        }
+                        onClick={() =>
+                          void loadHistory(history.cursors.slice(0, -1))
+                        }
                       >
-                        版本 {item.revision} · {item.title}
+                        较新版本
                       </button>
-                      <span>
-                        {" "}
-                        {item.created_by.id} ·{" "}
-                        {new Date(item.created_at).toLocaleString()}
-                        {item.restored_from_revision
-                          ? ` · 恢复自版本 ${item.restored_from_revision}`
-                          : ""}
+                      <span aria-live="polite">
+                        第 {history.cursors.length} 页
                       </span>
-                    </li>
-                  ))}
-                </ol>
-                <button
-                  type="button"
-                  disabled={busy || pending !== null || !history.next_cursor}
-                  onClick={() =>
-                    void loadHistory(history.next_cursor ?? undefined)
-                  }
-                >
-                  更早版本
-                </button>
+                      <button
+                        type="button"
+                        disabled={
+                          busy || pending !== null || !history.page.next_cursor
+                        }
+                        onClick={() => {
+                          const after = history.page?.next_cursor;
+                          if (after)
+                            void loadHistory([...history.cursors, after]);
+                        }}
+                      >
+                        更早版本
+                      </button>
+                    </nav>
+                  </>
+                ) : history.error !== undefined ? (
+                  <>
+                    <p role="alert">{history.error}</p>
+                    <button
+                      type="button"
+                      disabled={busy || pending !== null}
+                      onClick={() => void loadHistory(history.cursors)}
+                    >
+                      重试本页历史
+                    </button>
+                  </>
+                ) : (
+                  <p role="status">正在读取版本历史…</p>
+                )}
               </section>
             ) : null}
             {selected ? (
@@ -658,7 +735,7 @@ export function DocumentPage({
                   onClick={() => {
                     if (
                       window.confirm(
-                        `将版本 ${selected.revision} 的内容恢复为新版本？`,
+                        `以当前版本 ${view.current.revision} 为基础，将版本 ${selected.revision} 的内容恢复为新版本？`,
                       )
                     )
                       void write("restore");
