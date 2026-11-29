@@ -186,7 +186,7 @@ function BuildPicker({
       <button type="button" onClick={() => setComponent(null)}>
         更换组件
       </button>
-      <BuildCandidates
+      <ComponentRunList
         key={component.id}
         workspace={workspace}
         component={component.id}
@@ -213,34 +213,52 @@ function BuildPicker({
   );
 }
 
-function BuildCandidates({
+export function ComponentRunList({
   workspace,
   component,
   onSessionExpired,
   onSelect,
+  onUnavailable,
 }: Omit<Scope, "ticket"> & {
   component: string;
-  onSelect: (build: BuildCandidate) => void;
+  onSelect?: (build: BuildCandidate) => void;
+  onUnavailable?: () => void;
 }) {
   const load = useCallback(
     (after: string | undefined, signal: AbortSignal) =>
       ciRunTraceClient.candidates(workspace, component, after, signal),
     [workspace, component],
   );
-  const runs = usePage(load, onSessionExpired);
+  const runs = usePage(load, onSessionExpired, {
+    onUnavailable,
+    refreshOnRestore: true,
+  });
   return (
-    <TraceList
-      state={runs}
-      empty="该组件暂无可选构建。"
-      row={(run) => (
-        <>
-          <button type="button" onClick={() => onSelect(run)}>
-            选择 {run.id}
-          </button>
-          <BuildDetails build={run} />
-        </>
+    <>
+      {!onSelect && (
+        <button type="button" onClick={runs.refresh}>
+          刷新构建列表
+        </button>
       )}
-    />
+      <TraceList
+        state={runs}
+        empty={
+          onSelect ? "该组件暂无可选构建。" : "该组件暂无可读的已完成构建。"
+        }
+        row={(run) => (
+          <>
+            {onSelect ? (
+              <button type="button" onClick={() => onSelect(run)}>
+                选择 {run.id}
+              </button>
+            ) : (
+              <a href={ciRunPagePath(workspace, run.id)!}>{run.id}</a>
+            )}
+            <BuildDetails build={run} showComponent={!!onSelect} />
+          </>
+        )}
+      />
+    </>
   );
 }
 
@@ -271,10 +289,17 @@ function BuildHistory({ workspace, ticket, onSessionExpired }: Scope) {
   );
 }
 
-function BuildDetails({ build }: { build: BuildCandidate }) {
+function BuildDetails({
+  build,
+  showComponent = true,
+}: {
+  build: BuildCandidate;
+  showComponent?: boolean;
+}) {
   return (
     <p>
-      {build.component.name} · {buildStatusLabels[build.status]} ·{" "}
+      {showComponent && `${build.component.name} · `}
+      {buildStatusLabels[build.status]} ·{" "}
       <time dateTime={build.completedAt}>
         {new Date(build.completedAt).toLocaleString()}
       </time>

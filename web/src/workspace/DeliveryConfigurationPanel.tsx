@@ -357,7 +357,7 @@ export function StagingEnvironmentPage(
         <ObjectDetail
           {...props}
           kind="environment"
-          stagingPage
+          standalone
           id={props.environmentID}
           client={props.client ?? deliveryConfigurationClient}
           onUnavailable={deny}
@@ -370,9 +370,10 @@ export function StagingEnvironmentPage(
 export function ObjectDetail(
   props: Context & {
     id: string;
+    standalone?: boolean;
     onUnavailable: () => void;
   } & (
-      | { kind: "environment"; stagingPage?: boolean }
+      | { kind: "environment" }
       | {
           kind: "component";
           onOpenRepository: (id: string) => void;
@@ -388,12 +389,13 @@ export function ObjectDetail(
     revision: number;
   }>({ revision: -1 });
   const [revision, setRevision] = useState(0);
-  const stagingPage = kind === "environment" && props.stagingPage === true;
+  const standalone = props.standalone === true;
+  const stagingPage = standalone && kind === "environment";
   const [suspended, setSuspended] = useState(false);
   useEffect(() => {
     const refresh = () => setRevision((r) => r + 1);
     window.addEventListener("focus", refresh);
-    if (!stagingPage) return () => window.removeEventListener("focus", refresh);
+    if (!standalone) return () => window.removeEventListener("focus", refresh);
     const pause = () => setSuspended(true);
     const resume = () => {
       setSuspended(false);
@@ -412,7 +414,7 @@ export function ObjectDetail(
       window.removeEventListener("pagehide", pause);
       window.removeEventListener("pageshow", restored);
     };
-  }, [stagingPage]);
+  }, [standalone]);
   useEffect(() => {
     if (suspended) return;
     const controller = new AbortController();
@@ -496,11 +498,11 @@ export function ObjectDetail(
       )}
     </section>
   );
-  if (!stagingPage) return detail;
+  if (!standalone) return detail;
   const checking = suspended || revision !== state.revision;
   return (
     <>
-      {checking && <p role="status">正在确认环境访问权限…</p>}
+      {checking && <p role="status">正在确认访问权限…</p>}
       <div hidden={checking}>{detail}</div>
     </>
   );

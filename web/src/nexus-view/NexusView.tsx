@@ -1,5 +1,7 @@
 import { CheckoutSource } from "./CheckoutSource";
 import { environmentPagePath } from "../workspace/delivery-configuration-api";
+import { componentPagePath } from "../collaboration/ticket-component-api";
+import { validConfigurationID } from "../workspace/api";
 import type {
   CIRunNexusCurrent,
   DecisionNexusCurrent,
@@ -168,6 +170,14 @@ function CIRunCurrentCard({
   current: CIRunNexusCurrent;
   workspaceID?: string;
 }) {
+  const componentID = current.component.entityRef.slice(
+    "entity://component/".length,
+  );
+  const href =
+    validConfigurationID(workspaceID, "wrk_") &&
+    validConfigurationID(componentID, "cmp_")
+      ? componentPagePath(workspaceID, componentID)
+      : null;
   return (
     <article
       className="current-card current-card--ci-run"
@@ -189,6 +199,7 @@ function CIRunCurrentCard({
             label="Component"
             title={current.component.name}
             entityRef={current.component.entityRef}
+            href={href}
           />
           <EntityStamp entityRef={current.entityRef} />
         </div>

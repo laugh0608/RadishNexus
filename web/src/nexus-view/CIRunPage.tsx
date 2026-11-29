@@ -22,12 +22,15 @@ export function CIRunPage({
   const [state, setState] = useState<NexusViewState>({ status: "loading" });
   const [requestKey, setRequestKey] = useState(0);
   useEffect(() => {
-    let controller: AbortController;
-    const refresh = () => {
+    let controller: AbortController | undefined;
+    const forget = () => {
       controller?.abort();
+      setState({ status: "loading" });
+    };
+    const refresh = () => {
+      forget();
       const current = new AbortController();
       controller = current;
-      setState({ status: "loading" });
       void load(workspaceID, ciRunID, current.signal).then(
         (data) => {
           if (!current.signal.aborted) setState({ status: "ready", data });
@@ -48,11 +51,21 @@ export function CIRunPage({
         },
       );
     };
+    const visibility = () => (document.hidden ? forget() : refresh());
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
     refresh();
     window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", forget);
+    window.addEventListener("pageshow", restored);
     return () => {
-      controller.abort();
+      controller?.abort();
       window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", forget);
+      window.removeEventListener("pageshow", restored);
     };
   }, [workspaceID, ciRunID, load, onSessionExpired, requestKey]);
   return (

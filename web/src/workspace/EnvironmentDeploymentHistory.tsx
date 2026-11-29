@@ -1,5 +1,4 @@
-import { useCallback, useEffect } from "react";
-import { AuthRequestError } from "../auth/api";
+import { useCallback } from "react";
 import { TraceList } from "../collaboration/TicketCIRuns";
 import { deploymentNexusViewPagePath } from "../nexus-view/api";
 import { ciRunPagePath } from "../nexus-view/ci-run-api";
@@ -21,46 +20,23 @@ export function EnvironmentDeploymentHistory({
   onUnavailable: () => void;
 }) {
   const load = useCallback(
-    async (after: string | undefined, signal: AbortSignal) => {
-      try {
-        return await ciRunTraceClient.environmentDeployments(
-          workspace,
-          environment,
-          after,
-          signal,
-        );
-      } catch (error) {
-        if (
-          !signal.aborted &&
-          error instanceof AuthRequestError &&
-          (error.status === 403 || error.status === 404)
-        )
-          onUnavailable();
-        throw error;
-      }
-    },
-    [workspace, environment, onUnavailable],
+    (after: string | undefined, signal: AbortSignal) =>
+      ciRunTraceClient.environmentDeployments(
+        workspace,
+        environment,
+        after,
+        signal,
+      ),
+    [workspace, environment],
   );
-  const page = usePage(load, onSessionExpired);
-  const refresh = page.refresh;
-  useEffect(() => {
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) refresh();
-    };
-    const visible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    window.addEventListener("pageshow", restored);
-    document.addEventListener("visibilitychange", visible);
-    return () => {
-      window.removeEventListener("pageshow", restored);
-      document.removeEventListener("visibilitychange", visible);
-    };
-  }, [refresh]);
+  const page = usePage(load, onSessionExpired, {
+    onUnavailable,
+    refreshOnRestore: true,
+  });
   return (
     <section aria-label="部署历史">
       <h5>部署历史</h5>
-      <button type="button" onClick={refresh}>
+      <button type="button" onClick={page.refresh}>
         刷新部署历史
       </button>
       <TraceList

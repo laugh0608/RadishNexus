@@ -82,7 +82,17 @@ export function usePage<
 >(
   load: (after: string | undefined, signal: AbortSignal) => Promise<Page>,
   onSessionExpired: () => void,
-  { refreshOnFocus = true, restartOnCursorConflict = false } = {},
+  {
+    refreshOnFocus = true,
+    restartOnCursorConflict = false,
+    refreshOnRestore = false,
+    onUnavailable,
+  }: {
+    refreshOnFocus?: boolean;
+    restartOnCursorConflict?: boolean;
+    refreshOnRestore?: boolean;
+    onUnavailable?: () => void;
+  } = {},
 ) {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [revision, setRevision] = useState(0);
@@ -113,6 +123,11 @@ export function usePage<
           return;
         }
         if (
+          error instanceof AuthRequestError &&
+          (error.status === 403 || error.status === 404)
+        )
+          onUnavailable?.();
+        if (
           restartOnCursorConflict &&
           cursor &&
           error instanceof AuthRequestError &&
@@ -135,6 +150,7 @@ export function usePage<
     cursor,
     revision,
     onSessionExpired,
+    onUnavailable,
     refresh,
     restartOnCursorConflict,
   ]);
@@ -144,6 +160,21 @@ export function usePage<
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
   }, [refresh, refreshOnFocus]);
+  useEffect(() => {
+    if (!refreshOnRestore) return;
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("pageshow", restored);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("pageshow", restored);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [refresh, refreshOnRestore]);
   const current =
     state.loader === load &&
     state.cursor === cursor &&

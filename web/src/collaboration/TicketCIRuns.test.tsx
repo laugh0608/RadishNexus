@@ -10,7 +10,8 @@ import {
   ciRunTraceClient,
   type TicketRun,
 } from "../nexus-view/ci-run-trace-api";
-import { TicketCIRuns } from "./TicketCIRuns";
+import { ComponentRunList, TicketCIRuns } from "./TicketCIRuns";
+import { AuthRequestError } from "../auth/api";
 
 const run: TicketRun = {
   id: "cir_first",
@@ -29,6 +30,72 @@ const page = (items: TicketRun[], canLink = true) => ({
 afterEach(() => vi.restoreAllMocks());
 
 describe("Ticket build trace", () => {
+  it("browses terminal runs without write controls and rechecks the component on every page", async () => {
+    const load = vi
+      .spyOn(ciRunTraceClient, "candidates")
+      .mockResolvedValueOnce({ items: [run], nextCursor: "next" })
+      .mockResolvedValueOnce({
+        items: [{ ...run, id: "cir_second", status: "canceled" }],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce({ items: [run], nextCursor: "next" })
+      .mockRejectedValueOnce(
+        new AuthRequestError("组件不可读", { status: 404 }),
+      );
+    const deny = vi.fn();
+    render(
+      <ComponentRunList
+        workspace="wrk_test"
+        component="cmp_service"
+        onUnavailable={deny}
+        onSessionExpired={vi.fn()}
+      />,
+    );
+    expect(
+      (await screen.findByRole("link", { name: "cir_first" })).getAttribute(
+        "href",
+      ),
+    ).toBe("/workspaces/wrk_test/ci-runs/cir_first");
+    expect(screen.queryByRole("button", { name: /选择|关联/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(screen.queryByRole("link", { name: "cir_first" })).toBeNull();
+    await screen.findByRole("link", { name: "cir_second" });
+    expect(screen.getByText(/已取消/)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "上一页" }));
+    await screen.findByRole("link", { name: "cir_first" });
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    await waitFor(() => expect(deny).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(
+      load.mock.calls.map(([ws, component, after]) => [ws, component, after]),
+    ).toEqual(
+      [undefined, "next", undefined, undefined].map((after) => [
+        "wrk_test",
+        "cmp_service",
+        after,
+      ]),
+    );
+  });
+  it("keeps selecting a candidate separate from following a run", async () => {
+    vi.spyOn(ciRunTraceClient, "candidates").mockResolvedValue({
+      items: [run],
+      nextCursor: null,
+    });
+    const select = vi.fn();
+    render(
+      <ComponentRunList
+        workspace="wrk_test"
+        component="cmp_service"
+        onSelect={select}
+        onSessionExpired={vi.fn()}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "选择 cir_first" }),
+    );
+    expect(select).toHaveBeenCalledWith(run);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
   it("retries an uncertain unlink with the same operation and exact link", async () => {
     vi.spyOn(ciRunTraceClient, "ticketRuns")
       .mockResolvedValueOnce(page([run]))

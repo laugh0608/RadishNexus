@@ -12,27 +12,47 @@ import { succeededCIRunNexusViewFixture as data } from "./fixture";
 import type { NexusViewData } from "./model";
 const noop = () => {};
 describe("canonical CI Run", () => {
-  it("clears stale content before focus recheck and handles revocation", async () => {
-    const load = vi
-      .fn()
-      .mockResolvedValueOnce(data)
-      .mockRejectedValueOnce(
-        new AuthRequestError("CI Run 不可用", { status: 404 }),
+  it.each(["focus", "pageshow"])(
+    "clears stale content before %s recheck and handles revocation",
+    async (event) => {
+      const load = vi
+        .fn()
+        .mockResolvedValueOnce(data)
+        .mockRejectedValueOnce(
+          new AuthRequestError("CI Run 不可用", { status: 404 }),
+        );
+      render(
+        <CIRunPage
+          workspaceID="wrk_main"
+          ciRunID="cir_build"
+          load={load}
+          onSessionExpired={noop}
+        />,
       );
-    render(
-      <CIRunPage
-        workspaceID="wrk_main"
-        ciRunID="cir_build"
-        load={load}
-        onSessionExpired={noop}
-      />,
-    );
-    await screen.findByRole("heading", { name: "CI Run" });
-    fireEvent(window, new Event("focus"));
-    expect(screen.queryByRole("heading", { name: "CI Run" })).toBeNull();
-    await screen.findByText("CI Run 不可用");
-    expect(screen.queryByText(data.current.component.name)).toBeNull();
-  });
+      await screen.findByRole("heading", { name: "CI Run" });
+      expect(
+        screen
+          .getByRole("link", { name: data.current.component.name })
+          .getAttribute("href"),
+      ).toBe("/workspaces/wrk_main/components/cmp_identity");
+      if (event === "pageshow") {
+        fireEvent(
+          window,
+          new PageTransitionEvent("pagehide", { persisted: true }),
+        );
+        expect(
+          screen.queryByRole("link", { name: data.current.component.name }),
+        ).toBeNull();
+        fireEvent(
+          window,
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
+      } else fireEvent(window, new Event("focus"));
+      expect(screen.queryByRole("heading", { name: "CI Run" })).toBeNull();
+      await screen.findByText("CI Run 不可用");
+      expect(screen.queryByText(data.current.component.name)).toBeNull();
+    },
+  );
   it("ignores aborted responses when a newer refresh finishes and allows retry", async () => {
     let resolve!: (v: NexusViewData) => void;
     const load = vi

@@ -52,6 +52,8 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 staging 环境已有独立详情地址。成员从工作区列表进入环境，打开某次 Deployment 后可点环境名返回。刷新、浏览器前进后退、新标签页及撤权后的旧地址已通过回环 HTTPS 验收。[验收记录](reviews/2026-11-29-staging-environment-deployment-history.md)
 
+同日已接通组件与构建的双向浏览。普通成员可从组件名找到具体 CI Run，查看结果与完成时间，并从构建详情返回所属组件。[组件与构建验收](reviews/2026-11-29-component-ci-run-navigation.md)
+
 下一轮继续从 M0.5 / M1 的 Web 使用缺口选取一个可独立验收的功能，具体顺位待定。真实 Jenkins、外部 staging 整链及真人观察仍沿下节恢复条件推进。
 
 11 月 15 日交付覆盖工单截止日期、消息建单与执行讨论、分类与查找、构建关联及原讨论追溯，并完成核心协作关系分页和 schema 030 升级恢复验证。各实现及证据沿对应 ADR 查阅。 [2026-11-15 提交回顾](reviews/2026-11-15-daily-closeout.md)

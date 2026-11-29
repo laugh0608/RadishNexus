@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { ComponentTickets } from "../collaboration/TicketComponents";
+import { ComponentRunList } from "../collaboration/TicketCIRuns";
 import { componentPagePath } from "../collaboration/ticket-component-api";
 import { ObjectDetail } from "./DeliveryConfigurationPanel";
 import { deliveryConfigurationClient } from "./delivery-configuration-api";
@@ -34,18 +35,30 @@ export function ComponentPage(
           <ObjectDetail
             {...props}
             kind="component"
+            standalone
             id={props.componentID}
             client={deliveryConfigurationClient}
             onUnavailable={revoke}
             onOpenRepository={setRepository}
             componentContent={(value) => (
-              <ComponentTickets
-                workspaceID={props.workspaceID}
-                componentID={value.id}
-                componentName={value.name}
-                onSessionExpired={props.onSessionExpired}
-                onUnavailable={revoke}
-              />
+              <>
+                <section className="configuration-panel" aria-label="组件构建">
+                  <h2>组件构建</h2>
+                  <ComponentRunList
+                    workspace={props.workspaceID}
+                    component={value.id}
+                    onSessionExpired={props.onSessionExpired}
+                    onUnavailable={revoke}
+                  />
+                </section>
+                <ComponentTickets
+                  workspaceID={props.workspaceID}
+                  componentID={value.id}
+                  componentName={value.name}
+                  onSessionExpired={props.onSessionExpired}
+                  onUnavailable={revoke}
+                />
+              </>
             )}
           />
           {repository ? (
