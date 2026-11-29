@@ -19,6 +19,7 @@ export function useTicketDocumentCreation({
   onSessionExpired,
   accessLost,
   onRecheck,
+  onCreated,
   onUnavailable,
 }: {
   workspaceID: string;
@@ -27,6 +28,7 @@ export function useTicketDocumentCreation({
   onSessionExpired: () => void;
   accessLost: boolean;
   onRecheck: () => void;
+  onCreated: () => void;
   onUnavailable: () => void;
 }) {
   const [title, setTitle] = useState(""),
@@ -77,6 +79,7 @@ export function useTicketDocumentCreation({
           body_markdown: body,
           format_version: format,
         };
+        setCreated(null);
         setPending(input);
         const result = await documentClient.create(
           workspaceID,
@@ -86,6 +89,7 @@ export function useTicketDocumentCreation({
         );
         if (controller.signal.aborted) return;
         clearForm(result.ref.id);
+        onCreated();
       } else {
         const view = await documentClient.preview(
           workspaceID,

@@ -703,7 +703,7 @@ it("keeps the authoritative actions available while a relation request fails", a
   renderPage("thread", thread.ref.id, client);
   const found = await screen.findByRole("region", { name: "关联对象" });
   const retry = await within(found).findByRole("button", {
-    name: "重新读取关联",
+    name: "重试本页关联",
   });
   expect(
     screen.getByRole("button", { name: "创建 Proposed Decision" }),
@@ -821,6 +821,107 @@ describe("creating a document from a Ticket", () => {
   }
   afterEach(() => vi.restoreAllMocks());
 
+  it("rereads the current relation page after creation and ignores its earlier response", async () => {
+    const create = vi.spyOn(documentClient, "create").mockResolvedValue({
+      ref: { type: "document", id: "doc_design" },
+      applied_revision: 1,
+    });
+    let finishEarlier!: (page: ReturnType<typeof relationPage>) => void;
+    const loadRelations = vi
+      .fn<CollaborationClient["loadRelations"]>()
+      .mockResolvedValueOnce({
+        ...relationPage("第一页文档"),
+        nextCursor: "second",
+      })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishEarlier = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(relationPage("新文档的服务端标题"));
+    const client = testClient({
+      loadView: vi.fn().mockResolvedValue(ticket),
+      loadRelations,
+    });
+    renderPage("ticket", "tkt_one", client);
+    await fillForm();
+    const list = within(
+      await screen.findByRole("region", { name: "关联对象" }),
+    );
+    fireEvent.click(await list.findByRole("button", { name: "下一页" }));
+    await waitFor(() => expect(loadRelations).toHaveBeenCalledTimes(2));
+    fireEvent.click(button("创建设计文档"));
+    await list.findByText("新文档的服务端标题");
+    const result = screen.getByRole("link", { name: "打开设计文档" });
+    expect(
+      list.getByRole("link", { name: "打开关联文档" }).getAttribute("href"),
+    ).toBe(result.getAttribute("href"));
+    expect(loadRelations.mock.calls.map((call) => call[3])).toEqual([
+      undefined,
+      "second",
+      "second",
+    ]);
+    expect(loadRelations.mock.calls[1]![4].aborted).toBe(true);
+    await act(async () => finishEarlier(relationPage("过时标题")));
+    expect(list.queryByText("过时标题")).toBeNull();
+    expect(list.getByRole("button", { name: "上一页" })).toBeTruthy();
+    expect(create).toHaveBeenCalledOnce();
+    expect(client.loadView).toHaveBeenCalledOnce();
+    expect(client.loadTicketTimeline).toHaveBeenCalledOnce();
+    create.mockRejectedValueOnce(new DocumentError("本次创建结果未确认"));
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByText("本次创建结果未确认");
+    expect(screen.queryByRole("link", { name: "打开设计文档" })).toBeNull();
+    expect(list.getByText("新文档的服务端标题")).toBeTruthy();
+    expect(loadRelations).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a confirmed creation on a temporary relation read failure and clears it when the retry loses access", async () => {
+    const create = vi.spyOn(documentClient, "create").mockResolvedValue({
+      ref: { type: "document", id: "doc_design" },
+      applied_revision: 1,
+    });
+    const loadRelations = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...relationPage("首页文档"),
+        nextCursor: "second",
+      })
+      .mockResolvedValueOnce(relationPage("已有文档"))
+      .mockRejectedValueOnce(new AuthRequestError("读取中断", { status: 503 }))
+      .mockRejectedValueOnce(
+        new AuthRequestError("工单不可读", { status: 404 }),
+      );
+    renderPage(
+      "ticket",
+      "tkt_one",
+      testClient({
+        loadView: vi.fn().mockResolvedValue(ticket),
+        loadRelations,
+      }),
+    );
+    await fillForm();
+    const list = within(screen.getByRole("region", { name: "关联对象" }));
+    fireEvent.click(await list.findByRole("button", { name: "下一页" }));
+    await list.findByText("已有文档");
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByText("关联读取失败，请重新读取。");
+    expect(screen.getByRole("link", { name: "打开设计文档" })).toBeTruthy();
+    expect(screen.queryByText("已有文档")).toBeNull();
+    fireEvent.click(button("重试本页关联"));
+    await screen.findByRole("heading", { name: "无法读取这个协作对象" });
+    expect(screen.queryByRole("link", { name: "打开设计文档" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "来源工单" })).toBeNull();
+    expect(create).toHaveBeenCalledOnce();
+    expect(loadRelations.mock.calls.map((call) => call[3])).toEqual([
+      undefined,
+      "second",
+      "second",
+      "second",
+    ]);
+  });
+
   it.each(["create", "preview"] as const)(
     "rechecks the source after refused %s and shows only newly authorized Ticket data",
     async (operation) => {
@@ -911,17 +1012,23 @@ describe("creating a document from a Ticket", () => {
       .spyOn(documentClient, "create")
       .mockRejectedValueOnce(new DocumentError("结果不明"))
       .mockResolvedValueOnce({
-        ref: { type: "document", id: "doc_created" },
+        ref: { type: "document", id: "doc_design" },
         applied_revision: 1,
       });
     const loadView = vi.fn().mockResolvedValue(ticket);
-    renderPage("ticket", "tkt_one", testClient({ loadView }));
+    const loadRelations = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [], nextCursor: null })
+      .mockResolvedValue(relationPage("已创建的设计"));
+    renderPage("ticket", "tkt_one", testClient({ loadView, loadRelations }));
     await fillForm();
     fireEvent.click(button("创建设计文档"));
     await screen.findByText("结果不明");
+    expect(loadRelations).toHaveBeenCalledTimes(1);
     fireEvent.focus(window);
     await waitFor(() => expect(loadView).toHaveBeenCalledTimes(2));
     const retry = await screen.findByRole("button", { name: "重试原创建操作" });
+    await screen.findByText("已创建的设计");
     expect(screen.getByLabelText("文档标题")).toHaveProperty("disabled", true);
     expect(create).toHaveBeenCalledTimes(1);
     fireEvent.click(retry);
@@ -929,7 +1036,13 @@ describe("creating a document from a Ticket", () => {
       (await screen.findByRole("link", { name: "打开设计文档" })).getAttribute(
         "href",
       ),
-    ).toBe("/workspaces/wrk_main/documents/doc_created");
+    ).toBe("/workspaces/wrk_main/documents/doc_design");
+    await waitFor(() => expect(loadRelations).toHaveBeenCalledTimes(3));
+    expect(
+      await screen.findAllByRole("link", { name: "打开关联文档" }),
+    ).toHaveLength(1);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(loadView).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1]!.slice(0, 3)).toEqual(
       create.mock.calls[0]!.slice(0, 3),
     );

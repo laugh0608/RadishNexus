@@ -90,6 +90,7 @@ function CollaborationPageContent({
   onSessionExpired,
 }: CollaborationPageProps) {
   const [reloadKey, setReloadKey] = useState(0);
+  const [relationsRevision, setRelationsRevision] = useState(0);
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [question, setQuestion] = useState("");
   const [pendingProposal, setPendingProposal] =
@@ -289,6 +290,7 @@ function CollaborationPageContent({
         : undefined,
     accessLost: state.status === "error" && state.accessLost,
     onRecheck: relationChanged,
+    onCreated: () => setRelationsRevision((revision) => revision + 1),
     onUnavailable: relationUnavailable,
     onSessionExpired,
   });
@@ -614,6 +616,7 @@ function CollaborationPageContent({
             )}
             <PagedRelationList
               client={client}
+              refreshKey={relationsRevision}
               workspaceID={workspaceID}
               entityType={entityType}
               entityID={entityID}
@@ -772,6 +775,7 @@ function CollaborationPageContent({
 
 function PagedRelationList({
   client,
+  refreshKey,
   workspaceID,
   entityType,
   entityID,
@@ -779,6 +783,7 @@ function PagedRelationList({
   onUnavailable,
 }: {
   client: CollaborationClient;
+  refreshKey: number;
   workspaceID: string;
   entityType: CollaborationEntityType;
   entityID: string;
@@ -786,26 +791,16 @@ function PagedRelationList({
   onUnavailable: () => void;
 }) {
   const load = useCallback(
-    async (after: string | undefined, signal: AbortSignal) => {
-      try {
-        return await client.loadRelations(
-          workspaceID,
-          entityType,
-          entityID,
-          after,
-          signal,
-        );
-      } catch (error) {
-        if (!signal.aborted && requestStatus(error) === 404) onUnavailable();
-        throw error;
-      }
-    },
-    [client, workspaceID, entityType, entityID, onUnavailable],
+    (after: string | undefined, signal: AbortSignal) =>
+      client.loadRelations(workspaceID, entityType, entityID, after, signal),
+    [client, workspaceID, entityType, entityID],
   );
-  const { page, error, refresh, next, previous, hasPrevious } = usePage(
+  const { page, error, refresh, retry, next, previous, hasPrevious } = usePage(
     load,
     onSessionExpired,
     {
+      refreshKey,
+      onUnavailable,
       refreshOnFocus: false,
       restartOnCursorConflict: true,
     },
@@ -815,8 +810,8 @@ function PagedRelationList({
       {error ? (
         <>
           <p role="status">关联读取失败，请重新读取。</p>
-          <button type="button" onClick={refresh}>
-            重新读取关联
+          <button type="button" onClick={retry}>
+            重试本页关联
           </button>
         </>
       ) : page ? (
