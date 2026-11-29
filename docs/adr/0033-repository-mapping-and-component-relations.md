@@ -93,7 +93,7 @@ Repository 与 Component 配置页提供双向列表；核心关系读取白名�
 - 未登录 `401`；不可发现 Workspace / 两端 / 关系为 `404`；已可读但缺 owner 配置权为 `403`；重复身份、已有 active 关系、已移除关系、非 active Component 新关联或 digest 冲突为 `409`；非法输入、未知字段、未确认、非法游标为 `400`。冲突判断在当前授权之后，不返回 SQL 或敏感输入。
 - 外链只在用户点击时打开，使用明确外部站点标识和 `noopener noreferrer` / no-referrer；不嵌入 iframe、不抓取预览、不自动验证、不发送 Session 或服务端凭据。URL 校验不等于信任外部站点。
 
-Web 复用现有工作台与配置区：owner 创建 Repository；从 Component 页用分页 Repository 选择器明确关联；两端可互相跳转，owner 在关联列表确认解除。选择器显示 name、provider 和外部身份供消歧，不要求输入内部 ID。创建映射与关联是两个明确动作，失败后保留可重试的独立状态；不新增默认 Component 或 Jenkins source。
+Web 复用现有工作台与配置区：owner 创建 Repository；从 Component 页用分页 Repository 选择器明确关联；组件与代码库使用各自的独立详情地址双向跳转。成员从工作区目录或构建的 checkout 来源进入同一代码库地址，owner 创建映射成功后也进入此页。owner 在关联列表确认解除。选择器显示 name、provider 和外部身份供消歧，不要求输入内部 ID。创建映射与关联是两个明确动作，失败后保留可重试的独立状态；不新增默认 Component 或 Jenkins source。
 
 覆盖 loading / empty / error、分页、表单字段错误、重复映射冲突、双击、网络结果不明、桌面 / 手机和键盘。未知写入结果保留同一 operation 与原 payload，只允许显式重试；不得更换 operation 乐观宣告成功。Workspace / 对象切换和失权时清理相关表单与数据，丢弃迟到响应。
 

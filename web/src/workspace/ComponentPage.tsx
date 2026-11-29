@@ -1,23 +1,15 @@
 import { useCallback, useState } from "react";
 import { ComponentTickets } from "../collaboration/TicketComponents";
 import { ComponentRunList } from "../collaboration/TicketCIRuns";
-import { componentPagePath } from "../collaboration/ticket-component-api";
 import { ObjectDetail } from "./DeliveryConfigurationPanel";
 import { deliveryConfigurationClient } from "./delivery-configuration-api";
-import {
-  RepositoryBrowser,
-  type RepositoryContext,
-} from "./RepositoryConfigurationPanel";
+import type { RepositoryContext } from "./RepositoryConfigurationPanel";
 
 export function ComponentPage(
   props: RepositoryContext & { componentID: string; userID: string },
 ) {
-  const [unavailable, setUnavailable] = useState(false),
-    [repository, setRepository] = useState("");
-  const revoke = useCallback(() => {
-    setUnavailable(true);
-    setRepository("");
-  }, []);
+  const [unavailable, setUnavailable] = useState(false);
+  const revoke = useCallback(() => setUnavailable(true), []);
   return (
     <main className="configuration-panel" aria-label="软件组件详情">
       <a href="/">返回工作台</a>
@@ -31,47 +23,34 @@ export function ComponentPage(
           </button>
         </>
       ) : (
-        <>
-          <ObjectDetail
-            {...props}
-            kind="component"
-            standalone
-            id={props.componentID}
-            client={deliveryConfigurationClient}
-            onUnavailable={revoke}
-            onOpenRepository={setRepository}
-            componentContent={(value) => (
-              <>
-                <section className="configuration-panel" aria-label="组件构建">
-                  <h2>组件构建</h2>
-                  <ComponentRunList
-                    workspace={props.workspaceID}
-                    component={value.id}
-                    onSessionExpired={props.onSessionExpired}
-                    onUnavailable={revoke}
-                  />
-                </section>
-                <ComponentTickets
-                  workspaceID={props.workspaceID}
-                  componentID={value.id}
-                  componentName={value.name}
+        <ObjectDetail
+          {...props}
+          kind="component"
+          standalone
+          id={props.componentID}
+          client={deliveryConfigurationClient}
+          onUnavailable={revoke}
+          componentContent={(value) => (
+            <>
+              <section className="configuration-panel" aria-label="组件构建">
+                <h2>组件构建</h2>
+                <ComponentRunList
+                  workspace={props.workspaceID}
+                  component={value.id}
                   onSessionExpired={props.onSessionExpired}
                   onUnavailable={revoke}
                 />
-              </>
-            )}
-          />
-          {repository ? (
-            <RepositoryBrowser
-              {...props}
-              key={repository}
-              initialID={repository}
-              onOpenComponent={(id) =>
-                window.location.assign(componentPagePath(props.workspaceID, id))
-              }
-            />
-          ) : null}
-        </>
+              </section>
+              <ComponentTickets
+                workspaceID={props.workspaceID}
+                componentID={value.id}
+                componentName={value.name}
+                onSessionExpired={props.onSessionExpired}
+                onUnavailable={revoke}
+              />
+            </>
+          )}
+        />
       )}
     </main>
   );

@@ -136,7 +136,7 @@ Document 默认集中阅读，来源 Ticket 保留标题下入口；信息展开
 
 ## 最小 Markdown Document
 
-`document/api.ts` 消费 [ADR-0028](../docs/adr/0028-minimal-markdown-document.md) 的八个操作并严格校验响应。Ticket 提供创建入口，明确提示新文档对 Project 可读成员可见；首页 Project 与文档页面提供 Project 文档列表。`DocumentPage.tsx` 使用普通 textarea 编辑服务端权威 Markdown，预览复用服务端 parser；`MarkdownView.tsx` 只将封闭节点映射为固定 React 元素，不注入 HTML、不使用第二套 parser，也不渲染图片或嵌入。
+`document/api.ts` 消费 [ADR-0028](../docs/adr/0028-minimal-markdown-document.md) 的八个操作并严格校验响应。Ticket 提供创建入口，明确提示新文档对 Project 可读成员可见；首页 Project 与文档页面提供 Project 文档列表。列表支持前后翻页，只保留当前浏览的游标路径。返回上一页会重读标题和版本；临时失败可重试本页，点击“刷新文档列表”从首页读取。`DocumentPage.tsx` 使用普通 textarea 编辑服务端权威 Markdown，预览复用服务端 parser；`MarkdownView.tsx` 只将封闭节点映射为固定 React 元素，不注入 HTML、不使用第二套 parser，也不渲染图片或嵌入。
 
 草稿只在当前页面内存；显式保存携带基线 revision，冲突保留草稿并展示最新正文，用户确认重新应用后才可生成新操作。网络 / 5xx 不确定结果冻结原输入并保留 operation ID 以精确重试；不会自动以最新基线重放。历史恢复同时展示旧版与当前版，确认后追加版本。脏草稿离开、刷新及退出均有提示，没有 Enter 保存快捷键。读取失败显式提示，权限失效立即清除正文、草稿、预览、历史和待重试输入；焦点恢复和主动刷新会重新验证，未接入权限推送或轮询。
 
@@ -166,7 +166,7 @@ Document 默认集中阅读，来源 Ticket 保留标题下入口；信息展开
 
 ## Repository 映射与关联
 
-`RepositoryConfigurationPanel.tsx` 在既有配置区提供 owner 创建映射、Component 选择分页仓库、两端跳转与明确解除。`repository-configuration-api.ts` 严格校验安全 DTO、同源 HTTPS 外链及关系 ID；外链仅在用户点击时打开，使用 `noopener noreferrer` 和 `no-referrer`。
+`RepositoryConfigurationPanel.tsx` 在工作区目录提供按名称打开代码库、owner 创建映射，以及在 Component 详情选择仓库并确认关联或解除。目录中的名称和组件上的仓库链接均进入 `/workspaces/{workspace_id}/repositories/{repository_id}`。创建映射成功也进入此页。在“使用此仓库的组件”中可打开组件详情，在“来源构建”中可查看有 checkout 记录的 CI Run。`repository-configuration-api.ts` 严格校验安全 DTO、同源 HTTPS 外链及关系 ID；外链仅在用户点击时打开，使用 `noopener noreferrer` 和 `no-referrer`。
 
 写结果未知时保留原 payload 与 operation，冻结输入供精确重试；焦点刷新不会丢弃待确认关联或把旧解除请求改指新关系。成功后重新读取权威状态。Workspace / 对象切换和失权清理相应状态，迟到响应被丢弃。成员仅共享读取元数据，不获得配置或外部仓库访问权。合同见 [ADR-0033](../docs/adr/0033-repository-mapping-and-component-relations.md)，验证见[实施记录](../docs/status/reviews/2026-10-06-repository-mapping.md)。
 

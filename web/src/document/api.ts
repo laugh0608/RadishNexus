@@ -1,4 +1,4 @@
-import { csrfTokenFromCookie } from "../auth/api";
+import { AuthRequestError, csrfTokenFromCookie } from "../auth/api";
 
 export const format = "nexus-markdown-v1";
 export type Ref = { type: string; id: string };
@@ -73,13 +73,14 @@ export type WriteInput = {
   confirmed?: true;
 };
 export type Result = { ref: Ref; applied_revision: number };
-export class DocumentError extends Error {
+export class DocumentError extends AuthRequestError {
   constructor(
     message: string,
-    readonly status?: number,
+    status?: number,
     readonly currentRevision?: number,
   ) {
-    super(message);
+    super(message, { status });
+    this.name = "DocumentError";
   }
 }
 export function documentPath(workspace: string, id: string) {
@@ -423,8 +424,15 @@ async function request<T>(
     });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new DocumentError("请求结果尚未确认，请保留草稿并重试原操作。");
+    throw new DocumentError(
+      body === undefined
+        ? "读取文档失败，请检查网络连接后重试。"
+        : "请求结果尚未确认，请保留草稿并重试原操作。",
+    );
   }
+  if (response.status === 401) throw new DocumentError("会话已失效。", 401);
+  if (response.status === 403 || response.status === 404)
+    throw new DocumentError("当前无法访问或修改这个文档。", response.status);
   let payload: unknown;
   try {
     payload = await response.json();
@@ -436,11 +444,7 @@ async function request<T>(
     let message =
       response.status === 409
         ? "版本发生变化或重试输入冲突，请读取最新版本。"
-        : response.status === 401
-          ? "会话已失效。"
-          : response.status === 403 || response.status === 404
-            ? "当前无法访问或修改这个文档。"
-            : "文档请求失败，请检查输入后重试。";
+        : "文档请求失败，请检查输入后重试。";
     if (error.diagnostic) {
       const d = record(error.diagnostic);
       message = `Markdown 无法处理：${str(d.code)}（字节 ${integer(d.offset, 0)}）。`;

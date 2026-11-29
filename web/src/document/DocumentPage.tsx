@@ -13,7 +13,6 @@ import {
   type Revision,
   type View,
   type WriteInput,
-  type ListItem,
 } from "./api";
 import { MarkdownView } from "./MarkdownView";
 
@@ -739,96 +738,6 @@ export function DocumentPage({
             </aside>
           ) : null}
         </div>
-      )}
-    </main>
-  );
-}
-
-export function DocumentList({
-  workspaceID,
-  projectID,
-  client = documentClient,
-  onSessionExpired,
-}: {
-  workspaceID: string;
-  projectID: string;
-  client?: DocumentClient;
-  onSessionExpired: () => void;
-}) {
-  const [page, setPage] = useState<Page<ListItem> | null>(null),
-    [error, setError] = useState(""),
-    [cursor, setCursor] = useState<string | undefined>(),
-    [reload, setReload] = useState(0);
-  useEffect(() => {
-    const c = new AbortController();
-    void client.list(workspaceID, projectID, cursor, c.signal).then(
-      (p) => {
-        if (!c.signal.aborted) setPage(p);
-      },
-      (e) => {
-        if (c.signal.aborted) return;
-        setPage(null);
-        setError(message(e));
-        if (e instanceof DocumentError && e.status === 401) onSessionExpired();
-      },
-    );
-    return () => c.abort();
-  }, [client, workspaceID, projectID, cursor, reload, onSessionExpired]);
-  useEffect(() => {
-    const refresh = () => {
-      setPage(null);
-      setCursor(undefined);
-      setReload((n) => n + 1);
-    };
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
-  return (
-    <main className="document-layout document-list">
-      <nav>
-        <a href="/">工作区</a>
-      </nav>
-      <h1>项目文档</h1>
-      <p>从 Ticket 创建设计文档，在这里查找与继续编辑。</p>
-      {error ? <p role="alert">{error}</p> : null}
-      <button
-        type="button"
-        onClick={() => {
-          setPage(null);
-          setError("");
-          setCursor(undefined);
-          setReload((n) => n + 1);
-        }}
-      >
-        刷新文档列表
-      </button>
-      {page ? (
-        <>
-          <ul>
-            {page.items.map((item) => (
-              <li key={item.ref.id}>
-                <a href={documentPath(workspaceID, item.ref.id)}>
-                  {item.title}
-                </a>{" "}
-                · 版本 {item.revision} ·{" "}
-                {new Date(item.updated_at).toLocaleString()}
-              </li>
-            ))}
-          </ul>
-          {page.items.length === 0 ? <p>当前没有可访问的文档。</p> : null}
-          <button
-            type="button"
-            disabled={!page.next_cursor}
-            onClick={() => {
-              setCursor(page.next_cursor ?? undefined);
-              setPage(null);
-            }}
-          >
-            下一页文档
-          </button>
-        </>
-      ) : error ? null : (
-        <p role="status">正在加载文档…</p>
       )}
     </main>
   );
