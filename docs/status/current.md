@@ -1,6 +1,8 @@
 # RadishNexus 当前状态
 
-截至 2026-12-06，成员从原讨论追踪交付时，可在工单、构建和部署列表分别重试当前页。解除关联后重读父层，来源讨论失权时清除整页。进入构建详情后，关联工单与已有 staging 部署也可分别重试。撤回某个项目的读权后，重试只显示仍可读的工单，部署列表保留阅读位置。[讨论分层重试验收](reviews/2026-12-06-thread-delivery-page-retry.md) · [构建反向追溯验收](reviews/2026-12-06-ci-run-trace-page-retry.md)
+截至 2026-12-06，成员在构建详情中可按项目 ID 区分同名工单，直接打开工单或所属项目的工单列表。关联工单与已有 staging 部署可分别重试当前页。撤回项目读权后，重读会移除该项目的工单和链接，部署保留阅读位置。[跨项目工单导航验收](reviews/2026-12-06-ci-run-ticket-project-navigation.md) · [构建反向追溯验收](reviews/2026-12-06-ci-run-trace-page-retry.md)
+
+从原讨论追踪交付时，工单、构建和部署列表也可分别重试当前页。解除关联后重读父层，来源讨论失权时清除整页。[讨论分层重试验收](reviews/2026-12-06-thread-delivery-page-retry.md)
 
 讨论内可按标题查找本项目的工单并确认关联。工单的“执行讨论”和讨论的“关联工单”均可逐页往返或原页重试，翻页清除待确认操作，按当前权限更新链接。[讨论内查找工单验收](reviews/2026-12-06-thread-ticket-title-search.md) · [双向关联分页验收](reviews/2026-12-06-execution-relation-pages.md)
 
@@ -58,7 +60,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-建议下一批让成员在构建详情中区分不同项目的同名工单，并能打开对应项目的工单列表。当前反向查询已返回每张可读工单的项目引用，界面只展示标题和状态。可复用现有项目工单入口，验收覆盖同名工单分别指向正确项目，以及撤权后重读时相应链接消失。[构建详情的追溯面板](../../web/src/nexus-view/CIRunTracePanels.tsx) · [项目工单路由](../../web/src/workspace/project-tickets-api.ts) · [工单与构建关联合同](../adr/0056-ticket-ci-run-traceability.md)
+建议下一批处理工单详情里的构建解除确认。当前选中的构建保存在分页列表之外，成员点“解除关联”后翻页，旧的确认仍可能在下一页出现。验收应覆盖翻页即取消待确认操作、翻页期间没有写请求，以及返回后重新选择并确认只解除选中的关系。[工单构建关联面板](../../web/src/collaboration/TicketCIRuns.tsx) · [工单与构建关联合同](../adr/0056-ticket-ci-run-traceability.md)
 
 <a id="resume-conditions"></a>
 

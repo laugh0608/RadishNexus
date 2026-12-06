@@ -3,6 +3,7 @@ import { TraceList } from "../collaboration/TicketCIRuns";
 import { collaborationPagePath } from "../collaboration/api";
 import { ticketStatusLabels } from "../collaboration/ticket-status";
 import { usePage } from "../workspace/configuration-hooks";
+import { projectTicketsPath } from "../workspace/project-tickets-api";
 import { deploymentNexusViewPagePath } from "./api";
 import { buildStatusLabels, ciRunTraceClient } from "./ci-run-trace-api";
 
@@ -40,10 +41,16 @@ export function CIRunTracePanels({
           empty="该构建暂无可读的关联工单。"
           row={(ticket) => (
             <>
-              <a href={collaborationPagePath(workspace, "ticket", ticket.id)!}>
+              <a
+                href={collaborationPagePath(workspace, "ticket", ticket.id)!}
+                aria-label={`${ticket.title}（项目 ${ticket.projectID}）`}
+              >
                 {ticket.title}
               </a>{" "}
-              · {ticketStatusLabels[ticket.status]}
+              · {ticketStatusLabels[ticket.status]} ·{" "}
+              <a href={projectTicketsPath(workspace, ticket.projectID)}>
+                项目 {ticket.projectID} 的工单
+              </a>
             </>
           )}
         />

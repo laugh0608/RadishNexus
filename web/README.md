@@ -220,7 +220,7 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 ### 工单与构建的可追溯关联
 
-工单详情从 Component 选择具体 Jenkins 终态构建，支持明确关联、解除及分页查看历史。CI Run 页可返回当前可读的关联工单，也可打开该运行已有的 staging 部署记录。关联与部署记录沿各自的权限和确认入口。 [ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md)
+工单详情从 Component 选择具体 Jenkins 终态构建，支持明确关联、解除及分页查看历史。在 CI Run 的“关联工单”中，标题打开工单详情，旁边的“项目 … 的工单”显示所属项目 ID，打开该项目的工单列表。不同项目的同名工单可按此标识区分。CI Run 页也提供已有 staging 部署记录的链接。[ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md) · [跨项目导航验收](../docs/status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
 
 构建详情中的“关联工单”和“已记录的 staging 部署”各自保存阅读位置。暂时读取失败时，可重试该列表当前页，也可从后续页返回本层首页。重试会按当前权限筛选工单。若已失去构建读权，页面清除构建详情、两个列表和部署登记入口。[构建反向追溯验收](../docs/status/reviews/2026-12-06-ci-run-trace-page-retry.md)
 

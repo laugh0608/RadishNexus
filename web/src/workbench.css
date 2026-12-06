@@ -262,6 +262,7 @@
   color: var(--muted);
 }
 .ci-run-page .nexus-context,
+.ci-run-page .configuration-list,
 .ci-run-page .current-meta,
 .ci-run-page .entity-stamp {
   overflow-wrap: anywhere;

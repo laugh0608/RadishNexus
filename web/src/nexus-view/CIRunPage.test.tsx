@@ -102,7 +102,7 @@ describe("canonical CI Run", () => {
 describe("CI Run reverse trace", () => {
   const ticket = {
     id: "tkt_public",
-    title: "仍可读的工单",
+    title: "检查构建结果",
     projectID: "prj_public",
     status: "open" as const,
   };
@@ -110,7 +110,6 @@ describe("CI Run reverse trace", () => {
     ...ticket,
     id: "tkt_hidden",
     projectID: "prj_private",
-    title: "受限项目的工单",
   };
   const deployment = {
     id: "dpl_second",
@@ -128,7 +127,7 @@ describe("CI Run reverse trace", () => {
       />,
     );
   }
-  it("retries each second page independently and renders the currently readable tickets", async () => {
+  it("keeps same-title tickets paired with their projects and updates both links on page retry", async () => {
     const offline = new AuthRequestError("暂时不可用", { status: 503 });
     const first = {
       items: [{ ...ticket, id: "tkt_first", title: "首页工单" }],
@@ -163,20 +162,41 @@ describe("CI Run reverse trace", () => {
       screen.getByRole("region", { name: "已记录的 staging 部署" }),
     );
     fireEvent.click(await work.findByRole("button", { name: "下一页" }));
-    await work.findByRole("link", { name: restricted.title });
+    const rows = await work.findAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    for (const [index, item] of [restricted, ticket].entries()) {
+      const row = within(rows[index]!);
+      const title = row.getByRole("link", {
+        name: `${item.title}（项目 ${item.projectID}）`,
+      });
+      expect(title.textContent).toBe(item.title);
+      expect(title.getAttribute("href")).toBe(
+        `/workspaces/wrk_main/tickets/${item.id}`,
+      );
+      expect(
+        row
+          .getByRole("link", { name: `项目 ${item.projectID} 的工单` })
+          .getAttribute("href"),
+      ).toBe(`/workspaces/wrk_main/projects/${item.projectID}/tickets`);
+    }
     fireEvent.click(await staged.findByRole("button", { name: "下一页" }));
     fireEvent.click(
       await staged.findByRole("button", { name: "重试本页部署" }),
     );
     await staged.findByRole("link", { name: deployment.environment.name });
-    expect(work.getByRole("link", { name: restricted.title })).toBeTruthy();
+    expect(work.getAllByRole("listitem")).toHaveLength(2);
     fireEvent.click(work.getByRole("button", { name: "上一页" }));
     fireEvent.click(await work.findByRole("button", { name: "下一页" }));
     const retry = await work.findByRole("button", { name: "重试本页关联工单" });
     expect(work.queryByRole("link")).toBeNull();
     fireEvent.click(retry);
-    await work.findByRole("link", { name: ticket.title });
-    expect(work.queryByText(restricted.title)).toBeNull();
+    await work.findByRole("link", { name: `项目 ${ticket.projectID} 的工单` });
+    expect(
+      work.getAllByRole("link").map((link) => link.getAttribute("href")),
+    ).toEqual([
+      `/workspaces/wrk_main/tickets/${ticket.id}`,
+      `/workspaces/wrk_main/projects/${ticket.projectID}/tickets`,
+    ]);
     expect(
       staged.getByRole("link", { name: deployment.environment.name }),
     ).toBeTruthy();
@@ -215,7 +235,10 @@ describe("CI Run reverse trace", () => {
       failed.mockRejectedValueOnce(offline).mockRejectedValueOnce(denied);
       open();
       await screen.findByRole("link", {
-        name: status === 403 ? deployment.environment.name : ticket.title,
+        name:
+          status === 403
+            ? deployment.environment.name
+            : `项目 ${ticket.projectID} 的工单`,
       });
       fireEvent.click(
         await screen.findByRole("button", {
