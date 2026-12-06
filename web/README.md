@@ -162,11 +162,13 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 ## staging 部署结果记录
 
-成功 CI Run 的正式页面提供“记录 staging 部署结果”。表单读取当前用户已获授权的 staging 环境，要求选择实际结果、填写外部完成时间并确认摘要；不预选成功，也不复用构建时间作为部署时间。记录成功后进入既有 Deployment 页面。
+成功 CI Run 的正式页面提供“记录 staging 部署结果”，用于登记已在外部完成的部署。表单读取当前用户已获授权的 staging 环境，要求选择实际结果、填写外部完成时间并确认摘要；不预选成功，也不复用构建时间作为部署时间。记录成功后进入既有 Deployment 页面。
 
 用“上一页环境”和“下一页环境”逐页查找目标，或点“重新读取环境”回到首页。每次都按当前授权重读目标列表。表单会清除环境选择和确认，保留已填的部署结果与时间。取消后重新打开则从空白表单和环境首页开始。[目标环境分页验收](../docs/status/reviews/2026-12-06-staging-target-back-navigation.md)
 
-网络或响应异常时保留原操作 ID / payload，用户可显式“重试原请求”。刷新或放弃本地重试不会撤销可能已经写入的事实。UI 不授予权限，提交时服务端重新校验；此功能不执行部署。合同与精确范围见 [ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)。
+读取环境列表失败时，可用“重新读取环境”从首页重读。当前该 GET 返回 404 时只在表单内显示错误，来源构建的整页清理已列入[接下来的事项](../docs/status/current.md#接下来的事项)。
+
+提交部署记录后，若网络或响应异常导致结果未知，表单保留原操作 ID 和请求内容，用户可显式“重试原请求”。刷新或放弃本地重试不会撤销可能已经写入的事实。提交时服务端重新校验权限。[ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)
 
 隔离浏览器 fixture 可在仓库根设置 `RADISHNEXUS_BROWSER_STAGING=1` 后运行 `scripts/run-authenticated-web-browser-fixture.sh`：通过正式 service 准备成功 CI Run，跳过预置 Deployment，返回 `ci_run_path` 供页面真实记录验收。需要事先授权启动测试服务；fixture 的 Go 后端与 HTTPS 入口仅绑定 loopback，结束后按 stop 文件清理。
 
@@ -228,7 +230,7 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 工单的“构建关联历史”在每条动作下方显示完整关联 ID。核对一条解除记录时，可以在较早的历史页找到同一 ID 的建立记录。同一次运行解除后重新关联，会显示新的关联 ID。[关联历史跨页核对验收](../docs/status/reviews/2026-12-06-ticket-build-link-history.md)
 
-构建详情中的“关联工单”和“已记录的 staging 部署”各自保存阅读位置。暂时读取失败时，可重试该列表当前页，也可从后续页返回本层首页。重试会按当前权限筛选工单。若已失去构建读权，页面清除构建详情、两个列表和部署登记入口。[构建反向追溯验收](../docs/status/reviews/2026-12-06-ci-run-trace-page-retry.md)
+构建详情中的“关联工单”和“已记录的 staging 部署”各自保存阅读位置。暂时读取失败时，可重试该列表当前页，也可从后续页返回本层首页。重试会按当前权限筛选工单。这两个列表读到来源构建不可访问时，页面清除构建详情、两个列表和部署登记入口。[构建反向追溯验收](../docs/status/reviews/2026-12-06-ci-run-trace-page-retry.md)
 
 在工作区首页展开“组件、环境与代码库”，选择 Environment 并点击 staging 环境名，进入 `/workspaces/{workspace_id}/environments/{environment_id}`。这里可以按完成时间翻页、打开部署或来源构建。在 Deployment 详情点击环境名可回到同一地址；直接访问、刷新和在新标签页中打开均按当前读权读取首页。[ADR-0064](../docs/adr/0064-staging-environment-deployment-history.md)
 

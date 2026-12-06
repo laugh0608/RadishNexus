@@ -1,18 +1,6 @@
 # RadishNexus 当前状态
 
-截至 2026-12-06，成员在成功构建上登记外部 staging 部署结果时，可以逐页往返查找目标环境。返回时按当前授权重新读取，撤权的环境从选项中消失。翻页清除旧目标和确认，保留已填写的结果与时间。[staging 环境逐页返回验收](reviews/2026-12-06-staging-target-back-navigation.md)
-
-工单的构建关联历史显示每条记录的关联 ID。成员可以跨页配对同一条关系的建立和解除，并区分同一次运行重新关联后取得的新 ID。工单上翻页会取消待确认的选择。若已提交而未收到回执，可核对动作与构建 ID，用原操作标识重试。[关联历史跨页核对验收](reviews/2026-12-06-ticket-build-link-history.md) · [构建重试目标验收](reviews/2026-12-06-ticket-build-retry-target.md) · [构建解除确认验收](reviews/2026-12-06-ticket-build-unlink-page-change.md)
-
-在构建详情中可按项目 ID 区分同名工单，直接打开工单或所属项目的工单列表。关联工单与已有 staging 部署可分别重试当前页。撤回项目读权后，重读会移除该项目的工单和链接，部署保留阅读位置。[跨项目工单导航验收](reviews/2026-12-06-ci-run-ticket-project-navigation.md) · [构建反向追溯验收](reviews/2026-12-06-ci-run-trace-page-retry.md)
-
-从原讨论追踪交付时，工单、构建和部署列表也可分别重试当前页。解除关联后重读父层，来源讨论失权时清除整页。[讨论分层重试验收](reviews/2026-12-06-thread-delivery-page-retry.md)
-
-讨论内可按标题查找本项目的工单并确认关联。工单的“执行讨论”和讨论的“关联工单”均可逐页往返或原页重试，翻页清除待确认操作，按当前权限更新链接。[讨论内查找工单验收](reviews/2026-12-06-thread-ticket-title-search.md) · [双向关联分页验收](reviews/2026-12-06-execution-relation-pages.md)
-
-成员在频道消息或讨论回复下查工单时，读取失败可就地重试当前页，并按最新权限继续阅读或建单。[消息来源工单重试验收](reviews/2026-12-06-message-ticket-retry.md)
-
-成员也可从工单建单活动进入来源决策，逐页复查人工复核记录。工单活动和决策复核在返回较新页时都按当前读权重新加载。复核页暂时读取失败时可重试该页。[工单历史验收](reviews/2026-12-06-ticket-history-navigation.md) · [决策复核历史验收](reviews/2026-12-06-decision-review-history.md)
+截至 2026-12-06，成员可从讨论按标题找到项目工单，沿工单活动回查决策复核，也可从讨论逐层追到构建和已有 staging 部署。关联读回失败可在对应列表重试，构建关联回执丢失后可核对原动作与目标再重试。登记外部部署结果时，成员可逐页返回并按当前授权重选环境。[12 月 6 日提交与逐项验收](reviews/2026-12-06-daily-closeout.md)
 
 2026-11-29，成员可从 staging 环境查已有部署，从组件和代码库查来源构建，也可从工单、决策和文档的活动回到可读来源或对应版本。文档写入口按当前权限展示。[当日回顾](reviews/2026-11-29-daily-closeout.md)
 
@@ -64,7 +52,11 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-建议下一批处理读取 staging 目标列表时来源构建已不可读的情况。当前目标 GET 返回 404 时只有表单显示错误，构建页其他区域仍可能展示旧内容。可复用构建详情已有的失权处理，验收覆盖来源构建失权后收起摘要和登记入口，以及仅撤回单个环境授权时仍可浏览其余目标。[部署记录表单](../../web/src/nexus-view/StagingDeploymentForm.tsx) · [构建详情](../../web/src/nexus-view/CIRunPage.tsx) · [staging 记录合同](../adr/0031-session-scoped-staging-deployment-recording.md)
+**下一批建议处理 staging 目标环境列表读到来源构建失权的情形。** 当前 `staging-targets` GET 返回 404 时，表单显示错误，构建摘要和追溯链接仍可能留在页面。建议复用构建详情已有的失权处理。这个缺口来自源码核对，下一批可从已打开的成功构建登记表单验证以下三种结果。[部署记录表单](../../web/src/nexus-view/StagingDeploymentForm.tsx) · [构建详情](../../web/src/nexus-view/CIRunPage.tsx) · [staging 记录合同](../adr/0031-session-scoped-staging-deployment-recording.md)
+
+- **来源不可读（404）**。翻页或重读时收起构建摘要、工单与部署链接、登记表单。迟到的响应也不能重新显示旧内容。
+- **单个环境撤权（200）**。重读只列出仍有记录权的环境。成员可继续浏览构建，须重新选择目标并确认。
+- **临时读取失败（如 503）**。保留构建详情，允许重新读取环境。以上读取与恢复过程只发送 GET。
 
 <a id="resume-conditions"></a>
 

@@ -56,10 +56,10 @@
 | [项目工单状态看板](../web/README.md#project-工单浏览) | M4 工单视图，沿用 Project 工单列表接口和四状态。[验收记录](status/reviews/2026-11-08-project-ticket-board.md) | 项目导航、Ticket 详情 |
 | [负责人：ADR-0046](adr/0046-ticket-assignee.md)、[优先级与筛选：ADR-0047](adr/0047-ticket-priority-and-filtering.md) | 原任务与退出矩阵；[负责人记录](status/reviews/2026-10-28-ticket-assignee.md)、[优先级记录](status/reviews/2026-10-28-ticket-priority.md)及后续有界观察 | 成员生命周期、迁移包版本 |
 | [工单截止日期：ADR-0053](adr/0053-ticket-due-date.md) | M4 可选日历日期、独立版本与变更历史 | Ticket 详情、工单发现、备份与 v7 迁移包 |
-| [消息转工单与执行讨论：ADR-0054](adr/0054-message-to-ticket-and-execution-discussion.md) | M4 消息来源、执行讨论与 v8 上下文取回。工单详情可从同项目频道关联已有讨论。[双向读回、重试与撤权验证](status/reviews/2026-11-23-ticket-discussion-picker.md) | Channel、Thread、Ticket、上下文取回 |
+| [消息转工单与执行讨论：ADR-0054](adr/0054-message-to-ticket-and-execution-discussion.md) | M4 消息来源、执行讨论与 v8 上下文取回。成员可从工单选择同项目讨论，也可从讨论按标题查找项目工单。两端都能分页复查已有关联。[从工单选择讨论](status/reviews/2026-11-23-ticket-discussion-picker.md) · [从讨论查找工单](status/reviews/2026-12-06-thread-ticket-title-search.md) · [双向分页验收](status/reviews/2026-12-06-execution-relation-pages.md) | Channel、Thread、Ticket、上下文取回 |
 | [工单分类与项目内查找：ADR-0055](adr/0055-ticket-classification-and-project-search.md) | M4 类型、项目标签、组合查找与 v9 上下文取回 | Ticket、项目列表、看板、个人工单 |
-| [工单与构建的可追溯关联：ADR-0056](adr/0056-ticket-ci-run-traceability.md) | M4 人工构建关联、分权追溯和整库恢复；[组件与构建双向浏览](status/reviews/2026-11-29-component-ci-run-navigation.md) | Ticket、Component、CI Run、Deployment、整库备份 |
-| [从原讨论追踪工单、构建与部署：ADR-0057](adr/0057-thread-delivery-trace.md) | M4，涵盖三类工单来源、分层分页和逐跳授权 | Thread、Ticket、CI Run、Deployment |
+| [工单与构建的可追溯关联：ADR-0056](adr/0056-ticket-ci-run-traceability.md) | M4 人工构建关联、分权追溯和整库恢复。可按关联 ID 配对建立与解除，也可从构建反查可读工单及所属项目。[工单与构建验收](status/reviews/2026-11-15-ticket-ci-run-traceability.md) · [关联历史核对](status/reviews/2026-12-06-ticket-build-link-history.md) · [跨项目导航](status/reviews/2026-12-06-ci-run-ticket-project-navigation.md) | Ticket、Component、CI Run、Deployment、整库备份 |
+| [从原讨论追踪工单、构建与部署：ADR-0057](adr/0057-thread-delivery-trace.md) | M4，涵盖三类工单来源、分层分页和逐跳授权。各层可原页重试，失效的关联由上一级重新读取。[分层重试与撤权验收](status/reviews/2026-12-06-thread-delivery-page-retry.md) | Thread、Ticket、CI Run、Deployment |
 | [核心 Nexus View 关系分页：ADR-0058](adr/0058-nexus-view-relation-pagination.md) | 首批 Thread、Decision、Ticket 的关系分页与详情兼容 | 协作详情、EntityLink、权限 |
 | [Ticket Activity 历史分页：ADR-0059](adr/0059-ticket-activity-pagination.md) | 按当前权限分页读取工单历史，保留旧详情和专用历史入口。[分页验收](status/reviews/2026-11-23-ticket-activity-pagination.md) · [活动来源导航](status/reviews/2026-11-29-activity-source-navigation.md) | Ticket、执行讨论、Activity |
 
