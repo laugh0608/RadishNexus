@@ -860,7 +860,7 @@ describe("Activity source navigation", () => {
     expect(activity().getAllByRole("link")).toHaveLength(1);
   });
 
-  it("opens the subjects of ticket history pages and drops older links when the page changes", async () => {
+  it("rereads newer ticket history pages with current source visibility and can return to the latest history", async () => {
     const created: CollaborationTimelineItem = {
       id: "evt_create",
       occurredAt: now,
@@ -890,10 +890,22 @@ describe("Activity source navigation", () => {
         },
       ],
     };
+    const priority: CollaborationTimelineItem = {
+      id: "evt_priority",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "ticket.priority-changed",
+      priority: { from: "low", to: "high", fromRevision: 1, toRevision: 2 },
+      subjects: [],
+    };
+    const first = { items: [priority], nextCursor: "second" };
     const loadTicketTimeline = vi
-      .fn()
-      .mockResolvedValueOnce({ items: [unlinked], nextCursor: "earlier" })
+      .fn<CollaborationClient["loadTicketTimeline"]>()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({ items: [unlinked], nextCursor: "third" })
       .mockResolvedValueOnce({ items: [created], nextCursor: null })
+      .mockResolvedValueOnce({ items: [created], nextCursor: null })
+      .mockResolvedValueOnce(first)
       .mockResolvedValue({ items: [], nextCursor: null });
     renderPage(
       "ticket",
@@ -905,6 +917,9 @@ describe("Activity source navigation", () => {
     );
     await screen.findByRole("heading", { name: ticket.current.title });
     const history = activity();
+    await history.findByText("ticket.priority-changed");
+    expect(history.queryByRole("button", { name: "较新一页" })).toBeNull();
+    fireEvent.click(history.getByRole("button", { name: "查看更早的历史" }));
     expect(
       (
         await history.findByRole("link", { name: `打开讨论 ${thread.title}` })
@@ -920,6 +935,26 @@ describe("Activity source navigation", () => {
       ).getAttribute("href"),
     ).toBe("/workspaces/wrk_main/decisions/dec_choice");
     expect(history.queryByText(thread.title, { exact: false })).toBeNull();
+    expect(
+      history.queryByRole("button", { name: "查看更早的历史" }),
+    ).toBeNull();
+    fireEvent.click(history.getByRole("button", { name: "较新一页" }));
+    await history.findByText("ticket.created");
+    expect(
+      history.queryByRole("link", { name: `打开讨论 ${thread.title}` }),
+    ).toBeNull();
+    expect(history.queryByText("ticket.discussion-unlinked")).toBeNull();
+    fireEvent.click(history.getByRole("button", { name: "返回最新历史" }));
+    await history.findByText("ticket.priority-changed");
+    expect(history.queryByRole("link")).toBeNull();
+    expect(history.queryByRole("button", { name: "较新一页" })).toBeNull();
+    expect(loadTicketTimeline.mock.calls.map((args) => args[2])).toEqual([
+      undefined,
+      "second",
+      "third",
+      "second",
+      undefined,
+    ]);
     fireEvent.focus(window);
     await screen.findByText(
       "当前尚无已投影 Activity；权威对象与来源关系仍由数据库保存。",

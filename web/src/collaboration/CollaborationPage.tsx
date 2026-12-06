@@ -995,7 +995,7 @@ function TicketHistory({
     },
     [client, workspaceID, ticketID, onUnavailable],
   );
-  const { page, error, next, hasPrevious, refresh, retry } = usePage(
+  const { page, error, next, previous, hasPrevious, refresh, retry } = usePage(
     load,
     onSessionExpired,
     { refreshOnFocus: false, restartOnCursorConflict: true },
@@ -1018,9 +1018,14 @@ function TicketHistory({
         sourceMessage={sourceMessage}
       />
       {hasPrevious && (
-        <button type="button" onClick={refresh}>
-          返回最新历史
-        </button>
+        <>
+          <button type="button" onClick={previous}>
+            较新一页
+          </button>
+          <button type="button" onClick={refresh}>
+            返回最新历史
+          </button>
+        </>
       )}
       {page.nextCursor && (
         <button type="button" onClick={next}>
