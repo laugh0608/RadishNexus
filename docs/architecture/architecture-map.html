@@ -172,7 +172,7 @@
 <script type="application/json" id="map-data">
 {
   "reviewed": "2026-12-06",
-  "baseline": "61a1183",
+  "baseline": "540e22d",
   "statuses": {
     "切片已验": "所述功能或实验已有指向具体环境、场景与结果的技术验证。",
     "已接通": "正式实现已有入口，验证范围沿节点所列合同或实现说明查阅。",
@@ -219,7 +219,7 @@
     {"id": "reject", "parent": "decision", "title": "拒绝与保留原理由", "status": "切片已验", "stage": "M4", "note": "拒绝待确认提案时显式写入理由和版本，保留原始讨论。技术验收覆盖迁移、备份及 Web。", "upstream": ["proposal"], "sources": {"ADR-0048：Decision 生命周期与最小拒绝切片": "../adr/0048-decision-lifecycle-and-rejection.md", "Decision 最小拒绝实施记录": "../status/reviews/2026-11-02-decision-rejection.md"}},
     {"id": "decision-list", "parent": "decision", "title": "项目内查找与四态筛选", "status": "切片已验", "stage": "M4", "note": "Project 列表支持按待确认、已确认、已拒绝和已被替代分页。翻页与对象详情分别复核权限。", "upstream": ["proposal", "access"], "sources": {"项目决策状态筛选验证": "../status/reviews/2026-11-23-project-decision-status-filter.md", "Project 决策只读发现实施与验证": "../status/reviews/2026-10-18-project-decision-discovery.md"}},
     {"id": "replace", "parent": "decision", "title": "替代链与旧结论选择", "status": "切片已验", "stage": "M4", "note": "同项目内单链替代，双方各有版本与 Activity。可筛选已确认项，处理并发抢先替代。", "upstream": ["proposal", "decision-list"], "sources": {"Decision 最小替代实施记录": "../status/reviews/2026-11-02-decision-supersession.md", "替代旧结论的候选筛选验证": "../status/reviews/2026-11-23-supersession-candidate-filter.md"}},
-    {"id": "review", "parent": "decision", "title": "人工复核与补充证据", "status": "切片已验", "stage": "M4", "note": "在已接受结论上追加复核记录。可从同项目频道选取补充讨论，提交时重查证据权限。真人 R08 仍暂缓。", "upstream": ["proposal", "thread"], "sources": {"2026-11-08 Decision 最小人工复核实施与验证": "../status/reviews/2026-11-08-decision-manual-review.md", "决策复核补充讨论选择验证": "../status/reviews/2026-11-23-decision-review-evidence-picker.md"}},
+    {"id": "review", "parent": "decision", "title": "人工复核与补充证据", "status": "切片已验", "stage": "M4", "note": "在已接受结论上追加复核记录，可从同项目频道选取补充讨论。复核历史可逐页往返，重读页按当前证据权限过滤，读取失败可重试本页。真人 R08 仍暂缓。", "upstream": ["proposal", "thread"], "sources": {"复核历史往返与撤权验收": "../status/reviews/2026-12-06-decision-review-history.md", "决策复核补充讨论选择验证": "../status/reviews/2026-11-23-decision-review-evidence-picker.md", "2026-11-08 Decision 最小人工复核实施与验证": "../status/reviews/2026-11-08-decision-manual-review.md"}},
     {"id": "review-trigger", "parent": "decision", "title": "复核时间与触发条件", "status": "规划", "stage": "M4 后续", "note": "review_at 与触发模型仍为开放问题，当前仅有显式人工复核。", "upstream": ["review"], "sources": {"RadishNexus 当前状态": "../status/current.md", "ADR-0050：Decision 最小人工复核": "../adr/0050-decision-manual-review.md"}},
     {"id": "ticket", "parent": "tickets", "title": "Ticket 执行管理", "status": "部分交付", "stage": "M4", "note": "从 Decision 或 Message 建单，通过项目列表、看板和个人入口分派、分类与追踪。团队持续使用另验。", "upstream": ["access"], "sources": {"能力专题 · 工单与研发上下文": "../topics.md#tickets-context", "RadishNexus 当前状态": "../status/current.md"}},
     {"id": "ticket-origin", "parent": "ticket", "title": "决策或消息建单", "status": "切片已验", "stage": "M0.5 / M4", "note": "保留已确认 Decision 或原 Message 的来源，来源可见性独立于工单，支持显式关联后续执行讨论。", "upstream": ["proposal", "message"], "sources": {"ADR-0019：Session 作用域下的 Thread、Decision 与 Ticket 协作 Transport": "../adr/0019-session-scoped-thread-decision-ticket-transport.md", "ADR-0054：消息转工单与执行讨论": "../adr/0054-message-to-ticket-and-execution-discussion.md", "2026-11-15 提交回顾与文档收尾": "../status/reviews/2026-11-15-daily-closeout.md"}},

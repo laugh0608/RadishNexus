@@ -15,6 +15,8 @@ import {
   type CollaborationClient,
   type CollaborationTimelineItem,
   type CollaborationView,
+  type DecisionReview,
+  type DecisionReviewPage,
   type DecisionCurrent,
   type ThreadCurrent,
   type TicketCurrent,
@@ -252,6 +254,113 @@ describe("CollaborationPage", () => {
     await screen.findByText("暂无可读复核记录。");
     expect(screen.queryByText("私密复核说明")).toBeNull();
     expect(screen.queryByRole("link", { name: "补充讨论" })).toBeNull();
+  });
+
+  describe("Decision review history navigation", () => {
+    const record: DecisionReview = {
+      eventID: "evt_extra",
+      decisionRevision: 2,
+      conclusion: "reconsider",
+      reason: "补充讨论中的限制仍需核对",
+      actor: thread.createdBy,
+      occurredAt: now,
+      originalEvidence: [thread.ref],
+      additionalEvidence: { type: "thread", id: "thr_extra" },
+      imported: false,
+    };
+    it("rereads the newer review page, retries its cursor and can leave an empty history page", async () => {
+      const visible = {
+        ...record,
+        eventID: "evt_latest",
+        reason: "最近一次复核",
+        additionalEvidence: null,
+      };
+      const first = { items: [visible], nextAfter: "second" };
+      const loadDecisionReviews = vi
+        .fn<CollaborationClient["loadDecisionReviews"]>()
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce({ items: [record], nextAfter: "third" })
+        .mockResolvedValueOnce({
+          items: [{ ...visible, eventID: "evt_old", reason: "早期复核" }],
+          nextAfter: null,
+        })
+        .mockRejectedValueOnce(
+          new CollaborationRequestError("读取中断", { status: 503 }),
+        )
+        .mockResolvedValueOnce({ items: [], nextAfter: null })
+        .mockResolvedValueOnce(first);
+      renderPage(
+        "decision",
+        acceptedDecision.ref.id,
+        testClient({
+          loadView: vi
+            .fn()
+            .mockResolvedValue({ ...decisionView, current: acceptedDecision }),
+          loadDecisionReviews,
+        }),
+      );
+      const history = within(
+        await screen.findByRole("region", { name: "复核历史" }),
+      );
+      await history.findByText(visible.reason);
+      expect(history.queryByRole("button", { name: "较新一页" })).toBeNull();
+      fireEvent.click(history.getByRole("button", { name: "查看更早的复核" }));
+      await history.findByText(record.reason);
+      expect(
+        history.getByRole("link", { name: "补充讨论" }).getAttribute("href"),
+      ).toBe("/workspaces/wrk_main/threads/thr_extra");
+      fireEvent.click(history.getByRole("button", { name: "查看更早的复核" }));
+      await history.findByText("早期复核");
+      fireEvent.click(history.getByRole("button", { name: "较新一页" }));
+      await history.findByRole("alert");
+      expect(history.queryByText("早期复核")).toBeNull();
+      fireEvent.click(history.getByRole("button", { name: "重试本页复核" }));
+      await history.findByText("暂无可读复核记录。");
+      expect(history.queryByText(record.reason)).toBeNull();
+      expect(history.queryByRole("link")).toBeNull();
+      expect(history.getByRole("button", { name: "较新一页" })).toBeTruthy();
+      fireEvent.click(history.getByRole("button", { name: "返回最新复核" }));
+      await history.findByText(visible.reason);
+      expect(
+        loadDecisionReviews.mock.calls.map(([, , after]) => after),
+      ).toEqual([null, "second", "third", "second", "second", null]);
+    });
+
+    it("discards a late review read after a refresh that removes access to the Decision", async () => {
+      let finishRead!: (page: DecisionReviewPage) => void;
+      const loadDecisionReviews = vi
+        .fn<CollaborationClient["loadDecisionReviews"]>()
+        .mockResolvedValueOnce({ items: [record], nextAfter: "older" })
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishRead = resolve;
+            }),
+        );
+      const loadView = vi
+        .fn()
+        .mockResolvedValueOnce({ ...decisionView, current: acceptedDecision })
+        .mockRejectedValueOnce(
+          new CollaborationRequestError("不可读", { status: 404 }),
+        );
+      renderPage(
+        "decision",
+        acceptedDecision.ref.id,
+        testClient({ loadView, loadDecisionReviews }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "查看更早的复核" }),
+      );
+      await waitFor(() => expect(loadDecisionReviews).toHaveBeenCalledTimes(2));
+      fireEvent.focus(window);
+      await screen.findByRole("heading", { name: "无法读取这个协作对象" });
+      expect(loadDecisionReviews.mock.calls[1]?.[3]?.aborted).toBe(true);
+      await act(async () => finishRead({ items: [record], nextAfter: null }));
+      expect(screen.queryByText(record.reason)).toBeNull();
+      expect(screen.queryByRole("link", { name: "补充讨论" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "复核历史" })).toBeNull();
+      expect(screen.queryByText(acceptedDecision.question)).toBeNull();
+    });
   });
 
   it("returns to the current Decision's own Project list homepage", async () => {
