@@ -558,6 +558,7 @@ function CollaborationPageContent({
               onSessionExpired={onSessionExpired}
               write={discussionWrite}
               onChanged={relationChanged}
+              onUnavailable={relationUnavailable}
             />
           )}
           {isThreadCurrent(current) && current.originChannel && (

@@ -7,6 +7,7 @@ import {
 } from "./ticket-classification-api";
 import { useCallback, useState, type ReactNode } from "react";
 import { useExecutionRead } from "./useExecutionRead";
+import { usePage } from "../workspace/configuration-hooks";
 import { browserChannelMessageClient } from "../channel/api";
 import { requestStatus, type ExecutionWrite } from "./execution-write";
 import {
@@ -307,6 +308,7 @@ export function ExecutionDiscussions({
   onSessionExpired,
   write,
   onChanged,
+  onUnavailable,
 }: {
   workspace: string;
   kind: "thread" | "ticket";
@@ -315,30 +317,34 @@ export function ExecutionDiscussions({
   onSessionExpired: () => void;
   write: ExecutionWrite;
   onChanged: () => void;
+  onUnavailable: () => void;
 }) {
-  const writeRevision = write.revision;
-  const [after, setAfter] = useState<string>();
-  const [reload, setReload] = useState(0);
   const [choose, setChoose] = useState(false);
   const [selected, setSelected] = useState<DiscussionSelection | null>(null);
   const load = useCallback(
-    (signal: AbortSignal) => {
-      void reload;
-      void writeRevision;
-      return executionClient.list(workspace, { kind, id }, after, signal);
-    },
-    [workspace, kind, id, after, reload, writeRevision],
+    (after: string | undefined, signal: AbortSignal) =>
+      executionClient.list(workspace, { kind, id }, after, signal),
+    [workspace, kind, id],
   );
-  const { data, error } = useExecutionRead(load, onSessionExpired, true, () => {
-    write.clear();
-    setSelected(null);
-    setChoose(false);
+  const {
+    page: data,
+    error,
+    next,
+    previous,
+    hasPrevious,
+    refresh,
+    retry,
+  } = usePage(load, onSessionExpired, {
+    refreshKey: write.revision,
+    refreshOnFocus: false,
+    onUnavailable,
   });
   const targetKind = kind === "thread" ? "ticket" : "thread";
-  const changeRelationPage = (cursor?: string) => {
+  const title = kind === "thread" ? "关联工单" : "执行讨论";
+  const changeRelationPage = (navigate: () => void) => {
     setSelected(null);
     setChoose(false);
-    setAfter(cursor);
+    navigate();
   };
   const confirm = (target: DiscussionSelection) => {
     setSelected(null);
@@ -369,22 +375,26 @@ export function ExecutionDiscussions({
           throw error;
         }
         if (signal.aborted) return;
-        setSelected(null);
-        setChoose(false);
-        setAfter(undefined);
-        setReload((value) => value + 1);
+        changeRelationPage(refresh);
         onChanged();
       },
     );
   };
   return (
-    <section
-      className="collaboration-panel"
-      aria-label={kind === "thread" ? "关联工单" : "执行讨论"}
-    >
-      <h2>{kind === "thread" ? "关联工单" : "执行讨论"}</h2>
+    <section className="collaboration-panel" aria-label={title}>
+      <h2>{title}</h2>
       {error ? (
-        <p role="status">{error}</p>
+        <>
+          <p role="status">{title}读取失败，请重新读取。</p>
+          <button type="button" onClick={() => changeRelationPage(retry)}>
+            重试本页{title}
+          </button>
+          {hasPrevious && (
+            <button type="button" onClick={() => changeRelationPage(refresh)}>
+              返回关联首页
+            </button>
+          )}
+        </>
       ) : data ? (
         <>
           {data.items.length === 0 && <p>当前没有可访问的关联。</p>}
@@ -413,16 +423,18 @@ export function ExecutionDiscussions({
               </li>
             ))}
           </ul>
+          {hasPrevious && (
+            <button type="button" onClick={() => changeRelationPage(previous)}>
+              上一页关联
+            </button>
+          )}
           {data.nextCursor && (
-            <button
-              type="button"
-              onClick={() => changeRelationPage(data.nextCursor!)}
-            >
+            <button type="button" onClick={() => changeRelationPage(next)}>
               下一页关联
             </button>
           )}
-          {after && (
-            <button type="button" onClick={() => changeRelationPage()}>
+          {hasPrevious && (
+            <button type="button" onClick={() => changeRelationPage(refresh)}>
               返回关联首页
             </button>
           )}
@@ -502,13 +514,7 @@ export function ExecutionDiscussions({
                 </button>
               </div>
             )}
-          <button
-            type="button"
-            onClick={() => {
-              changeRelationPage();
-              setReload((value) => value + 1);
-            }}
-          >
+          <button type="button" onClick={() => changeRelationPage(refresh)}>
             刷新关联
           </button>
         </>

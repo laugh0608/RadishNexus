@@ -193,8 +193,10 @@ it("confirms the title and retries the original operation after reauthorization"
 
 function DiscussionHarness({
   kind = "thread",
+  onUnavailable = onSourceUnavailable,
 }: {
   kind?: "thread" | "ticket";
+  onUnavailable?: () => void;
 }) {
   const write = useExecutionWrite({ onSessionExpired });
   return (
@@ -206,9 +208,129 @@ function DiscussionHarness({
       onSessionExpired={onSessionExpired}
       write={write}
       onChanged={() => {}}
+      onUnavailable={onUnavailable}
     />
   );
 }
+
+function relationPage(
+  title: string,
+  nextCursor: string | null,
+  canWrite = true,
+) {
+  return {
+    items: [{ id: "target", title, linkID: "lnk_target", canUnlink: canWrite }],
+    canWrite,
+    nextCursor,
+  };
+}
+
+it.each(["thread", "ticket"] as const)(
+  "rereads previous %s relations and clears the pending unlink on navigation",
+  async (kind) => {
+    const list = vi
+      .spyOn(executionClient, "list")
+      .mockResolvedValueOnce(relationPage("首页", "second"))
+      .mockResolvedValueOnce(relationPage("第二页", "third"))
+      .mockResolvedValueOnce(relationPage("第三页", null))
+      .mockResolvedValueOnce(relationPage("重读第二页", "new-third", false))
+      .mockResolvedValueOnce(relationPage("更新后的第三页", null, false))
+      .mockResolvedValueOnce(relationPage("重读首页", null, false));
+    const write = vi.spyOn(executionClient, "discussion");
+    render(<DiscussionHarness kind={kind} />);
+    const button = (name: string) => screen.getByRole("button", { name });
+    const row = (name: string) => screen.findByRole("link", { name });
+    await row("首页");
+    expect(screen.queryByRole("button", { name: "上一页关联" })).toBeNull();
+    fireEvent.click(button("下一页关联"));
+    await row("第二页");
+    fireEvent.click(button("下一页关联"));
+    await row("第三页");
+    fireEvent.click(button("解除关联"));
+    expect(button("确认解除关联")).toBeTruthy();
+    fireEvent.click(button("上一页关联"));
+    expect(screen.queryByRole("button", { name: "确认解除关联" })).toBeNull();
+    await row("重读第二页");
+    expect(screen.queryByRole("button", { name: "解除关联" })).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: kind === "thread" ? "关联项目工单" : "关联已有讨论",
+      }),
+    ).toBeNull();
+    fireEvent.click(button("下一页关联"));
+    await row("更新后的第三页");
+    fireEvent.click(button("返回关联首页"));
+    await row("重读首页");
+    expect(screen.queryByRole("button", { name: "上一页关联" })).toBeNull();
+    expect(list.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "second",
+      "third",
+      "second",
+      "new-third",
+      undefined,
+    ]);
+    expect(write).not.toHaveBeenCalled();
+  },
+);
+
+it("retries a failed return at the same cursor and can go back from an empty page", async () => {
+  const list = vi
+    .spyOn(executionClient, "list")
+    .mockResolvedValueOnce(relationPage("首页", "second"))
+    .mockResolvedValueOnce(relationPage("曾经可见", "third"))
+    .mockResolvedValueOnce(relationPage("第三页", null))
+    .mockRejectedValueOnce(new AuthRequestError("unavailable", { status: 503 }))
+    .mockResolvedValueOnce({ items: [], nextCursor: null, canWrite: false })
+    .mockResolvedValueOnce(relationPage("最新首页", null));
+  render(<DiscussionHarness />);
+  const click = async (name: string) =>
+    fireEvent.click(await screen.findByRole("button", { name }));
+  await click("下一页关联");
+  await click("下一页关联");
+  await screen.findByRole("link", { name: "第三页" });
+  await click("上一页关联");
+  await screen.findByText("关联工单读取失败，请重新读取。");
+  expect(screen.queryByRole("link")).toBeNull();
+  await click("重试本页关联工单");
+  await screen.findByText("当前没有可访问的关联。");
+  await click("上一页关联");
+  await screen.findByRole("link", { name: "最新首页" });
+  expect(list.mock.calls.map(([, , after]) => after)).toEqual([
+    undefined,
+    "second",
+    "third",
+    "second",
+    "second",
+    undefined,
+  ]);
+});
+
+it.each([401, 403, 404])(
+  "reports source denial (%i) on return and hides old relations",
+  async (status) => {
+    onSessionExpired.mockClear();
+    const unavailable = vi.fn();
+    vi.spyOn(executionClient, "list")
+      .mockResolvedValueOnce(relationPage("原首页", "second"))
+      .mockResolvedValueOnce(relationPage("待解除的关联", null))
+      .mockRejectedValueOnce(new AuthRequestError("denied", { status }));
+    const write = vi.spyOn(executionClient, "discussion");
+    render(<DiscussionHarness onUnavailable={unavailable} />);
+    fireEvent.click(await screen.findByRole("button", { name: "下一页关联" }));
+    await screen.findByRole("link", { name: "待解除的关联" });
+    fireEvent.click(screen.getByRole("button", { name: "解除关联" }));
+    fireEvent.click(screen.getByRole("button", { name: "上一页关联" }));
+    await waitFor(() =>
+      expect(
+        status === 401 ? onSessionExpired : unavailable,
+      ).toHaveBeenCalledOnce(),
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("button", { name: "确认解除关联" })).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+  },
+);
 
 it("uses Project discovery to link a work item and removes the exact relation", async () => {
   let linked = false;
