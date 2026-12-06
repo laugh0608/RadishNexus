@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -20,20 +21,134 @@ afterEach(() => {
 });
 
 const onSessionExpired = vi.fn();
+const onSourceUnavailable = vi.fn();
 
-function MessageHarness({ revalidating }: { revalidating: boolean }) {
+function MessageHarness({
+  revalidating = false,
+  message = "msg_source",
+}: {
+  revalidating?: boolean;
+  message?: string;
+}) {
   const write = useExecutionWrite({ onSessionExpired });
   if (revalidating) return <p>正在核对页面权限</p>;
   return (
     <MessageWorkButton
       workspace="wrk_one"
       channel="chn_one"
-      message="msg_source"
+      message={message}
       write={write}
       onSessionExpired={onSessionExpired}
+      onSourceUnavailable={onSourceUnavailable}
     />
   );
 }
+
+const ticketPage = {
+  items: [{ id: "tkt_first", title: "首页工单", canUnlink: false }],
+  nextCursor: "second",
+  canWrite: true,
+};
+
+it("retries only the failed message ticket page and uses the returned create capability", async () => {
+  const list = vi
+    .spyOn(executionClient, "list")
+    .mockResolvedValueOnce(ticketPage)
+    .mockRejectedValueOnce(new AuthRequestError("unavailable", { status: 503 }))
+    .mockResolvedValueOnce({
+      items: [{ id: "tkt_second", title: "第二页工单", canUnlink: false }],
+      nextCursor: null,
+      canWrite: false,
+    });
+  const create = vi.spyOn(executionClient, "create");
+  render(<MessageHarness />);
+  fireEvent.click(screen.getByRole("button", { name: "此消息的工单" }));
+  await screen.findByLabelText("工单标题");
+  fireEvent.click(screen.getByRole("button", { name: "下一页工单" }));
+  const retry = await screen.findByRole("button", { name: "重试本页工单" });
+  expect(screen.queryByRole("link", { name: "首页工单" })).toBeNull();
+  expect(screen.queryByLabelText("工单标题")).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByRole("link", { name: "第二页工单" });
+  expect(
+    list.mock.calls.map(([, target, after]) => [target.id, after]),
+  ).toEqual([
+    ["msg_source", undefined],
+    ["msg_source", "second"],
+    ["msg_source", "second"],
+  ]);
+  expect(screen.queryByLabelText("工单标题")).toBeNull();
+  expect(create).not.toHaveBeenCalled();
+});
+
+it.each([401, 403, 404])(
+  "handles a %i on retry with no old links or draft",
+  async (status) => {
+    onSessionExpired.mockClear();
+    onSourceUnavailable.mockClear();
+    vi.spyOn(executionClient, "list")
+      .mockResolvedValueOnce(ticketPage)
+      .mockRejectedValueOnce(new AuthRequestError("offline"))
+      .mockRejectedValueOnce(new AuthRequestError("denied", { status }))
+      .mockResolvedValueOnce(ticketPage);
+    render(<MessageHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "此消息的工单" }));
+    fireEvent.change(await screen.findByLabelText("工单标题"), {
+      target: { value: "原消息草稿" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "下一页工单" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试本页工单" }),
+    );
+    await waitFor(() =>
+      expect(
+        status === 401 ? onSessionExpired : onSourceUnavailable,
+      ).toHaveBeenCalledOnce(),
+    );
+    expect(screen.queryByRole("link", { name: "首页工单" })).toBeNull();
+    expect(screen.queryByLabelText("工单标题")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重试本页工单" }));
+    expect(await screen.findByLabelText("工单标题")).toHaveProperty(
+      "value",
+      "",
+    );
+  },
+);
+
+it("starts at the first page for a different message and ignores the late retry", async () => {
+  let finish!: (
+    value: Awaited<ReturnType<typeof executionClient.list>>,
+  ) => void;
+  const list = vi
+    .spyOn(executionClient, "list")
+    .mockResolvedValueOnce(ticketPage)
+    .mockRejectedValueOnce(new AuthRequestError("offline"))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce({ items: [], nextCursor: null, canWrite: true });
+  const ui = render(<MessageHarness />);
+  fireEvent.click(screen.getByRole("button", { name: "此消息的工单" }));
+  fireEvent.change(await screen.findByLabelText("工单标题"), {
+    target: { value: "第一条消息的标题" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "下一页工单" }));
+  fireEvent.click(await screen.findByRole("button", { name: "重试本页工单" }));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(3));
+  ui.rerender(<MessageHarness message="msg_other" />);
+  await screen.findByText("此消息还没有可访问的工单。");
+  expect(list.mock.calls[2]?.[3]?.aborted).toBe(true);
+  expect(list.mock.lastCall?.slice(1, 3)).toEqual([
+    { kind: "message", id: "msg_other", channel: "chn_one" },
+    undefined,
+  ]);
+  await act(async () => finish(ticketPage));
+  expect(screen.queryByRole("link", { name: "首页工单" })).toBeNull();
+  expect(screen.getByLabelText("工单标题")).toHaveProperty("value", "");
+});
 
 it("confirms the title and retries the original operation after reauthorization", async () => {
   let committed = false;

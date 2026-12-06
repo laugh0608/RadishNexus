@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
+import { executionClient } from "../collaboration/execution-api";
 import { ChannelPage } from "./ChannelPage";
 import {
   ChannelRequestError,
@@ -72,6 +73,38 @@ describe("ChannelPage", () => {
       "Older authoritative body.",
       "Newer authoritative body.",
     ]);
+  });
+
+  it("rechecks the channel when retrying a reply's ticket list loses access to that reply", async () => {
+    const reply = { ...newerMessage, threadID: "thr_private" };
+    const client = testClient({
+      listMessages: vi
+        .fn()
+        .mockResolvedValueOnce({ messages: [reply], olderCursor: null })
+        .mockResolvedValueOnce({ messages: [olderMessage], olderCursor: null }),
+    });
+    const list = vi
+      .spyOn(executionClient, "list")
+      .mockRejectedValueOnce(new AuthRequestError("offline"))
+      .mockRejectedValueOnce(
+        new AuthRequestError("unavailable", { status: 404 }),
+      );
+    try {
+      renderChannel(client);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "此消息的工单" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "重试本页工单" }),
+      );
+      await screen.findByText(olderMessage.body);
+      expect(client.listMessages).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(reply.body)).toBeNull();
+      expect(screen.queryByRole("link", { name: "打开所属讨论" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "消息工单" })).toBeNull();
+    } finally {
+      list.mockRestore();
+    }
   });
 
   it("shows an explicit empty state", async () => {

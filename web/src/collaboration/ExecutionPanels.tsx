@@ -38,19 +38,17 @@ function workPath(workspace: string, kind: "ticket" | "thread", id: string) {
   return `/workspaces/${encodeURIComponent(workspace)}/${kind}s/${encodeURIComponent(id)}`;
 }
 
-export function MessageWorkButton({
-  workspace,
-  channel,
-  message,
-  onSessionExpired,
-  write,
-}: {
+type MessageWorkProps = {
   workspace: string;
   channel: string;
   message: string;
   onSessionExpired: () => void;
+  onSourceUnavailable: () => void;
   write: ExecutionWrite;
-}) {
+};
+
+export function MessageWorkButton(props: MessageWorkProps) {
+  const { workspace, channel, message, write } = props;
   const [open, setOpen] = useState(() => write.pending?.target === message);
   const visible = open || write.pending?.target === message;
   return (
@@ -65,13 +63,7 @@ export function MessageWorkButton({
         {visible ? "收起此消息的工单" : "此消息的工单"}
       </button>
       {visible && (
-        <MessageWork
-          workspace={workspace}
-          channel={channel}
-          message={message}
-          onSessionExpired={onSessionExpired}
-          write={write}
-        />
+        <MessageWork key={`${workspace}/${channel}/${message}`} {...props} />
       )}
     </>
   );
@@ -82,14 +74,9 @@ function MessageWork({
   channel,
   message,
   onSessionExpired,
+  onSourceUnavailable,
   write,
-}: {
-  workspace: string;
-  channel: string;
-  message: string;
-  onSessionExpired: () => void;
-  write: ExecutionWrite;
-}) {
+}: MessageWorkProps) {
   const writeRevision = write.revision;
   const [after, setAfter] = useState<string>();
   const [reload, setReload] = useState(0);
@@ -110,17 +97,28 @@ function MessageWork({
     },
     [workspace, channel, message, after, reload, writeRevision],
   );
-  const { data, error } = useExecutionRead(load, onSessionExpired, true, () => {
-    if (write.pending?.target === message) write.clear();
-    setCreated(null);
-    setTitle("");
-    setClassification(emptyClassification);
-    setReview(false);
-  });
+  const { data, error } = useExecutionRead(
+    load,
+    onSessionExpired,
+    true,
+    (status) => {
+      if (write.pending?.target === message) write.clear();
+      setCreated(null);
+      setTitle("");
+      setClassification(emptyClassification);
+      setReview(false);
+      if (status !== 401) onSourceUnavailable();
+    },
+  );
   return (
     <section className="thread-form" aria-label="消息工单">
       {error ? (
-        <p role="status">{error}</p>
+        <>
+          <p role="status">无法读取此消息的工单。</p>
+          <button type="button" onClick={() => setReload((value) => value + 1)}>
+            重试本页工单
+          </button>
+        </>
       ) : data ? (
         <>
           {data.items.length === 0 && <p>此消息还没有可访问的工单。</p>}
@@ -227,12 +225,14 @@ export function LocatedExecutionMessage({
   thread,
   renderDiscussion,
   onSessionExpired,
+  onSourceUnavailable,
   write,
 }: {
   workspace: string;
   channel: string;
   thread?: string;
   renderDiscussion?: (messageID: string) => ReactNode;
+  onSourceUnavailable: () => void;
   write: ExecutionWrite;
   onSessionExpired: () => void;
 }) {
@@ -286,6 +286,7 @@ export function LocatedExecutionMessage({
             channel={channel}
             message={data.id}
             onSessionExpired={onSessionExpired}
+            onSourceUnavailable={onSourceUnavailable}
             write={write}
           />
         </>
@@ -667,6 +668,7 @@ export function ExecutionReplies({
         channel={channel}
         thread={thread}
         onSessionExpired={onSessionExpired}
+        onSourceUnavailable={onChanged}
         write={messageWrite}
       />
       {error ? (
@@ -687,6 +689,7 @@ export function ExecutionReplies({
                   channel={channel}
                   message={message.id}
                   onSessionExpired={onSessionExpired}
+                  onSourceUnavailable={onChanged}
                   write={messageWrite}
                 />
               </li>

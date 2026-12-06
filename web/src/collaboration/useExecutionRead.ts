@@ -5,14 +5,16 @@ export function useExecutionRead<T>(
   load: (signal: AbortSignal) => Promise<T>,
   onSessionExpired: () => void,
   enabled = true,
-  onDenied?: () => void,
+  onDenied?: (status: 401 | 403 | 404) => void,
 ) {
   const [state, setState] = useState<{
     load: typeof load;
     data?: T;
     error?: string;
   }>({ load });
-  const handleDenied = useEffectEvent(() => onDenied?.());
+  const handleDenied = useEffectEvent((status: 401 | 403 | 404) =>
+    onDenied?.(status),
+  );
   useEffect(() => {
     if (!enabled) return;
     let controller: AbortController | undefined;
@@ -32,7 +34,7 @@ export function useExecutionRead<T>(
           if (current.signal.aborted) return;
           const status = requestStatus(error);
           if (status === 401 || status === 403 || status === 404)
-            handleDenied();
+            handleDenied(status);
           if (status === 401) onSessionExpired();
           setState({ load, error: "当前内容无法读取，请刷新后重试。" });
         },

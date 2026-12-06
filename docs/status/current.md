@@ -1,6 +1,8 @@
 # RadishNexus 当前状态
 
-截至 2026-12-06，成员可从工单建单活动进入来源决策，逐页复查人工复核记录。工单活动和决策复核在返回较新页时都按当前读权重新加载。复核页暂时读取失败时可重试该页。[工单历史验收](reviews/2026-12-06-ticket-history-navigation.md) · [决策复核历史验收](reviews/2026-12-06-decision-review-history.md)
+截至 2026-12-06，成员在频道消息或讨论回复下查工单时，读取失败可就地重试当前页，并按最新权限继续阅读或建单。[消息来源工单重试验收](reviews/2026-12-06-message-ticket-retry.md)
+
+成员也可从工单建单活动进入来源决策，逐页复查人工复核记录。工单活动和决策复核在返回较新页时都按当前读权重新加载。复核页暂时读取失败时可重试该页。[工单历史验收](reviews/2026-12-06-ticket-history-navigation.md) · [决策复核历史验收](reviews/2026-12-06-decision-review-history.md)
 
 2026-11-29，成员可从 staging 环境查已有部署，从组件和代码库查来源构建，也可从工单、决策和文档的活动回到可读来源或对应版本。文档写入口按当前权限展示。[当日回顾](reviews/2026-11-29-daily-closeout.md)
 
@@ -52,7 +54,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-建议下一批补齐消息来源工单的读取重试。成员从频道消息或讨论回复打开“此消息的工单”，列表读取失败时目前只显示错误。可在原位置重试刚才的列表页，由服务端重新检查消息读权与建单能力。验收应覆盖非首页的短暂失败、来源失权和切换消息后的迟到响应。[现有入口](../../web/src/collaboration/ExecutionPanels.tsx) · [消息建单合同](../adr/0054-message-to-ticket-and-execution-discussion.md)
+建议下一批让成员在讨论的“关联项目工单”入口按标题查找已有工单。目前候选只能按页浏览，项目工单列表已有标题查询。选择器可复用同一项目查询，换词时从首页重读并清除旧选择，确认后沿现有关联命令写入。验收覆盖跨页查找、空结果和确认前失权。[讨论侧选择器](../../web/src/collaboration/ExecutionPanels.tsx) · [项目内查找合同](../adr/0055-ticket-classification-and-project-search.md)
 
 <a id="resume-conditions"></a>
 
