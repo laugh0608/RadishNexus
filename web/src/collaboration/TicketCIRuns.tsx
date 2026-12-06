@@ -27,6 +27,10 @@ export function TicketCIRuns({
   const [history, setHistory] = useState(false);
   const write = useExecutionWrite({ onSessionExpired });
   const clear = write.clear;
+  const ticketUnavailable = useCallback(() => {
+    clear();
+    onUnavailable();
+  }, [clear, onUnavailable]);
   const [review, setReview] = useState<{
     build: BuildCandidate;
     link?: string;
@@ -50,14 +54,12 @@ export function TicketCIRuns({
         if (
           !signal.aborted &&
           [401, 403, 404].includes(requestStatus(error) ?? 0)
-        ) {
-          clear();
-          onUnavailable();
-        }
+        )
+          ticketUnavailable();
         throw error;
       }
     },
-    [workspace, ticket, clear, onUnavailable, revision],
+    [workspace, ticket, clear, ticketUnavailable, revision],
   );
   const runs = usePage<
     TicketRun,
@@ -71,7 +73,7 @@ export function TicketCIRuns({
     setPicking(false);
     setReview(null);
     write.start(
-      review.link ? "解除构建关联" : "关联构建",
+      `${review.link ? "解除构建关联" : "关联构建"} · ${review.build.id}`,
       async (operation, signal) => {
         await ciRunTraceClient.write(
           workspace,
@@ -86,7 +88,10 @@ export function TicketCIRuns({
   };
   const canEdit = runs.page?.canLink && !write.pending;
   return (
-    <section className="collaboration-panel" aria-label="关联构建">
+    <section
+      className="collaboration-panel ticket-build-panel"
+      aria-label="关联构建"
+    >
       <h2>关联构建</h2>
       <TraceList
         state={runs}
@@ -155,6 +160,7 @@ export function TicketCIRuns({
           workspace={workspace}
           ticket={ticket}
           onSessionExpired={onSessionExpired}
+          onUnavailable={ticketUnavailable}
         />
       )}
     </section>
@@ -258,13 +264,18 @@ export function ComponentRunList({
   );
 }
 
-function BuildHistory({ workspace, ticket, onSessionExpired }: Scope) {
+function BuildHistory({
+  workspace,
+  ticket,
+  onSessionExpired,
+  onUnavailable,
+}: Scope & { onUnavailable: () => void }) {
   const load = useCallback(
     (after: string | undefined, signal: AbortSignal) =>
       ciRunTraceClient.history(workspace, ticket, after, signal),
     [workspace, ticket],
   );
-  const history = usePage(load, onSessionExpired);
+  const history = usePage(load, onSessionExpired, { onUnavailable });
   return (
     <section aria-label="构建关联历史">
       <TraceList

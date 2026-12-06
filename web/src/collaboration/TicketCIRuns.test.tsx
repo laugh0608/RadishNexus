@@ -158,13 +158,12 @@ describe("Ticket build trace", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
     fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
-    await screen.findByRole("button", { name: "重试原操作 · 解除构建关联" });
+    const retryName = "重试原操作 · 解除构建关联 · cir_first";
+    await screen.findByRole("button", { name: retryName });
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     await screen.findByRole("link", { name: "cir_second" });
     expect(write).toHaveBeenCalledTimes(1);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "重试原操作 · 解除构建关联" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: retryName }));
     await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
     const [first, retry] = write.mock.calls;
     expect(first!.slice(0, 4)).toEqual([
@@ -175,6 +174,33 @@ describe("Ticket build trace", () => {
     ]);
     expect(retry!.slice(0, 4)).toEqual(first!.slice(0, 4));
     expect(await screen.findByText("该工单暂无可读的构建关联。")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: retryName })).toBeNull();
+  });
+
+  it("reports lost Ticket access when opening build history during an uncertain write", async () => {
+    vi.spyOn(ciRunTraceClient, "ticketRuns").mockResolvedValue(page([run]));
+    const write = vi
+      .spyOn(ciRunTraceClient, "write")
+      .mockRejectedValue(new TypeError("unknown result"));
+    vi.spyOn(ciRunTraceClient, "history").mockRejectedValue(
+      new AuthRequestError("工单不可读", { status: 404 }),
+    );
+    const unavailable = vi.fn();
+    render(
+      <TicketCIRuns
+        workspace="wrk_test"
+        ticket="tkt_first"
+        onSessionExpired={vi.fn()}
+        onUnavailable={unavailable}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
+    await screen.findByText("结果尚未确认，可重试原操作。");
+    fireEvent.click(screen.getByRole("button", { name: "构建关联历史" }));
+    await waitFor(() => expect(unavailable).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("button", { name: /重试原操作/ })).toBeNull();
+    expect(write).toHaveBeenCalledTimes(1);
   });
 
   it("drops late data after switching Tickets and hides actions for a read-only page", async () => {
