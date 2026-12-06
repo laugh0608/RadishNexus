@@ -4,13 +4,16 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { CIRunPage } from "./CIRunPage";
 import { AuthRequestError } from "../auth/api";
 import { succeededCIRunNexusViewFixture as data } from "./fixture";
 import type { NexusViewData } from "./model";
+import { ciRunTraceClient } from "./ci-run-trace-api";
 const noop = () => {};
+afterEach(() => vi.restoreAllMocks());
 describe("canonical CI Run", () => {
   it.each(["focus", "pageshow"])(
     "clears stale content before %s recheck and handles revocation",
@@ -94,4 +97,140 @@ describe("canonical CI Run", () => {
     );
     await waitFor(() => expect(expired).toHaveBeenCalledOnce());
   });
+});
+
+describe("CI Run reverse trace", () => {
+  const ticket = {
+    id: "tkt_public",
+    title: "仍可读的工单",
+    projectID: "prj_public",
+    status: "open" as const,
+  };
+  const restricted = {
+    ...ticket,
+    id: "tkt_hidden",
+    projectID: "prj_private",
+    title: "受限项目的工单",
+  };
+  const deployment = {
+    id: "dpl_second",
+    environment: { id: "env_two", name: "第二页环境" },
+    status: "succeeded" as const,
+    completedAt: "2026-12-06T00:00:00Z",
+  };
+  function open() {
+    return render(
+      <CIRunPage
+        workspaceID="wrk_main"
+        ciRunID="cir_build"
+        load={async () => data}
+        onSessionExpired={noop}
+      />,
+    );
+  }
+  it("retries each second page independently and renders the currently readable tickets", async () => {
+    const offline = new AuthRequestError("暂时不可用", { status: 503 });
+    const first = {
+      items: [{ ...ticket, id: "tkt_first", title: "首页工单" }],
+      nextCursor: "tickets-next",
+    };
+    const tickets = vi
+      .spyOn(ciRunTraceClient, "runTickets")
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({ items: [restricted, ticket], nextCursor: null })
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(offline)
+      .mockResolvedValueOnce({ items: [ticket], nextCursor: null });
+    const deployments = vi
+      .spyOn(ciRunTraceClient, "deployments")
+      .mockResolvedValueOnce({
+        items: [
+          {
+            ...deployment,
+            id: "dpl_first",
+            environment: { id: "env_one", name: "首页环境" },
+          },
+        ],
+        nextCursor: "deployments-next",
+      })
+      .mockRejectedValueOnce(offline)
+      .mockResolvedValueOnce({ items: [deployment], nextCursor: null });
+    open();
+    const work = within(
+      await screen.findByRole("region", { name: "关联工单" }),
+    );
+    const staged = within(
+      screen.getByRole("region", { name: "已记录的 staging 部署" }),
+    );
+    fireEvent.click(await work.findByRole("button", { name: "下一页" }));
+    await work.findByRole("link", { name: restricted.title });
+    fireEvent.click(await staged.findByRole("button", { name: "下一页" }));
+    fireEvent.click(
+      await staged.findByRole("button", { name: "重试本页部署" }),
+    );
+    await staged.findByRole("link", { name: deployment.environment.name });
+    expect(work.getByRole("link", { name: restricted.title })).toBeTruthy();
+    fireEvent.click(work.getByRole("button", { name: "上一页" }));
+    fireEvent.click(await work.findByRole("button", { name: "下一页" }));
+    const retry = await work.findByRole("button", { name: "重试本页关联工单" });
+    expect(work.queryByRole("link")).toBeNull();
+    fireEvent.click(retry);
+    await work.findByRole("link", { name: ticket.title });
+    expect(work.queryByText(restricted.title)).toBeNull();
+    expect(
+      staged.getByRole("link", { name: deployment.environment.name }),
+    ).toBeTruthy();
+    expect(tickets.mock.calls.map((c) => c[2])).toEqual([
+      undefined,
+      "tickets-next",
+      undefined,
+      "tickets-next",
+      "tickets-next",
+    ]);
+    expect(deployments.mock.calls.map((c) => c[2])).toEqual([
+      undefined,
+      "deployments-next",
+      "deployments-next",
+    ]);
+  });
+
+  it.each([403, 404])(
+    "clears the whole detail if a trace retry loses CI Run access (%i)",
+    async (status) => {
+      const offline = new AuthRequestError("暂时不可用", { status: 503 });
+      const denied = new AuthRequestError("不可访问", { status });
+      const tickets = vi
+        .spyOn(ciRunTraceClient, "runTickets")
+        .mockResolvedValue({
+          items: [ticket],
+          nextCursor: null,
+        });
+      const deployments = vi
+        .spyOn(ciRunTraceClient, "deployments")
+        .mockResolvedValue({
+          items: [deployment],
+          nextCursor: null,
+        });
+      const failed = status === 403 ? tickets : deployments;
+      failed.mockRejectedValueOnce(offline).mockRejectedValueOnce(denied);
+      open();
+      await screen.findByRole("link", {
+        name: status === 403 ? deployment.environment.name : ticket.title,
+      });
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: status === 403 ? "重试本页关联工单" : "重试本页部署",
+        }),
+      );
+      await screen.findByRole("heading", { name: "上下文没有成功载入" });
+      expect(
+        screen.queryByRole("region", { name: "已记录的 staging 部署" }),
+      ).toBeNull();
+      expect(screen.queryByRole("region", { name: "关联工单" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "CI Run" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "记录 staging 部署结果" }),
+      ).toBeNull();
+    },
+  );
 });

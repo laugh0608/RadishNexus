@@ -10,10 +10,12 @@ export function CIRunTracePanels({
   workspace,
   run,
   onSessionExpired,
+  onUnavailable,
 }: {
   workspace: string;
   run: string;
   onSessionExpired: () => void;
+  onUnavailable: () => void;
 }) {
   const loadTickets = useCallback(
     (after: string | undefined, signal: AbortSignal) =>
@@ -25,14 +27,16 @@ export function CIRunTracePanels({
       ciRunTraceClient.deployments(workspace, run, after, signal),
     [workspace, run],
   );
-  const tickets = usePage(loadTickets, onSessionExpired);
-  const deployments = usePage(loadDeployments, onSessionExpired);
+  const pageOptions = { onUnavailable, refreshOnFocus: false };
+  const tickets = usePage(loadTickets, onSessionExpired, pageOptions);
+  const deployments = usePage(loadDeployments, onSessionExpired, pageOptions);
   return (
     <>
       <section className="collaboration-panel" aria-label="关联工单">
         <h2>关联工单</h2>
         <TraceList
           state={tickets}
+          retryPage={{ label: "重试本页关联工单", retry: tickets.retry }}
           empty="该构建暂无可读的关联工单。"
           row={(ticket) => (
             <>
@@ -51,6 +55,7 @@ export function CIRunTracePanels({
         <h2>已记录的 staging 部署</h2>
         <TraceList
           state={deployments}
+          retryPage={{ label: "重试本页部署", retry: deployments.retry }}
           empty="该构建暂无可读的 staging 部署记录。"
           row={(deployment) => (
             <>

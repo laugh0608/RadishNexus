@@ -1,6 +1,6 @@
 # RadishNexus 当前状态
 
-截至 2026-12-06，成员从原讨论追踪交付时，可在工单、构建和部署列表分别重试当前页。若重试前解除关联，页面按最新可达路径重读父层。来源讨论失权时清除整页。[分层原页重试验收](reviews/2026-12-06-thread-delivery-page-retry.md)
+截至 2026-12-06，成员从原讨论追踪交付时，可在工单、构建和部署列表分别重试当前页。解除关联后重读父层，来源讨论失权时清除整页。进入构建详情后，关联工单与已有 staging 部署也可分别重试。撤回某个项目的读权后，重试只显示仍可读的工单，部署列表保留阅读位置。[讨论分层重试验收](reviews/2026-12-06-thread-delivery-page-retry.md) · [构建反向追溯验收](reviews/2026-12-06-ci-run-trace-page-retry.md)
 
 讨论内可按标题查找本项目的工单并确认关联。工单的“执行讨论”和讨论的“关联工单”均可逐页往返或原页重试，翻页清除待确认操作，按当前权限更新链接。[讨论内查找工单验收](reviews/2026-12-06-thread-ticket-title-search.md) · [双向关联分页验收](reviews/2026-12-06-execution-relation-pages.md)
 
@@ -58,7 +58,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-建议下一批接续构建详情的反向追溯。成员从讨论打开 CI Run 后，“关联工单”和“已记录的 staging 部署”在后续页读取失败时仍需从首页重新查找。两处可分别重试本页，验收覆盖同一构建关联多个项目时，某个项目撤权后工单列表更新，部署列表保留阅读位置。[构建详情的追溯面板](../../web/src/nexus-view/CIRunTracePanels.tsx) · [工单与构建关联合同](../adr/0056-ticket-ci-run-traceability.md)
+建议下一批让成员在构建详情中区分不同项目的同名工单，并能打开对应项目的工单列表。当前反向查询已返回每张可读工单的项目引用，界面只展示标题和状态。可复用现有项目工单入口，验收覆盖同名工单分别指向正确项目，以及撤权后重读时相应链接消失。[构建详情的追溯面板](../../web/src/nexus-view/CIRunTracePanels.tsx) · [项目工单路由](../../web/src/workspace/project-tickets-api.ts) · [工单与构建关联合同](../adr/0056-ticket-ci-run-traceability.md)
 
 <a id="resume-conditions"></a>
 

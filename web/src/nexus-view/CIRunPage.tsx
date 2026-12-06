@@ -1,6 +1,6 @@
 import { CIRunTracePanels } from "./CIRunTracePanels";
 import { StagingDeploymentForm } from "./StagingDeploymentForm";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AuthRequestError } from "../auth/api";
 import { loadCIRun, type CIRunLoader } from "./ci-run-api";
 import { NexusView } from "./NexusView";
@@ -21,6 +21,9 @@ export function CIRunPage({
 }) {
   const [state, setState] = useState<NexusViewState>({ status: "loading" });
   const [requestKey, setRequestKey] = useState(0);
+  const onUnavailable = useCallback(() => {
+    setState({ status: "error", message: "当前无法访问此构建，请重新读取。" });
+  }, []);
   useEffect(() => {
     let controller: AbortController | undefined;
     const forget = () => {
@@ -102,6 +105,7 @@ export function CIRunPage({
           workspace={workspaceID}
           run={ciRunID}
           onSessionExpired={onSessionExpired}
+          onUnavailable={onUnavailable}
         />
       )}
     </div>
