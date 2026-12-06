@@ -35,6 +35,8 @@ export function TicketCIRuns({
   const load = useCallback(
     async (after: string | undefined, signal: AbortSignal) => {
       void revision;
+      setPicking(false);
+      setReview(null);
       try {
         const page = await ciRunTraceClient.ticketRuns(
           workspace,
@@ -42,11 +44,7 @@ export function TicketCIRuns({
           after,
           signal,
         );
-        if (!signal.aborted && !page.canLink) {
-          clear();
-          setPicking(false);
-          setReview(null);
-        }
+        if (!signal.aborted && !page.canLink) clear();
         return page;
       } catch (error) {
         if (
@@ -54,8 +52,6 @@ export function TicketCIRuns({
           [401, 403, 404].includes(requestStatus(error) ?? 0)
         ) {
           clear();
-          setPicking(false);
-          setReview(null);
           onUnavailable();
         }
         throw error;

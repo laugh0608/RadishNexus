@@ -96,9 +96,53 @@ describe("Ticket build trace", () => {
     expect(select).toHaveBeenCalledWith(run);
     expect(screen.queryByRole("link")).toBeNull();
   });
-  it("retries an uncertain unlink with the same operation and exact link", async () => {
+  it("discards unconfirmed unlinks in both paging directions and writes only the reselected link", async () => {
+    const second = { ...run, id: "cir_second", linkID: "lnk_second" };
+    vi.spyOn(ciRunTraceClient, "ticketRuns").mockImplementation(
+      async (_workspace, _ticket, after) =>
+        after ? page([second]) : { ...page([run]), nextCursor: "next" },
+    );
+    const write = vi.spyOn(ciRunTraceClient, "write").mockResolvedValue();
+    render(
+      <TicketCIRuns
+        workspace="wrk_test"
+        ticket="tkt_first"
+        onSessionExpired={vi.fn()}
+        onUnavailable={vi.fn()}
+      />,
+    );
+    const select = async (id: string) => {
+      await screen.findByRole("link", { name: id });
+      fireEvent.click(screen.getByRole("button", { name: "解除关联" }));
+      expect(screen.getByText(`确认解除 ${id}`)).toBeTruthy();
+    };
+    await select(run.id);
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByRole("link", { name: second.id });
+    expect(screen.queryByRole("region", { name: "确认构建关联" })).toBeNull();
+    await select(second.id);
+    fireEvent.click(screen.getByRole("button", { name: "上一页" }));
+    await screen.findByRole("link", { name: run.id });
+    expect(screen.queryByRole("region", { name: "确认构建关联" })).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+
+    await select(run.id);
+    fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
+    await screen.findByText("操作已确认。");
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0]!.slice(0, 3)).toEqual([
+      "wrk_test",
+      "tkt_first",
+      { link: run.linkID },
+    ]);
+  });
+
+  it("retries an uncertain unlink after paging with the same operation and exact link", async () => {
     vi.spyOn(ciRunTraceClient, "ticketRuns")
-      .mockResolvedValueOnce(page([run]))
+      .mockResolvedValueOnce({ ...page([run]), nextCursor: "next" })
+      .mockResolvedValueOnce(
+        page([{ ...run, id: "cir_second", linkID: "lnk_second" }]),
+      )
       .mockResolvedValue(page([]));
     const write = vi
       .spyOn(ciRunTraceClient, "write")
@@ -114,6 +158,10 @@ describe("Ticket build trace", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
     fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
+    await screen.findByRole("button", { name: "重试原操作 · 解除构建关联" });
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByRole("link", { name: "cir_second" });
+    expect(write).toHaveBeenCalledTimes(1);
     fireEvent.click(
       await screen.findByRole("button", { name: "重试原操作 · 解除构建关联" }),
     );
