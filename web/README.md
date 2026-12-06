@@ -164,6 +164,8 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 成功 CI Run 的正式页面提供“记录 staging 部署结果”。表单读取当前用户已获授权的 staging 环境，要求选择实际结果、填写外部完成时间并确认摘要；不预选成功，也不复用构建时间作为部署时间。记录成功后进入既有 Deployment 页面。
 
+用“上一页环境”和“下一页环境”逐页查找目标，或点“重新读取环境”回到首页。每次都按当前授权重读目标列表。表单会清除环境选择和确认，保留已填的部署结果与时间。取消后重新打开则从空白表单和环境首页开始。[目标环境分页验收](../docs/status/reviews/2026-12-06-staging-target-back-navigation.md)
+
 网络或响应异常时保留原操作 ID / payload，用户可显式“重试原请求”。刷新或放弃本地重试不会撤销可能已经写入的事实。UI 不授予权限，提交时服务端重新校验；此功能不执行部署。合同与精确范围见 [ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)。
 
 隔离浏览器 fixture 可在仓库根设置 `RADISHNEXUS_BROWSER_STAGING=1` 后运行 `scripts/run-authenticated-web-browser-fixture.sh`：通过正式 service 准备成功 CI Run，跳过预置 Deployment，返回 `ci_run_path` 供页面真实记录验收。需要事先授权启动测试服务；fixture 的 Go 后端与 HTTPS 入口仅绑定 loopback，结束后按 stop 文件清理。

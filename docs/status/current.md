@@ -1,6 +1,8 @@
 # RadishNexus 当前状态
 
-截至 2026-12-06，工单的构建关联历史已显示每条记录的关联 ID。成员可以跨页配对同一条关系的建立和解除，并区分同一次运行重新关联后取得的新 ID。工单上翻页会取消待确认的选择。若已提交而未收到回执，可核对动作与构建 ID，用原操作标识重试。[关联历史跨页核对验收](reviews/2026-12-06-ticket-build-link-history.md) · [构建重试目标验收](reviews/2026-12-06-ticket-build-retry-target.md) · [构建解除确认验收](reviews/2026-12-06-ticket-build-unlink-page-change.md)
+截至 2026-12-06，成员在成功构建上登记外部 staging 部署结果时，可以逐页往返查找目标环境。返回时按当前授权重新读取，撤权的环境从选项中消失。翻页清除旧目标和确认，保留已填写的结果与时间。[staging 环境逐页返回验收](reviews/2026-12-06-staging-target-back-navigation.md)
+
+工单的构建关联历史显示每条记录的关联 ID。成员可以跨页配对同一条关系的建立和解除，并区分同一次运行重新关联后取得的新 ID。工单上翻页会取消待确认的选择。若已提交而未收到回执，可核对动作与构建 ID，用原操作标识重试。[关联历史跨页核对验收](reviews/2026-12-06-ticket-build-link-history.md) · [构建重试目标验收](reviews/2026-12-06-ticket-build-retry-target.md) · [构建解除确认验收](reviews/2026-12-06-ticket-build-unlink-page-change.md)
 
 在构建详情中可按项目 ID 区分同名工单，直接打开工单或所属项目的工单列表。关联工单与已有 staging 部署可分别重试当前页。撤回项目读权后，重读会移除该项目的工单和链接，部署保留阅读位置。[跨项目工单导航验收](reviews/2026-12-06-ci-run-ticket-project-navigation.md) · [构建反向追溯验收](reviews/2026-12-06-ci-run-trace-page-retry.md)
 
@@ -62,7 +64,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-建议下一批沿 Golden Path 推进构建后的 staging 部署记录。在成功构建上选择已授权的目标环境时，目前可以翻到下一页，也可以从首页重读。补齐“上一页环境”，让成员能返回刚才的一页核对目标。验收覆盖返回时按当前授权重读、撤权环境消失、清除旧选择及确认，以及浏览期间只发出读请求。[部署记录表单](../../web/src/nexus-view/StagingDeploymentForm.tsx) · [staging 记录合同](../adr/0031-session-scoped-staging-deployment-recording.md) · [Golden Path 范围](../roadmap.md#m05golden-path-纵向原型)
+建议下一批处理读取 staging 目标列表时来源构建已不可读的情况。当前目标 GET 返回 404 时只有表单显示错误，构建页其他区域仍可能展示旧内容。可复用构建详情已有的失权处理，验收覆盖来源构建失权后收起摘要和登记入口，以及仅撤回单个环境授权时仍可浏览其余目标。[部署记录表单](../../web/src/nexus-view/StagingDeploymentForm.tsx) · [构建详情](../../web/src/nexus-view/CIRunPage.tsx) · [staging 记录合同](../adr/0031-session-scoped-staging-deployment-recording.md)
 
 <a id="resume-conditions"></a>
 

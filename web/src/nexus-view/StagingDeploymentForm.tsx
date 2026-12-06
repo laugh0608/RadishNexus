@@ -26,8 +26,7 @@ export function StagingDeploymentForm({
   const [open, setOpen] = useState(false),
     [items, setItems] = useState<StagingTarget[]>([]),
     [next, setNext] = useState<string | null>(null);
-  const [after, setAfter] = useState<string | undefined>(),
-    [reload, setReload] = useState(0),
+  const [cursors, setCursors] = useState<string[]>([]),
     [loading, setLoading] = useState(false);
   const [environment, setEnvironment] = useState(""),
     [status, setStatus] = useState(""),
@@ -53,6 +52,7 @@ export function StagingDeploymentForm({
   useEffect(() => {
     if (!open || !available || pending) return;
     const controller = new AbortController();
+    const after = cursors.at(-1);
     const refresh = () => {
       setItems([]);
       setNext(null);
@@ -91,8 +91,7 @@ export function StagingDeploymentForm({
     client,
     open,
     available,
-    after,
-    reload,
+    cursors,
     pending,
     onSessionExpired,
   ]);
@@ -169,7 +168,7 @@ export function StagingDeploymentForm({
     setPending(null);
     setConfirmed(false);
     setError("");
-    setAfter(undefined);
+    setCursors([]);
     setEnvironment("");
     setStatus("");
     setStarted("");
@@ -249,18 +248,24 @@ export function StagingDeploymentForm({
             <button
               type="button"
               disabled={loading}
-              onClick={() => {
-                setAfter(undefined);
-                setReload((n) => n + 1);
-              }}
+              onClick={() => setCursors([])}
             >
               重新读取环境
             </button>
+            {cursors.length > 0 && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setCursors(cursors.slice(0, -1))}
+              >
+                上一页环境
+              </button>
+            )}
             {next && (
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => setAfter(next)}
+                onClick={() => setCursors([...cursors, next])}
               >
                 下一页环境
               </button>
