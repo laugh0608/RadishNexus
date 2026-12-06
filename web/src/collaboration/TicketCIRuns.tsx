@@ -311,6 +311,7 @@ export function TraceList<T extends { id: string }>({
   state,
   empty,
   row,
+  retryPage,
 }: {
   state: {
     page?: { items: readonly T[]; nextCursor: string | null };
@@ -322,14 +323,22 @@ export function TraceList<T extends { id: string }>({
   };
   empty: string;
   row: (item: T) => ReactNode;
+  retryPage?: { label: string; retry: () => void };
 }) {
   if (state.error)
     return (
       <>
         <p role="status">{state.error}</p>
-        <button type="button" onClick={state.refresh}>
-          重新读取
-        </button>
+        {retryPage && (
+          <button type="button" onClick={retryPage.retry}>
+            {retryPage.label}
+          </button>
+        )}
+        {(!retryPage || state.hasPrevious) && (
+          <button type="button" onClick={state.refresh}>
+            {retryPage ? "返回本层首页" : "重新读取"}
+          </button>
+        )}
       </>
     );
   if (!state.page) return <p role="status">正在读取…</p>;

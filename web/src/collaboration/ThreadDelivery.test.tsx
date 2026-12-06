@@ -28,6 +28,12 @@ const run: BuildCandidate = {
   completedAt: "2026-11-15T01:02:03Z",
   component: { id: "cmp_service", name: "Synthetic service" },
 };
+const deployment = {
+  id: "dpl_first",
+  status: "failed" as const,
+  completedAt: run.completedAt,
+  environment: { id: "env_first", name: "Staging A" },
+};
 const page = <T,>(items: T[], nextCursor: string | null = null) => ({
   items,
   nextCursor,
@@ -46,7 +52,78 @@ function renderDelivery() {
 
 afterEach(() => vi.restoreAllMocks());
 
-it("pages each level independently and aborts a pending deployment when the Ticket page changes", async () => {
+it("retries the failed Ticket, build and deployment pages without navigating their parents", async () => {
+  const unavailable = new AuthRequestError("暂时无法读取", { status: 503 });
+  const tickets = vi
+    .spyOn(threadDeliveryClient, "tickets")
+    .mockResolvedValueOnce(page([ticket], "ticket-next"))
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValueOnce(page([other]));
+  const builds = vi
+    .spyOn(threadDeliveryClient, "runs")
+    .mockResolvedValueOnce(page([{ ...run, id: "cir_earlier" }], "run-next"))
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValueOnce(page([run]));
+  const deployments = vi
+    .spyOn(threadDeliveryClient, "deployments")
+    .mockResolvedValueOnce(page([deployment], "deployment-next"))
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValueOnce(page([]))
+    .mockResolvedValueOnce(page([deployment], "deployment-next"))
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValueOnce(page([deployment]));
+  async function click(scope: HTMLElement, name: string) {
+    fireEvent.click(await within(scope).findByRole("button", { name }));
+  }
+  renderDelivery();
+  const root = screen.getByRole("region", { name: "执行与交付" });
+  await click(root, "下一页");
+  await click(root, "重试本页交付工单");
+  await screen.findByRole("link", { name: other.title });
+  await click(root, "展开构建");
+  const runsPanel = screen.getByRole("region", {
+    name: other.title + "的构建",
+  });
+  await click(runsPanel, "下一页");
+  await click(runsPanel, "重试本页构建");
+  await within(runsPanel).findByRole("link", { name: run.id });
+  await click(runsPanel, "展开部署");
+  const deploymentsPanel = screen.getByRole("region", {
+    name: run.id + " 的部署",
+  });
+  await click(deploymentsPanel, "下一页");
+  await click(deploymentsPanel, "重试本页部署");
+  await within(deploymentsPanel).findByText("该构建暂无可读的部署记录。");
+  expect(screen.queryByText(deployment.environment.name)).toBeNull();
+  await click(deploymentsPanel, "上一页");
+  await click(deploymentsPanel, "下一页");
+  await click(deploymentsPanel, "返回本层首页");
+  await within(deploymentsPanel).findByRole("link", {
+    name: deployment.environment.name,
+  });
+  expect(tickets.mock.calls.map((call) => call[2])).toEqual([
+    undefined,
+    "ticket-next",
+    "ticket-next",
+  ]);
+  expect(builds.mock.calls.map((call) => [call[2], call[3]])).toEqual([
+    [other.id, undefined],
+    [other.id, "run-next"],
+    [other.id, "run-next"],
+  ]);
+  expect(deployments.mock.calls.map((call) => call.slice(2, 5))).toEqual(
+    [
+      undefined,
+      "deployment-next",
+      "deployment-next",
+      undefined,
+      "deployment-next",
+      undefined,
+    ].map((after) => [other.id, run.id, after]),
+  );
+});
+
+it("pages each level independently and aborts a pending deployment retry when the Ticket page changes", async () => {
   const tickets = vi
     .spyOn(threadDeliveryClient, "tickets")
     .mockResolvedValueOnce(page([ticket], "ticket-next"))
@@ -64,19 +141,8 @@ it("pages each level independently and aborts a pending deployment when the Tick
   });
   const deployments = vi
     .spyOn(threadDeliveryClient, "deployments")
-    .mockResolvedValueOnce(
-      page(
-        [
-          {
-            id: "dpl_first",
-            status: "failed",
-            completedAt: run.completedAt,
-            environment: { id: "env_first", name: "Staging A" },
-          },
-        ],
-        "deployment-next",
-      ),
-    )
+    .mockResolvedValueOnce(page([deployment], "deployment-next"))
+    .mockRejectedValueOnce(new AuthRequestError("读取中断", { status: 503 }))
     .mockReturnValueOnce(pending);
   renderDelivery();
   fireEvent.click(await screen.findByRole("button", { name: "展开构建" }));
@@ -102,8 +168,13 @@ it("pages each level independently and aborts a pending deployment when the Tick
   fireEvent.click(
     await within(deploymentPanel).findByRole("button", { name: "下一页" }),
   );
-  await waitFor(() => expect(deployments).toHaveBeenCalledTimes(2));
-  expect(deployments.mock.calls[1]!.slice(0, 5)).toEqual([
+  fireEvent.click(
+    await within(deploymentPanel).findByRole("button", {
+      name: "重试本页部署",
+    }),
+  );
+  await waitFor(() => expect(deployments).toHaveBeenCalledTimes(3));
+  expect(deployments.mock.calls[2]!.slice(0, 5)).toEqual([
     "wrk_test",
     "thr_test",
     ticket.id,
@@ -114,7 +185,7 @@ it("pages each level independently and aborts a pending deployment when the Tick
   fireEvent.click(screen.getByRole("button", { name: "下一页" }));
   await screen.findByRole("link", { name: other.title });
   expect(tickets.mock.calls[1]![2]).toBe("ticket-next");
-  expect(deployments.mock.calls[1]![5].aborted).toBe(true);
+  expect(deployments.mock.calls[2]![5].aborted).toBe(true);
   await act(async () =>
     settle(
       page([
@@ -131,19 +202,24 @@ it("pages each level independently and aborts a pending deployment when the Tick
   expect(screen.queryByRole("region", { name: /的构建/ })).toBeNull();
 });
 
-it("rechecks the parent after the child loses its path", async () => {
+it("rechecks the parent after a deployment retry loses its path", async () => {
   vi.spyOn(threadDeliveryClient, "tickets").mockResolvedValue(page([ticket]));
   const builds = vi
     .spyOn(threadDeliveryClient, "runs")
     .mockResolvedValueOnce(page([run]))
     .mockResolvedValueOnce(page([]));
-  vi.spyOn(threadDeliveryClient, "deployments").mockRejectedValueOnce(
-    new AuthRequestError("已失去路径", { status: 404 }),
-  );
+  const deployments = vi
+    .spyOn(threadDeliveryClient, "deployments")
+    .mockResolvedValueOnce(page([deployment], "deployment-next"))
+    .mockRejectedValueOnce(new AuthRequestError("读取中断", { status: 503 }))
+    .mockRejectedValueOnce(new AuthRequestError("已失去路径", { status: 404 }));
   renderDelivery();
   fireEvent.click(await screen.findByRole("button", { name: "展开构建" }));
   fireEvent.click(await screen.findByRole("button", { name: "展开部署" }));
+  fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+  fireEvent.click(await screen.findByRole("button", { name: "重试本页部署" }));
   await screen.findByText("该工单暂无可读的构建关联。");
+  expect(deployments.mock.calls[2]![4]).toBe("deployment-next");
   expect(builds).toHaveBeenCalledTimes(2);
   expect(builds.mock.calls[1]![3]).toBeUndefined();
   expect(screen.queryByRole("link", { name: "cir_first" })).toBeNull();
