@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -175,6 +176,71 @@ describe("Ticket build trace", () => {
     expect(retry!.slice(0, 4)).toEqual(first!.slice(0, 4));
     expect(await screen.findByText("该工单暂无可读的构建关联。")).toBeTruthy();
     expect(screen.queryByRole("button", { name: retryName })).toBeNull();
+  });
+
+  it("pairs a removal with its original link across pages when the same run is linked again", async () => {
+    const original = {
+      id: "evt_original",
+      runID: run.id,
+      linkID: "lnk_original",
+      state: "active" as const,
+      at: "2026-12-06T01:00:00Z",
+      actor: "usr_contributor",
+    };
+    const removed = {
+      ...original,
+      id: "evt_removed",
+      state: "removed" as const,
+      at: "2026-12-06T02:00:00Z",
+    };
+    const relinked = {
+      ...original,
+      id: "evt_relinked",
+      linkID: "lnk_new",
+      at: "2026-12-06T03:00:00Z",
+    };
+    vi.spyOn(ciRunTraceClient, "ticketRuns").mockResolvedValue(
+      page([{ ...run, linkID: relinked.linkID }]),
+    );
+    const read = vi
+      .spyOn(ciRunTraceClient, "history")
+      .mockImplementation(async (_workspace, _ticket, after) =>
+        after
+          ? { items: [original], nextCursor: null }
+          : { items: [relinked, removed], nextCursor: "earlier" },
+      );
+    render(
+      <TicketCIRuns
+        workspace="wrk_test"
+        ticket="tkt_first"
+        onSessionExpired={vi.fn()}
+        onUnavailable={vi.fn()}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "构建关联历史" }),
+    );
+    const history = within(
+      screen.getByRole("region", { name: "构建关联历史" }),
+    );
+    const [newRow, removedRow] = await history.findAllByRole("listitem");
+    expect(newRow!.textContent).toContain(`关联 ${run.id}`);
+    expect(within(newRow!).getByText(relinked.linkID)).toBeTruthy();
+    expect(removedRow!.textContent).toContain(`解除 ${run.id}`);
+    expect(within(removedRow!).getByText(original.linkID)).toBeTruthy();
+
+    fireEvent.click(history.getByRole("button", { name: "下一页" }));
+    const originalRow = await history.findByRole("listitem");
+    expect(originalRow.textContent).toContain(`关联 ${run.id}`);
+    expect(within(originalRow).getByText(original.linkID)).toBeTruthy();
+    expect(history.queryByText(relinked.linkID)).toBeNull();
+    fireEvent.click(history.getByRole("button", { name: "上一页" }));
+    await history.findByText(relinked.linkID);
+    expect(read.mock.calls.map((call) => call[2])).toEqual([
+      undefined,
+      "earlier",
+      undefined,
+    ]);
   });
 
   it("reports lost Ticket access when opening build history during an uncertain write", async () => {

@@ -1508,6 +1508,10 @@ code {
   overflow-wrap: anywhere;
 }
 
+.ticket-build-panel li {
+  overflow-wrap: anywhere;
+}
+
 .collaboration-panel h2,
 .collaboration-actions h2 {
   margin: 7px 0 0;

@@ -289,6 +289,9 @@ function BuildHistory({
               {new Date(event.at).toLocaleString()}
             </time>{" "}
             <span>{event.actor}</span>
+            <div>
+              关联 ID <code>{event.linkID}</code>
+            </div>
           </>
         )}
       />

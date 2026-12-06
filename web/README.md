@@ -224,6 +224,8 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 在 CI Run 的“关联工单”中，标题打开工单详情，旁边的“项目 … 的工单”显示所属项目 ID，打开该项目的工单列表。不同项目的同名工单可按此标识区分。CI Run 页也提供已有 staging 部署记录的链接。[跨项目导航验收](../docs/status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
 
+工单的“构建关联历史”在每条动作下方显示完整关联 ID。核对一条解除记录时，可以在较早的历史页找到同一 ID 的建立记录。同一次运行解除后重新关联，会显示新的关联 ID。[关联历史跨页核对验收](../docs/status/reviews/2026-12-06-ticket-build-link-history.md)
+
 构建详情中的“关联工单”和“已记录的 staging 部署”各自保存阅读位置。暂时读取失败时，可重试该列表当前页，也可从后续页返回本层首页。重试会按当前权限筛选工单。若已失去构建读权，页面清除构建详情、两个列表和部署登记入口。[构建反向追溯验收](../docs/status/reviews/2026-12-06-ci-run-trace-page-retry.md)
 
 在工作区首页展开“组件、环境与代码库”，选择 Environment 并点击 staging 环境名，进入 `/workspaces/{workspace_id}/environments/{environment_id}`。这里可以按完成时间翻页、打开部署或来源构建。在 Deployment 详情点击环境名可回到同一地址；直接访问、刷新和在新标签页中打开均按当前读权读取首页。[ADR-0064](../docs/adr/0064-staging-environment-deployment-history.md)
