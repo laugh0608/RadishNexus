@@ -1,5 +1,6 @@
 import { TicketClassificationFields } from "./TicketClassificationFields";
 import { ProjectThreadPicker } from "./ProjectThreadPicker";
+import { ProjectTicketPicker } from "./ProjectTicketPicker";
 import {
   emptyClassification,
   initialClassification,
@@ -8,7 +9,6 @@ import { useCallback, useState, type ReactNode } from "react";
 import { useExecutionRead } from "./useExecutionRead";
 import { browserChannelMessageClient } from "../channel/api";
 import { requestStatus, type ExecutionWrite } from "./execution-write";
-import { projectTicketsClient } from "../workspace/project-tickets-api";
 import {
   executionClient,
   executionMessageLink,
@@ -297,6 +297,8 @@ export function LocatedExecutionMessage({
   );
 }
 
+type DiscussionSelection = { id: string; title: string; link?: string };
+
 export function ExecutionDiscussions({
   workspace,
   kind,
@@ -318,12 +320,7 @@ export function ExecutionDiscussions({
   const [after, setAfter] = useState<string>();
   const [reload, setReload] = useState(0);
   const [choose, setChoose] = useState(false);
-  const [candidateCursor, setCandidateCursor] = useState<string>();
-  const [selected, setSelected] = useState<{
-    id: string;
-    title: string;
-    link?: string;
-  } | null>(null);
+  const [selected, setSelected] = useState<DiscussionSelection | null>(null);
   const load = useCallback(
     (signal: AbortSignal) => {
       void reload;
@@ -332,33 +329,22 @@ export function ExecutionDiscussions({
     },
     [workspace, kind, id, after, reload, writeRevision],
   );
-  const candidatesLoad = useCallback(
-    (signal: AbortSignal) =>
-      projectTicketsClient.tickets(workspace, project, candidateCursor, signal),
-    [workspace, project, candidateCursor],
-  );
   const { data, error } = useExecutionRead(load, onSessionExpired, true, () => {
     write.clear();
     setSelected(null);
     setChoose(false);
   });
-  const candidates = useExecutionRead(
-    candidatesLoad,
-    onSessionExpired,
-    kind === "thread" && choose && data?.canWrite === true,
-  );
   const targetKind = kind === "thread" ? "ticket" : "thread";
   const changeRelationPage = (cursor?: string) => {
     setSelected(null);
     setChoose(false);
     setAfter(cursor);
   };
-  const confirm = () => {
-    if (!selected) return;
+  const confirm = (target: DiscussionSelection) => {
     setSelected(null);
     setChoose(false);
     write.start(
-      selected.link
+      target.link
         ? "解除讨论关联"
         : kind === "ticket"
           ? "关联执行讨论"
@@ -367,9 +353,9 @@ export function ExecutionDiscussions({
         try {
           await executionClient.discussion(
             workspace,
-            kind === "ticket" ? id : selected.id,
-            kind === "ticket" ? selected.id : id,
-            selected.link,
+            kind === "ticket" ? id : target.id,
+            kind === "ticket" ? target.id : id,
+            target.link,
             { client_operation_id: operationID, confirmed: true },
             signal,
           );
@@ -448,7 +434,6 @@ export function ExecutionDiscussions({
                 aria-expanded={choose}
                 onClick={() => {
                   setSelected(null);
-                  setCandidateCursor(undefined);
                   setChoose((value) => !value);
                 }}
               >
@@ -475,45 +460,14 @@ export function ExecutionDiscussions({
               }}
             />
           )}
-          {choose && candidates.error && (
-            <p role="status">{candidates.error}</p>
-          )}
-          {choose && candidates.data && (
-            <>
-              <ul>
-                {candidates.data.items.map((row) => (
-                  <li key={row.id}>
-                    <button
-                      type="button"
-                      disabled={!!write.pending}
-                      onClick={() =>
-                        setSelected({ id: row.id, title: row.title })
-                      }
-                    >
-                      {row.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {candidates.data.nextCursor && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCandidateCursor(candidates.data!.nextCursor!)
-                  }
-                >
-                  下一页项目工单
-                </button>
-              )}
-              {candidateCursor && (
-                <button
-                  type="button"
-                  onClick={() => setCandidateCursor(undefined)}
-                >
-                  返回项目工单首页
-                </button>
-              )}
-            </>
+          {kind === "thread" && choose && data.canWrite && !write.pending && (
+            <ProjectTicketPicker
+              workspace={workspace}
+              project={project}
+              onSessionExpired={onSessionExpired}
+              onUnavailable={onChanged}
+              onConfirm={confirm}
+            />
           )}
           {selected &&
             kind === "ticket" &&
@@ -526,27 +480,22 @@ export function ExecutionDiscussions({
                 ticket={id}
                 thread={selected}
                 onSessionExpired={onSessionExpired}
-                onConfirm={confirm}
+                onConfirm={() => confirm(selected)}
                 onBack={() => {
                   setSelected(null);
                   setChoose(true);
                 }}
               />
             )}
-          {selected &&
-            (kind === "thread" || selected.link) &&
+          {selected?.link &&
             !write.pending &&
-            (selected.link
-              ? data.items.some(
-                  (row) => row.linkID === selected.link && row.canUnlink,
-                )
-              : data.canWrite) && (
+            data.items.some(
+              (row) => row.linkID === selected.link && row.canUnlink,
+            ) && (
               <div>
-                <p>
-                  {selected.link ? "确认解除" : "确认关联"}“{selected.title}”？
-                </p>
-                <button type="button" onClick={confirm}>
-                  {selected.link ? "确认解除关联" : "确认关联工单"}
+                <p>确认解除“{selected.title}”？</p>
+                <button type="button" onClick={() => confirm(selected)}>
+                  确认解除关联
                 </button>
                 <button type="button" onClick={() => setSelected(null)}>
                   返回

@@ -227,17 +227,7 @@ it("uses Project discovery to link a work item and removes the exact relation", 
     canWrite: true,
   }));
   vi.spyOn(projectTicketsClient, "tickets").mockResolvedValue({
-    items: [
-      {
-        id: "tkt_selected",
-        title: "Selectable work",
-        status: "open",
-        assignee: null,
-        priority: "unset",
-        dueDate: null,
-        classification: { ticketType: "unset" as const, labels: [] },
-      },
-    ],
+    items: [projectTicket("tkt_selected", "Selectable work")],
     nextCursor: null,
   });
   const write = vi
@@ -266,6 +256,138 @@ it("uses Project discovery to link a work item and removes the exact relation", 
   await waitFor(() =>
     expect(screen.queryByRole("link", { name: "Selectable work" })).toBeNull(),
   );
+});
+
+function projectTicket(id: string, title: string) {
+  return {
+    id,
+    title,
+    status: "open" as const,
+    priority: "unset" as const,
+    assignee: null,
+    dueDate: null,
+    classification: { ticketType: "unset" as const, labels: [] },
+  };
+}
+
+it("scopes candidate pages to the submitted title and discards selection on edits and navigation", async () => {
+  vi.spyOn(executionClient, "list").mockResolvedValue({
+    items: [],
+    nextCursor: null,
+    canWrite: true,
+  });
+  const first = projectTicket("tkt_first", "查找%_一");
+  const second = projectTicket("tkt_second", "查找%_二");
+  const tickets = vi
+    .spyOn(projectTicketsClient, "tickets")
+    .mockImplementation(
+      async (_workspace, _project, after, _signal, filters) => {
+        if (filters?.q === "无匹配") return { items: [], nextCursor: null };
+        return after
+          ? { items: [second], nextCursor: null }
+          : { items: [first], nextCursor: "more" };
+      },
+    );
+  const link = vi.spyOn(executionClient, "discussion");
+  render(<DiscussionHarness />);
+  fireEvent.click(await screen.findByRole("button", { name: "关联项目工单" }));
+  fireEvent.click(await screen.findByRole("button", { name: first.title }));
+  const search = screen.getByRole("searchbox", { name: "工单标题" });
+  const submit = screen.getByRole("button", { name: "查找工单" });
+  const confirm = () => screen.queryByRole("button", { name: "确认关联工单" });
+  fireEvent.change(search, { target: { value: "🧅".repeat(81) } });
+  expect(submit).toHaveProperty("disabled", true);
+  expect(confirm()).toBeNull();
+  fireEvent.change(search, { target: { value: "  查找%_  " } });
+  expect(tickets).toHaveBeenCalledTimes(1);
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole("button", { name: first.title }));
+  fireEvent.click(screen.getByRole("button", { name: "下一页项目工单" }));
+  fireEvent.click(await screen.findByRole("button", { name: second.title }));
+  fireEvent.click(screen.getByRole("button", { name: "返回项目工单首页" }));
+  await screen.findByRole("button", { name: first.title });
+  expect(confirm()).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "下一页项目工单" }));
+  fireEvent.click(await screen.findByRole("button", { name: second.title }));
+  fireEvent.change(search, { target: { value: "无匹配" } });
+  fireEvent.click(submit);
+  await screen.findByText("没有匹配标题的工单。");
+  expect(confirm()).toBeNull();
+  expect(screen.queryByText(second.title)).toBeNull();
+  fireEvent.change(search, { target: { value: "   " } });
+  fireEvent.click(submit);
+  await screen.findByRole("button", { name: first.title });
+  expect(
+    tickets.mock.calls.map(([, , after, , filters]) => [filters?.q, after]),
+  ).toEqual([
+    [undefined, undefined],
+    ["查找%_", undefined],
+    ["查找%_", "more"],
+    ["查找%_", undefined],
+    ["查找%_", "more"],
+    ["无匹配", undefined],
+    [undefined, undefined],
+  ]);
+  expect(link).not.toHaveBeenCalled();
+});
+
+it("ignores a late candidate response and rechecks the relation when confirmation loses write permission", async () => {
+  let canWrite = true;
+  vi.spyOn(executionClient, "list").mockImplementation(async () => ({
+    items: [],
+    nextCursor: null,
+    canWrite,
+  }));
+  type Page = Awaited<ReturnType<typeof projectTicketsClient.tickets>>;
+  let finish!: (page: Page) => void;
+  const ticket = projectTicket("tkt_found", "当前查询结果");
+  const tickets = vi
+    .spyOn(projectTicketsClient, "tickets")
+    .mockResolvedValueOnce({ items: [], nextCursor: null })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValue({ items: [ticket], nextCursor: null });
+  const link = vi
+    .spyOn(executionClient, "discussion")
+    .mockImplementation(async () => {
+      canWrite = false;
+      throw new AuthRequestError("denied", { status: 403 });
+    });
+  render(<DiscussionHarness />);
+  fireEvent.click(await screen.findByRole("button", { name: "关联项目工单" }));
+  await screen.findByText("当前没有可选的项目工单。");
+  const input = screen.getByRole("searchbox", { name: "工单标题" });
+  const submit = screen.getByRole("button", { name: "查找工单" });
+  fireEvent.change(input, { target: { value: "旧查询" } });
+  fireEvent.click(submit);
+  fireEvent.change(input, { target: { value: "当前" } });
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole("button", { name: ticket.title }));
+  expect(tickets.mock.calls[1]?.[3]?.aborted).toBe(true);
+  await act(async () =>
+    finish({
+      items: [projectTicket("tkt_old", "旧查询结果")],
+      nextCursor: null,
+    }),
+  );
+  expect(screen.queryByText("旧查询结果")).toBeNull();
+  expect(link).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "确认关联工单" }));
+  await screen.findByText("操作未应用，请刷新并核对当前权限或关系。");
+  expect(link).toHaveBeenCalledTimes(1);
+  expect(link.mock.calls[0]?.slice(0, 5)).toEqual([
+    "wrk_one",
+    ticket.id,
+    "thr_one",
+    undefined,
+    { confirmed: true, client_operation_id: expect.any(String) },
+  ]);
+  expect(screen.queryByText(ticket.title)).toBeNull();
+  expect(screen.queryByRole("button", { name: "关联项目工单" })).toBeNull();
 });
 
 function threadDirectory() {

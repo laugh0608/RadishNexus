@@ -1,6 +1,8 @@
 # RadishNexus 当前状态
 
-截至 2026-12-06，成员在频道消息或讨论回复下查工单时，读取失败可就地重试当前页，并按最新权限继续阅读或建单。[消息来源工单重试验收](reviews/2026-12-06-message-ticket-retry.md)
+截至 2026-12-06，成员可以在讨论中按标题查找本项目的工单，翻页核对候选后确认关联。浏览器已验证换词后从首页读取、空结果清除旧选择，以及确认前降为只读时拒绝写入。[讨论内查找工单验收](reviews/2026-12-06-thread-ticket-title-search.md)
+
+成员在频道消息或讨论回复下查工单时，读取失败可就地重试当前页，并按最新权限继续阅读或建单。[消息来源工单重试验收](reviews/2026-12-06-message-ticket-retry.md)
 
 成员也可从工单建单活动进入来源决策，逐页复查人工复核记录。工单活动和决策复核在返回较新页时都按当前读权重新加载。复核页暂时读取失败时可重试该页。[工单历史验收](reviews/2026-12-06-ticket-history-navigation.md) · [决策复核历史验收](reviews/2026-12-06-decision-review-history.md)
 
@@ -54,7 +56,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-建议下一批让成员在讨论的“关联项目工单”入口按标题查找已有工单。目前候选只能按页浏览，项目工单列表已有标题查询。选择器可复用同一项目查询，换词时从首页重读并清除旧选择，确认后沿现有关联命令写入。验收覆盖跨页查找、空结果和确认前失权。[讨论侧选择器](../../web/src/collaboration/ExecutionPanels.tsx) · [项目内查找合同](../adr/0055-ticket-classification-and-project-search.md)
+建议下一批补齐已有关联的逐页返回。讨论的“关联工单”和工单的“执行讨论”共用一个列表面板，目前从第三页复查第二页需要先回首页。可复用原游标重读上一页，换页时清除待确认操作，并验证返回途中失权时的展示。[双向关联面板](../../web/src/collaboration/ExecutionPanels.tsx) · [执行讨论合同](../adr/0054-message-to-ticket-and-execution-discussion.md)
 
 <a id="resume-conditions"></a>
 
