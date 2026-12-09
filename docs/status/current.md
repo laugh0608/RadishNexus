@@ -2,6 +2,8 @@
 
 2026-12-09 已完成 staging 登记的读取和提交恢复。读取发现来源失权时清除构建详情与表单。首次提交被拒后重读目标，来源仍可读时保留结果和时间并要求重新确认。合成成员还验证了真实写入的响应丢失后，按原请求重试会取回同一条 Deployment。 [读取验收](reviews/2026-12-09-staging-target-source-access.md) · [提交恢复验收](reviews/2026-12-09-staging-submission-recovery.md)
 
+同日，staging 环境的部署历史可重试失败页，也可主动返回首页。合成浏览器验收确认了原游标恢复、仅撤销记录权后历史仍可读，以及失去环境读权后清除详情与链接。 [环境部署历史验收](reviews/2026-12-09-environment-deployment-history-retry.md)
+
 2026-12-06，成员可从讨论按标题找到项目工单，沿工单活动回查决策复核，也可从讨论逐层追到构建和已有 staging 部署。关联读回失败可在对应列表重试，构建关联回执丢失后可核对原动作与目标再重试。登记外部部署结果时，成员可逐页返回并按当前授权重选环境。[12 月 6 日提交与逐项验收](reviews/2026-12-06-daily-closeout.md)
 
 2026-11-29，成员可从 staging 环境查已有部署，从组件和代码库查来源构建，也可从工单、决策和文档的活动回到可读来源或对应版本。文档写入口按当前权限展示。[当日回顾](reviews/2026-11-29-daily-closeout.md)
@@ -54,7 +56,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-下一批建议补齐 staging 环境部署历史的原页重试。目前在后续页遇到临时读取失败时，“重新读取”回到首页。可复用构建追溯列表的原页重试和返回首页入口，分别验证原游标恢复、环境失权后的清理，以及单独撤销部署记录权时历史仍可读。 [环境部署历史](../../web/src/workspace/EnvironmentDeploymentHistory.tsx) · [环境历史读取合同](../adr/0064-staging-environment-deployment-history.md)
+下一批建议补齐组件详情的构建列表原页重试。当前后续页读取失败后，构建列表只能从首页重新读取。验证重试使用原游标、组件失权后清除详情与旧构建链接，并覆盖工单关联构建时共用的选择入口，确认读取与重试不会代替选中和确认关联。 [组件详情](../../web/src/workspace/ComponentPage.tsx) · [组件构建列表](../../web/src/collaboration/TicketCIRuns.tsx) · [构建读取合同](../adr/0007-component-scoped-ci-run-read.md)
 
 <a id="resume-conditions"></a>
 

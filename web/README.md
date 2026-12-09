@@ -178,6 +178,8 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 首页“组件、环境与代码库”由 `workspace/DeliveryConfigurationPanel.tsx` 承载，使用当前 Workspace 发现既有 Component / Environment，并展示配置详情。owner 使用现有 Team 选择器创建 active Component 或 staging Environment；普通成员不读取 owner 专用目录。对象创建不自动授权任何人。
 
+staging 环境详情可分页查阅已记录的部署及来源构建。遇到临时读取失败可用“重试本页部署历史”保留当前页，后续页也可用“返回本层首页”。每次读取都复核读权，单独撤销记录权仍可查历史。环境失去读权时清除详情和追溯链接。 [环境部署历史验收](../docs/status/reviews/2026-12-09-environment-deployment-history-retry.md)
+
 `EnvironmentAuthorizationEditor.tsx` 使用同 Workspace 成员选择器和最新授权 ID / 状态进行显式授予、撤销与重新授予；给本人授权也必须确认。归档 staging 仅允许撤销，非 staging 只展示已有授权。失权或切换作用域清空管理视图，迟到请求被丢弃。网络结果不明时冻结原 payload / operation ID，用户可精确重试或放弃本地待确认请求后刷新；成功不乐观推断当前权限。合同见 [ADR-0032](../docs/adr/0032-component-environment-configuration-and-authorization.md)。
 
 分页、反馈与基础创建请求复用 `configuration-hooks.ts` / `configuration-ui.tsx`，API 运行时校验集中在 `delivery-configuration-api.ts`。配置样式复用工作台，在手机保持可读并提供键盘确认。未增加依赖、浏览器持久化、完整 Component / Environment Nexus View 或构建来源配置入口；staging 记录仍从成功 CI Run 页面进入。

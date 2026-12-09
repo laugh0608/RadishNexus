@@ -36,11 +36,14 @@ export function EnvironmentDeploymentHistory({
   return (
     <section aria-label="部署历史">
       <h5>部署历史</h5>
-      <button type="button" onClick={page.refresh}>
-        刷新部署历史
-      </button>
+      {!page.error && (
+        <button type="button" onClick={page.refresh}>
+          刷新部署历史
+        </button>
+      )}
       <TraceList
         state={page}
+        retryPage={{ label: "重试本页部署历史", retry: page.retry }}
         empty="此环境暂无可读的部署记录。"
         row={(item) => (
           <>
