@@ -278,6 +278,92 @@ it("clears the repository when its component list denies the next page", async (
   expect(screen.queryByRole("link", { name: "打开外部仓库 ↗" })).toBeNull();
 });
 
+it("retries the same repository build page with matching revisions and clears revoked access", async () => {
+  const c = client();
+  const firstRun = {
+    id: "cir_first",
+    status: "succeeded" as const,
+    completedAt: "2026-11-29T00:00:00Z",
+    revision: { algorithm: "sha1" as const, oid: "a".repeat(40) },
+  };
+  const secondRun = {
+    ...firstRun,
+    id: "cir_second",
+    revision: { ...firstRun.revision, oid: "b".repeat(40) },
+  };
+  const first = { items: [firstRun], nextCursor: "checkout-next" };
+  const temporary = new AuthRequestError("来源构建暂时无法读取", {
+    status: 503,
+  });
+  const runs = vi
+    .spyOn(sourceRuns, "loadRepositoryCIRuns")
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockResolvedValueOnce({ items: [secondRun], nextCursor: null })
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockRejectedValueOnce(new AuthRequestError("无权读取", { status: 404 }));
+  render(
+    <RepositoryPage
+      {...context(c)}
+      isOwner={false}
+      repositoryID={repository.id}
+    />,
+  );
+  const panel = within(await screen.findByRole("region", { name: "来源构建" }));
+  const failSecondPage = async () => {
+    fireEvent.click(await panel.findByRole("button", { name: "下一页" }));
+    expect((await panel.findByRole("alert")).textContent).toContain(
+      "来源构建暂时无法读取",
+    );
+  };
+  const retryPage = async () =>
+    fireEvent.click(
+      await panel.findByRole("button", { name: "重试本页来源构建" }),
+    );
+
+  await panel.findByText(firstRun.revision.oid);
+  await failSecondPage();
+  expect(panel.queryByText(firstRun.revision.oid)).toBeNull();
+  expect(screen.getByRole("link", { name: "打开外部仓库 ↗" })).toBeTruthy();
+  await retryPage();
+  const row = within(await panel.findByRole("listitem"));
+  expect(row.getByText(secondRun.revision.oid)).toBeTruthy();
+  expect(
+    row.getByRole("link", { name: "查看构建 cir_second" }).getAttribute("href"),
+  ).toBe("/workspaces/wrk_main/ci-runs/cir_second");
+
+  fireEvent.click(panel.getByRole("button", { name: "上一页" }));
+  await panel.findByText(firstRun.revision.oid);
+  await failSecondPage();
+  fireEvent.click(panel.getByRole("button", { name: "返回本层首页" }));
+  await panel.findByText(firstRun.revision.oid);
+  expect(
+    panel.getByRole<HTMLButtonElement>("button", { name: "上一页" }).disabled,
+  ).toBe(true);
+
+  await failSecondPage();
+  await retryPage();
+  await screen.findByText("当前代码库不可读取，请检查工作区与访问权限。");
+  expect(screen.queryByRole("region", { name: "来源构建" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "打开外部仓库 ↗" })).toBeNull();
+  expect(screen.queryByText(secondRun.revision.oid)).toBeNull();
+  expect(c.read).toHaveBeenCalledOnce();
+  expect(c.repositoryComponents).toHaveBeenCalledOnce();
+  expect(runs.mock.calls.map(([, , after]) => after)).toEqual([
+    undefined,
+    "checkout-next",
+    "checkout-next",
+    undefined,
+    "checkout-next",
+    undefined,
+    "checkout-next",
+    "checkout-next",
+  ]);
+});
+
 it("rechecks both lists on detail refresh and retries only the original unlink", async () => {
   const c = client(),
     props = context(c);

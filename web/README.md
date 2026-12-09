@@ -190,6 +190,8 @@ staging 环境详情可分页查阅已记录的部署及来源构建。遇到临
 
 `RepositoryConfigurationPanel.tsx` 在工作区目录提供按名称打开代码库、owner 创建映射，以及在 Component 详情选择仓库并确认关联或解除。目录中的名称和组件上的仓库链接均进入 `/workspaces/{workspace_id}/repositories/{repository_id}`。创建映射成功也进入此页。在“使用此仓库的组件”中可打开组件详情，在“来源构建”中可查看有 checkout 记录的 CI Run。`repository-configuration-api.ts` 严格校验安全 DTO、同源 HTTPS 外链及关系 ID；外链仅在用户点击时打开，使用 `noopener noreferrer` 和 `no-referrer`。
 
+“来源构建”暂时读取失败时可重试当前页，后续页也可主动返回首页。重试按当前权限读取构建及其完整 checkout revision。代码库失去读权后，页面清除详情、构建链接与旧 revision。 [来源构建重试验收](../docs/status/reviews/2026-12-09-repository-build-page-retry.md)
+
 写结果未知时保留原 payload 与 operation，冻结输入供精确重试；焦点刷新不会丢弃待确认关联或把旧解除请求改指新关系。成功后重新读取权威状态。Workspace / 对象切换和失权清理相应状态，迟到响应被丢弃。成员仅共享读取元数据，不获得配置或外部仓库访问权。合同见 [ADR-0033](../docs/adr/0033-repository-mapping-and-component-relations.md)，验证见[实施记录](../docs/status/reviews/2026-10-06-repository-mapping.md)。
 
 ## Ticket 与组件关联

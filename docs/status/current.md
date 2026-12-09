@@ -6,6 +6,8 @@
 
 组件详情和工单的构建选择器也可重试本页。合成成员验证了按原游标恢复列表、组件失权时清空详情，以及在工单中只有确认才提交所选构建的关联。 [组件构建重试验收](reviews/2026-12-09-component-build-page-retry.md)
 
+代码库的“来源构建”支持原页重试和返回首页。合成浏览器验收覆盖了原游标、构建与完整 checkout revision 的对应，以及代码库失权后的清理。 [来源构建重试验收](reviews/2026-12-09-repository-build-page-retry.md)
+
 2026-12-06，成员可从讨论按标题找到项目工单，沿工单活动回查决策复核，也可从讨论逐层追到构建和已有 staging 部署。关联读回失败可在对应列表重试，构建关联回执丢失后可核对原动作与目标再重试。登记外部部署结果时，成员可逐页返回并按当前授权重选环境。[12 月 6 日提交与逐项验收](reviews/2026-12-06-daily-closeout.md)
 
 2026-11-29，成员可从 staging 环境查已有部署，从组件和代码库查来源构建，也可从工单、决策和文档的活动回到可读来源或对应版本。文档写入口按当前权限展示。[当日回顾](reviews/2026-11-29-daily-closeout.md)
@@ -58,7 +60,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-下一批建议补齐代码库详情中“来源构建”的原页重试。目前后续页读取失败时只能刷新回首页。验证重试使用原游标、保留 checkout revision 与构建对应关系，以及代码库失权后清除详情和旧链接。 [代码库来源构建](../../web/src/workspace/RepositoryCIRuns.tsx) · [checkout 来源合同](../adr/0037-ci-run-repository-checkout-provenance.md)
+下一批建议补齐代码库详情中“使用此仓库的组件”的原页重试。核对后续页读取失败时能否用同一游标恢复，确认来源构建列表保持当前位置，并验证重读后的解除操作仍按关联 ID 和当前权限确认。 [代码库关联组件列表](../../web/src/workspace/RepositoryConfigurationPanel.tsx) · [Repository 与 Component 关系合同](../adr/0033-repository-mapping-and-component-relations.md)
 
 <a id="resume-conditions"></a>
 

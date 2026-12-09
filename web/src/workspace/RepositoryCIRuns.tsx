@@ -33,9 +33,21 @@ export function RepositoryCIRuns({
     <section className="configuration-panel" aria-label="来源构建">
       <h3>来源构建</h3>
       <p>列出已记录此仓库 checkout revision 的构建；不代表已经部署。</p>
-      <PageControls page={page} />
+      {!page.error && <PageControls page={page} />}
       {page.error ? (
-        <p role="alert">{page.error}</p>
+        <>
+          <p role="alert">{page.error}</p>
+          <div className="configuration-actions">
+            <button type="button" onClick={page.retry}>
+              重试本页来源构建
+            </button>
+            {page.hasPrevious && (
+              <button type="button" onClick={page.refresh}>
+                返回本层首页
+              </button>
+            )}
+          </div>
+        </>
       ) : !page.page ? (
         <p role="status">正在读取来源构建…</p>
       ) : page.page.items.length === 0 ? (
