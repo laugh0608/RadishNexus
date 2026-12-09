@@ -102,6 +102,8 @@ Go / Web / CLI / schema 024 / Activity 12 / v5 包配套升级；桌面、390px�
 
 在 accepted Decision 详情打开「记录人工复核」，可从同项目的可读频道分页选择补充讨论，也可粘贴同源 Thread 链接。两种入口都重读讨论详情后才允许确认，原讨论在选择器中标明。补充讨论撤权后，再次核对会清空草稿并重读复核历史，保存时服务端也会复查权限。保存结果未知时可以重试原请求。[ADR-0050](../docs/adr/0050-decision-manual-review.md) · [选择器验证](../docs/status/reviews/2026-11-23-decision-review-evidence-picker.md)
 
+从项目频道选择补充讨论时，频道和讨论列表均可重试各自的失败页。草稿可在临时读取失败期间保留，选择补充讨论后仍需核对当前读权并确认保存。 [频道与讨论选择器验收](../docs/status/reviews/2026-12-09-project-thread-picker-page-retry.md)
+
 在 Activity 旁的“复核历史”可逐页往返，也可直接返回最新复核。翻页时按当前证据读权重读，暂时读取失败可重试本页。已被替代的 Decision 仍可追溯当前可读的旧复核。[历史导航与撤权验收](../docs/status/reviews/2026-12-06-decision-review-history.md)
 
 ## Ticket 状态操作
@@ -227,6 +229,8 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 ## 消息转工单与执行讨论
 
 从 Project 可见消息的「此消息的工单」入口填写标题并确认。工单详情可以直接打开原消息。在工单的「执行讨论」中选择「关联已有讨论」，可从本项目的可读频道选择讨论。页面核对讨论的当前关联能力后才显示确认按钮。归档频道保留已有关系的阅读与解除。Thread 页面仍可回复或选择项目工单，关联在两端按当前权限展示。[ADR-0054](../docs/adr/0054-message-to-ticket-and-execution-discussion.md) · [工单侧验证](../docs/status/reviews/2026-11-23-ticket-discussion-picker.md)
+
+在执行讨论选择器中，频道和讨论可按各自原游标重试，后续页也可返回本层首页。频道失权时退回当前可读的频道目录。选择讨论后核对关联能力，确认后才提交。 [频道与讨论选择器验收](../docs/status/reviews/2026-12-09-project-thread-picker-page-retry.md)
 
 在频道消息或讨论回复下打开“此消息的工单”，暂时读取失败时可点“重试本页工单”。重试按原游标读取该消息的工单，并按返回的能力展示建单表单。来源读权被拒时，页面清空旧列表并重新核对频道或讨论。[消息来源工单重试验收](../docs/status/reviews/2026-12-06-message-ticket-retry.md)
 
