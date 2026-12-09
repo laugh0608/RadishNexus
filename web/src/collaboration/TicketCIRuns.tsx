@@ -282,6 +282,7 @@ function BuildHistory({
     <section aria-label="构建关联历史">
       <TraceList
         state={history}
+        retryPage={{ label: "重试本页构建关联历史", retry: history.retry }}
         empty="该工单暂无可读的构建关联历史。"
         row={(event) => (
           <>

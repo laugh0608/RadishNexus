@@ -328,7 +328,7 @@ describe("Ticket build trace", () => {
     ]);
   });
 
-  it("pairs a removal with its original link across pages when the same run is linked again", async () => {
+  it("recovers build history without moving the main list and pairs the original link across pages", async () => {
     const original = {
       id: "evt_original",
       runID: run.id,
@@ -349,16 +349,28 @@ describe("Ticket build trace", () => {
       linkID: "lnk_new",
       at: "2026-12-06T03:00:00Z",
     };
-    vi.spyOn(ciRunTraceClient, "ticketRuns").mockResolvedValue(
-      page([{ ...run, linkID: relinked.linkID }]),
-    );
+    const runs = vi
+      .spyOn(ciRunTraceClient, "ticketRuns")
+      .mockResolvedValueOnce({
+        ...page([{ ...run, linkID: relinked.linkID }]),
+        nextCursor: "more-builds",
+      })
+      .mockResolvedValueOnce(
+        page([{ ...run, id: "cir_second", linkID: "lnk_second" }]),
+      );
+    const head = { items: [relinked, removed], nextCursor: "earlier" };
+    const transient = new AuthRequestError("构建历史暂时不可读", {
+      status: 503,
+    });
     const read = vi
       .spyOn(ciRunTraceClient, "history")
-      .mockImplementation(async (_workspace, _ticket, after) =>
-        after
-          ? { items: [original], nextCursor: null }
-          : { items: [relinked, removed], nextCursor: "earlier" },
-      );
+      .mockResolvedValueOnce(head)
+      .mockRejectedValueOnce(transient)
+      .mockResolvedValueOnce({ items: [original], nextCursor: null })
+      .mockResolvedValueOnce(head)
+      .mockRejectedValueOnce(transient)
+      .mockResolvedValueOnce(head);
+    const write = vi.spyOn(ciRunTraceClient, "write").mockResolvedValue();
     render(
       <TicketCIRuns
         workspace="wrk_test"
@@ -367,6 +379,9 @@ describe("Ticket build trace", () => {
         onUnavailable={vi.fn()}
       />,
     );
+    await screen.findByRole("link", { name: run.id });
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByRole("link", { name: "cir_second" });
     fireEvent.click(
       await screen.findByRole("button", { name: "构建关联历史" }),
     );
@@ -379,28 +394,53 @@ describe("Ticket build trace", () => {
     expect(removedRow!.textContent).toContain(`解除 ${run.id}`);
     expect(within(removedRow!).getByText(original.linkID)).toBeTruthy();
 
-    fireEvent.click(history.getByRole("button", { name: "下一页" }));
+    const failEarlier = async () => {
+      fireEvent.click(history.getByRole("button", { name: "下一页" }));
+      await history.findByText("构建历史暂时不可读");
+      expect(history.queryByRole("listitem")).toBeNull();
+    };
+    await failEarlier();
+    fireEvent.click(
+      history.getByRole("button", { name: "重试本页构建关联历史" }),
+    );
     const originalRow = await history.findByRole("listitem");
     expect(originalRow.textContent).toContain(`关联 ${run.id}`);
     expect(within(originalRow).getByText(original.linkID)).toBeTruthy();
     expect(history.queryByText(relinked.linkID)).toBeNull();
     fireEvent.click(history.getByRole("button", { name: "上一页" }));
     await history.findByText(relinked.linkID);
+    await failEarlier();
+    fireEvent.click(history.getByRole("button", { name: "返回本层首页" }));
+    await history.findByText(relinked.linkID);
+    expect(screen.getByRole("link", { name: "cir_second" })).toBeTruthy();
+    expect(runs.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "more-builds",
+    ]);
     expect(read.mock.calls.map((call) => call[2])).toEqual([
+      undefined,
+      "earlier",
+      "earlier",
       undefined,
       "earlier",
       undefined,
     ]);
+    expect(write).not.toHaveBeenCalled();
   });
 
-  it("reports lost Ticket access when opening build history during an uncertain write", async () => {
+  it("reports lost Ticket access on a history retry during an uncertain write", async () => {
     vi.spyOn(ciRunTraceClient, "ticketRuns").mockResolvedValue(page([run]));
     const write = vi
       .spyOn(ciRunTraceClient, "write")
       .mockRejectedValue(new TypeError("unknown result"));
-    vi.spyOn(ciRunTraceClient, "history").mockRejectedValue(
-      new AuthRequestError("工单不可读", { status: 404 }),
-    );
+    const read = vi
+      .spyOn(ciRunTraceClient, "history")
+      .mockRejectedValueOnce(
+        new AuthRequestError("构建历史暂时不可读", { status: 503 }),
+      )
+      .mockRejectedValueOnce(
+        new AuthRequestError("工单不可读", { status: 404 }),
+      );
     const unavailable = vi.fn();
     render(
       <TicketCIRuns
@@ -414,8 +454,21 @@ describe("Ticket build trace", () => {
     fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
     await screen.findByText("结果尚未确认，可重试原操作。");
     fireEvent.click(screen.getByRole("button", { name: "构建关联历史" }));
+    const history = within(
+      screen.getByRole("region", { name: "构建关联历史" }),
+    );
+    await history.findByText("构建历史暂时不可读");
+    expect(history.queryByRole("button", { name: "返回本层首页" })).toBeNull();
+    fireEvent.click(
+      history.getByRole("button", { name: "重试本页构建关联历史" }),
+    );
     await waitFor(() => expect(unavailable).toHaveBeenCalledOnce());
+    expect(history.queryByRole("listitem")).toBeNull();
     expect(screen.queryByRole("button", { name: /重试原操作/ })).toBeNull();
+    expect(read.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      undefined,
+    ]);
     expect(write).toHaveBeenCalledTimes(1);
   });
 
