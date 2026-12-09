@@ -128,6 +128,7 @@ export function TicketCIRuns({
         <BuildPicker
           workspace={workspace}
           onSessionExpired={onSessionExpired}
+          onUnavailable={ticketUnavailable}
           onSelect={(build) => setReview({ build })}
         />
       )}
@@ -171,8 +172,12 @@ export function TicketCIRuns({
 function BuildPicker({
   workspace,
   onSessionExpired,
+  onUnavailable,
   onSelect,
-}: Omit<Scope, "ticket"> & { onSelect: (build: BuildCandidate) => void }) {
+}: Omit<Scope, "ticket"> & {
+  onUnavailable: () => void;
+  onSelect: (build: BuildCandidate) => void;
+}) {
   const [component, setComponent] = useState<{
     id: string;
     label: string;
@@ -182,7 +187,7 @@ function BuildPicker({
       deliveryConfigurationClient.list(workspace, "component", after, signal),
     [workspace],
   );
-  const components = usePage(load, onSessionExpired);
+  const components = usePage(load, onSessionExpired, { onUnavailable });
   return component ? (
     <section aria-label="选择 CI Run">
       <h3>{component.label}</h3>
@@ -202,6 +207,7 @@ function BuildPicker({
       <h3>选择组件</h3>
       <TraceList
         state={components}
+        retryPage={{ label: "重试本页候选组件", retry: components.retry }}
         empty="当前没有可读的组件。"
         row={(entry) => (
           <button

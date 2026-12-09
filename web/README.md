@@ -244,6 +244,8 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 “关联构建”主列表可按原游标重试失败页，后续页也可返回首页。涉及组件和 Activity 保持各自位置。读取失败期间收起写入口。列表读回且当前 Project 仍有写权时，可按原关联 ID 和操作 ID 显式重试已发送的解除。 [工单关联构建验收](../docs/status/reviews/2026-12-09-ticket-builds-page-retry.md)
 
+打开“选择构建”后，候选组件目录可重试失败页或从后续页返回首页。目录恢复后，仍须依次选择组件、选择具体 CI Run，再确认关联。工作区资格失效时，目录读取会触发工单详情和选择器的清理。 [构建选择器组件目录验收](../docs/status/reviews/2026-12-09-ticket-build-picker-component-page-retry.md)
+
 在 CI Run 的“关联工单”中，标题打开工单详情，旁边的“项目 … 的工单”显示所属项目 ID，打开该项目的工单列表。不同项目的同名工单可按此标识区分。CI Run 页也提供已有 staging 部署记录的链接。[跨项目导航验收](../docs/status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
 
 工单的“构建关联历史”可重试当前失败页或返回首页。关联构建、涉及组件和 Activity 保持各自位置。历史在每条动作下方显示完整关联 ID，可跨页核对同一关系的建立和解除，并用新关联 ID 区分重新关联。仅失去 Project 写权时仍可查阅历史，失去工单读权时清除详情与列表。 [关联历史原页重试验收](../docs/status/reviews/2026-12-09-ticket-build-history-page-retry.md) · [关联历史跨页核对验收](../docs/status/reviews/2026-12-06-ticket-build-link-history.md)

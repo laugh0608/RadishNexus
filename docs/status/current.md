@@ -18,6 +18,8 @@
 
 工单的“构建关联历史”也可重试失败页或返回首页。查看历史时，主列表、涉及组件和 Activity 各自保留位置。成员可按旧关联 ID 跨页核对建立和解除，并与重新关联后生成的新 ID 区分。 [构建关联历史验收](reviews/2026-12-09-ticket-build-history-page-retry.md)
 
+工单关联构建流程的“选择组件”可按原游标重试失败页或主动返回首页。恢复目录后由成员继续选择组件和具体运行，确认后才提交关联。组件目录确认工作区失权时清除工单详情。 [构建选择器组件目录验收](reviews/2026-12-09-ticket-build-picker-component-page-retry.md)
+
 2026-12-06，成员可从讨论按标题找到项目工单，沿工单活动回查决策复核，也可从讨论逐层追到构建和已有 staging 部署。关联读回失败可在对应列表重试，构建关联回执丢失后可核对原动作与目标再重试。登记外部部署结果时，成员可逐页返回并按当前授权重选环境。[12 月 6 日提交与逐项验收](reviews/2026-12-06-daily-closeout.md)
 
 2026-11-29，成员可从 staging 环境查已有部署，从组件和代码库查来源构建，也可从工单、决策和文档的活动回到可读来源或对应版本。文档写入口按当前权限展示。[当日回顾](reviews/2026-11-29-daily-closeout.md)
@@ -70,7 +72,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-下一批补齐工单关联构建流程中“选择组件”的原页重试。验证候选组件恢复后仍由成员依次选择组件、选择具体构建并确认写入，同时核对选择器与工单主列表的位置及当前权限。 [工单构建选择器](../../web/src/collaboration/TicketCIRuns.tsx) · [Ticket 与 CI Run 关系合同](../adr/0056-ticket-ci-run-traceability.md)
+下一批补齐工单关联构建流程的确认返回路径。成员从“确认关联构建”返回时，应回到已选组件的候选构建页，重新读取该页后可改选具体运行并重新确认。验证返回操作、权限变化和切换工单时的状态清理。 [工单构建选择器](../../web/src/collaboration/TicketCIRuns.tsx) · [Ticket 与 CI Run 关系合同](../adr/0056-ticket-ci-run-traceability.md)
 
 <a id="resume-conditions"></a>
 

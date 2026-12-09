@@ -13,7 +13,10 @@ import {
 } from "../nexus-view/ci-run-trace-api";
 import { ComponentRunList, TicketCIRuns } from "./TicketCIRuns";
 import { AuthRequestError } from "../auth/api";
-import { deliveryConfigurationClient } from "../workspace/delivery-configuration-api";
+import {
+  deliveryConfigurationClient,
+  type DeliveryObject,
+} from "../workspace/delivery-configuration-api";
 
 const run: TicketRun = {
   id: "cir_first",
@@ -22,6 +25,18 @@ const run: TicketRun = {
   status: "failed",
   completedAt: "2026-11-15T01:02:03Z",
   component: { id: "cmp_service", name: "Synthetic service" },
+};
+const component: DeliveryObject = {
+  ...run.component,
+  kind: "component",
+  key: "service",
+  ownerTeamID: "tem_main",
+  category: "service",
+  status: "active",
+  canManage: false,
+  canGrant: false,
+  canRevoke: false,
+  canLinkRepository: false,
 };
 const page = (items: TicketRun[], canLink = true) => ({
   items,
@@ -84,7 +99,6 @@ describe("Ticket build trace", () => {
     );
   });
   it("retries a failed candidate page without selecting or writing until the user confirms", async () => {
-    const component = run.component;
     const second = { ...run, id: "cir_second" };
     const candidates = vi
       .spyOn(ciRunTraceClient, "candidates")
@@ -94,20 +108,7 @@ describe("Ticket build trace", () => {
       )
       .mockResolvedValueOnce({ items: [second], nextCursor: null });
     vi.spyOn(deliveryConfigurationClient, "list").mockResolvedValue({
-      items: [
-        {
-          ...component,
-          kind: "component",
-          key: "service",
-          ownerTeamID: "tem_main",
-          category: "service",
-          status: "active",
-          canManage: false,
-          canGrant: false,
-          canRevoke: false,
-          canLinkRepository: false,
-        },
-      ],
+      items: [component],
       nextCursor: null,
     });
     vi.spyOn(ciRunTraceClient, "ticketRuns").mockResolvedValue(page([]));
@@ -152,6 +153,140 @@ describe("Ticket build trace", () => {
       "next",
       "next",
     ]);
+  });
+  it("recovers the same component candidate page and writes only the explicitly confirmed build", async () => {
+    const second = { ...component, id: "cmp_second", name: "Second Component" };
+    const candidate = { ...run, component: second, id: "cir_candidate" };
+    const first = { items: [component], nextCursor: "more-components" };
+    const later = { items: [second], nextCursor: null };
+    const temporary = new AuthRequestError("候选组件暂时不可读", {
+      status: 503,
+    });
+    const components = vi
+      .spyOn(deliveryConfigurationClient, "list")
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockResolvedValueOnce(later)
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(later);
+    const runs = vi
+      .spyOn(ciRunTraceClient, "ticketRuns")
+      .mockResolvedValueOnce({ ...page([run]), nextCursor: "more-builds" })
+      .mockResolvedValueOnce(
+        page([{ ...run, id: "cir_second", linkID: "lnk_second" }]),
+      )
+      .mockResolvedValue(page([candidate]));
+    const candidates = vi
+      .spyOn(ciRunTraceClient, "candidates")
+      .mockResolvedValue({ items: [candidate], nextCursor: null });
+    const write = vi.spyOn(ciRunTraceClient, "write").mockResolvedValue();
+    render(
+      <TicketCIRuns
+        workspace="wrk_test"
+        ticket="tkt_first"
+        onSessionExpired={vi.fn()}
+        onUnavailable={vi.fn()}
+      />,
+    );
+    await screen.findByRole("link", { name: run.id });
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByRole("link", { name: "cir_second" });
+    fireEvent.click(screen.getByRole("button", { name: "选择构建" }));
+    const picker = within(screen.getByRole("region", { name: "选择组件" }));
+    const failNext = async () => {
+      await picker.findByRole("button", { name: component.name });
+      fireEvent.click(picker.getByRole("button", { name: "下一页" }));
+      await picker.findByText("候选组件暂时不可读");
+      expect(picker.queryByRole("button", { name: component.name })).toBeNull();
+    };
+    await failNext();
+    fireEvent.click(picker.getByRole("button", { name: "重试本页候选组件" }));
+    await picker.findByRole("button", { name: second.name });
+    fireEvent.click(picker.getByRole("button", { name: "上一页" }));
+    await failNext();
+    fireEvent.click(picker.getByRole("button", { name: "返回本层首页" }));
+    await picker.findByRole("button", { name: component.name });
+    fireEvent.click(picker.getByRole("button", { name: "下一页" }));
+    const chooseComponent = await picker.findByRole("button", {
+      name: second.name,
+    });
+    expect(screen.getByRole("link", { name: "cir_second" })).toBeTruthy();
+    expect(runs.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "more-builds",
+    ]);
+    expect(components.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "more-components",
+      "more-components",
+      undefined,
+      "more-components",
+      undefined,
+      "more-components",
+    ]);
+    expect(candidates).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+
+    fireEvent.click(chooseComponent);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "选择 cir_candidate" }),
+    );
+    expect(candidates.mock.calls[0]!.slice(0, 3)).toEqual([
+      "wrk_test",
+      second.id,
+      undefined,
+    ]);
+    expect(write).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "确认关联构建" }));
+    await screen.findByText("操作已确认。");
+    expect(write).toHaveBeenCalledOnce();
+    expect(write.mock.calls[0]!.slice(0, 3)).toEqual([
+      "wrk_test",
+      "tkt_first",
+      { run: candidate.id },
+    ]);
+  });
+  it("reports workspace access loss when retrying the component candidates", async () => {
+    vi.spyOn(ciRunTraceClient, "ticketRuns").mockResolvedValue(page([run]));
+    const directory = vi
+      .spyOn(deliveryConfigurationClient, "list")
+      .mockResolvedValueOnce({
+        items: [component],
+        nextCursor: "more-components",
+      })
+      .mockRejectedValueOnce(
+        new AuthRequestError("候选组件暂时不可读", { status: 503 }),
+      )
+      .mockRejectedValueOnce(
+        new AuthRequestError("工作区不可读取", { status: 404 }),
+      );
+    const write = vi.spyOn(ciRunTraceClient, "write").mockResolvedValue();
+    const unavailable = vi.fn();
+    render(
+      <TicketCIRuns
+        workspace="wrk_test"
+        ticket="tkt_first"
+        onSessionExpired={vi.fn()}
+        onUnavailable={unavailable}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "选择构建" }));
+    const picker = within(screen.getByRole("region", { name: "选择组件" }));
+    await picker.findByRole("button", { name: component.name });
+    fireEvent.click(picker.getByRole("button", { name: "下一页" }));
+    await picker.findByText("候选组件暂时不可读");
+    expect(unavailable).not.toHaveBeenCalled();
+    fireEvent.click(picker.getByRole("button", { name: "重试本页候选组件" }));
+    await waitFor(() => expect(unavailable).toHaveBeenCalledOnce());
+    expect(picker.queryByRole("button", { name: component.name })).toBeNull();
+    expect(directory.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "more-components",
+      "more-components",
+    ]);
+    expect(write).not.toHaveBeenCalled();
   });
   it("discards unconfirmed unlinks in both paging directions and writes only the reselected link", async () => {
     const second = { ...run, id: "cir_second", linkID: "lnk_second" };
