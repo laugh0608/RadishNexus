@@ -7,15 +7,21 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { ComponentPage } from "./ComponentPage";
 import { RepositoryPage } from "./RepositoryPage";
 import * as sourceRuns from "./repository-ci-runs-api";
 import { AuthRequestError } from "../auth/api";
+import { ciRunTraceClient } from "../nexus-view/ci-run-trace-api";
+import { ticketComponentClient } from "../collaboration/ticket-component-api";
 import {
   ComponentRepositories,
   RepositoryBrowser,
 } from "./RepositoryConfigurationPanel";
 import type { RepositoryObject } from "./repository-configuration-api";
-import type { DeliveryObject } from "./delivery-configuration-api";
+import {
+  deliveryConfigurationClient,
+  type DeliveryObject,
+} from "./delivery-configuration-api";
 
 const repository: RepositoryObject = {
   id: "rep_source",
@@ -67,7 +73,7 @@ function context(c = client()) {
   };
 }
 afterEach(() => vi.restoreAllMocks());
-it("retains a confirmed link request across focus refresh and retries its exact operation", async () => {
+it("retains a confirmed link request across a failed list read and retries its exact operation", async () => {
   const c = client();
   c.link.mockRejectedValueOnce(new AuthRequestError("结果未知"));
   render(<ComponentRepositories {...context(c)} component={component} />);
@@ -81,8 +87,13 @@ it("retains a confirmed link request across focus refresh and retries its exact 
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "确认关联" }));
   await screen.findByText("结果未知");
+  c.componentRepositories.mockRejectedValueOnce(
+    new AuthRequestError("关联暂时无法读取", { status: 503 }),
+  );
   fireEvent.focus(window);
-  await waitFor(() => expect(c.componentRepositories).toHaveBeenCalledTimes(2));
+  await screen.findByText("关联暂时无法读取");
+  expect(screen.queryByRole("form", { name: "关联已有代码库" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重试本页关联代码库" }));
   fireEvent.click(
     await screen.findByRole("button", { name: "重试原关联请求" }),
   );
@@ -93,7 +104,7 @@ it("retains a confirmed link request across focus refresh and retries its exact 
     confirmed: true,
   });
 });
-it("retains the exact removed generation even if refresh shows a new relation", async () => {
+it("retains an exact unlink across a failed read and requires a fresh confirmation for a replacement link", async () => {
   const c = client();
   c.componentRepositories.mockResolvedValue({
     items: [
@@ -128,14 +139,188 @@ it("retains the exact removed generation even if refresh shows a new relation", 
     ],
     nextCursor: null,
   });
-  fireEvent.focus(window);
-  await waitFor(() => expect(c.componentRepositories).toHaveBeenCalledTimes(2));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "重试原解除请求" }),
+  c.componentRepositories.mockRejectedValueOnce(
+    new AuthRequestError("关联暂时无法读取", { status: 503 }),
   );
+  const panel = within(screen.getByRole("region", { name: "组件代码库" }));
+  fireEvent.focus(window);
+  await panel.findByText("关联暂时无法读取");
+  expect(panel.queryByRole("form", { name: "解除 Source 关联" })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "重试本页关联代码库" }));
+  fireEvent.click(await panel.findByRole("button", { name: "重试原解除请求" }));
   await waitFor(() => expect(c.unlink).toHaveBeenCalledTimes(2));
   expect(c.unlink.mock.calls[1]).toEqual(c.unlink.mock.calls[0]);
   expect(c.unlink.mock.calls[1]![2]).toBe("lnk_first");
+
+  await waitFor(() =>
+    expect(panel.queryByRole("button", { name: "重试原解除请求" })).toBeNull(),
+  );
+  fireEvent.click(await panel.findByRole("button", { name: "解除关联" }));
+  fireEvent.click(panel.getByLabelText("确认解除这一条关联"));
+  c.componentRepositories.mockResolvedValue({
+    items: [
+      {
+        id: repository.id,
+        linkID: "lnk_third",
+        target: repository,
+        canUnlink: true,
+      },
+    ],
+    nextCursor: null,
+  });
+  fireEvent.focus(window);
+  await panel.findByRole("link", { name: "Source · gitea" });
+  expect(panel.queryByRole("button", { name: "确认解除" })).toBeNull();
+  expect(c.unlink).toHaveBeenCalledTimes(2);
+  fireEvent.click(panel.getByRole("button", { name: "解除关联" }));
+  expect(
+    panel.getByRole<HTMLButtonElement>("button", { name: "确认解除" }).disabled,
+  ).toBe(true);
+  fireEvent.click(panel.getByLabelText("确认解除这一条关联"));
+  fireEvent.click(panel.getByRole("button", { name: "确认解除" }));
+  await waitFor(() => expect(c.unlink).toHaveBeenCalledTimes(3));
+  expect(c.unlink.mock.calls[2]![2]).toBe("lnk_third");
+});
+
+it("retries the same component repository page without reloading its builds or tickets", async () => {
+  const c = client();
+  const second = { ...repository, id: "rep_second", name: "Second" };
+  const firstRow = {
+    id: repository.id,
+    linkID: "lnk_first",
+    target: repository,
+    canUnlink: false,
+  };
+  const secondRow = {
+    id: second.id,
+    linkID: "lnk_second",
+    target: second,
+    canUnlink: false,
+  };
+  const first = { items: [firstRow], nextCursor: "repository-next" };
+  const temporary = new AuthRequestError("关联暂时无法读取", { status: 503 });
+  c.componentRepositories
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockResolvedValueOnce({ items: [secondRow], nextCursor: null })
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockRejectedValueOnce(new AuthRequestError("无权读取", { status: 404 }));
+  const read = vi.spyOn(deliveryConfigurationClient, "read").mockResolvedValue({
+    ...component,
+    canManage: false,
+    canLinkRepository: false,
+  });
+  const run = {
+    id: "cir_first",
+    status: "succeeded" as const,
+    completedAt: "2026-12-09T00:00:00Z",
+    component,
+  };
+  const runs = vi
+    .spyOn(ciRunTraceClient, "candidates")
+    .mockResolvedValueOnce({ items: [run], nextCursor: "build-next" })
+    .mockResolvedValueOnce({
+      items: [{ ...run, id: "cir_second" }],
+      nextCursor: null,
+    });
+  const ticket = {
+    id: "tkt_first",
+    title: "First Ticket",
+    projectID: "prj_main",
+    status: "open" as const,
+  };
+  const ticketRow = {
+    id: ticket.id,
+    target: ticket,
+    linkID: "lnk_ticket_first",
+    canUnlink: false,
+  };
+  const tickets = vi
+    .spyOn(ticketComponentClient, "tickets")
+    .mockResolvedValueOnce({ items: [ticketRow], nextCursor: "ticket-next" })
+    .mockResolvedValueOnce({
+      items: [
+        {
+          ...ticketRow,
+          id: "tkt_second",
+          target: { ...ticket, id: "tkt_second", title: "Second Ticket" },
+        },
+      ],
+      nextCursor: null,
+    });
+  render(
+    <ComponentPage
+      {...context(c)}
+      isOwner={false}
+      userID="usr_reader"
+      componentID={component.id}
+    />,
+  );
+  const panel = within(
+    await screen.findByRole("region", { name: "组件代码库" }),
+  );
+  const buildPanel = within(screen.getByRole("region", { name: "组件构建" }));
+  const ticketPanel = within(
+    screen.getByRole("region", { name: "涉及此组件的事项" }),
+  );
+  await buildPanel.findByRole("link", { name: "cir_first" });
+  await ticketPanel.findByRole("link", { name: "First Ticket" });
+  fireEvent.click(buildPanel.getByRole("button", { name: "下一页" }));
+  fireEvent.click(ticketPanel.getByRole("button", { name: "下一页" }));
+  await buildPanel.findByRole("link", { name: "cir_second" });
+  await ticketPanel.findByRole("link", { name: "Second Ticket" });
+  const failSecond = async () => {
+    fireEvent.click(panel.getByRole("button", { name: "下一页" }));
+    await panel.findByText("关联暂时无法读取");
+  };
+  const retry = async () =>
+    fireEvent.click(
+      await panel.findByRole("button", { name: "重试本页关联代码库" }),
+    );
+
+  await failSecond();
+  await retry();
+  await panel.findByRole("link", { name: "Second · gitea" });
+  expect(buildPanel.getByRole("link", { name: "cir_second" })).toBeTruthy();
+  expect(ticketPanel.getByRole("link", { name: "Second Ticket" })).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: "上一页" }));
+  await panel.findByRole("link", { name: "Source · gitea" });
+  await failSecond();
+  fireEvent.click(panel.getByRole("button", { name: "返回本层首页" }));
+  await panel.findByRole("link", { name: "Source · gitea" });
+  expect(runs.mock.calls.map(([, , after]) => after)).toEqual([
+    undefined,
+    "build-next",
+  ]);
+  expect(tickets.mock.calls.map(([, , after]) => after)).toEqual([
+    undefined,
+    "ticket-next",
+  ]);
+
+  await failSecond();
+  await retry();
+  await screen.findByText("当前组件不可读取，请检查工作区与访问权限。");
+  expect(screen.queryByRole("region", { name: "组件代码库" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "组件构建" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "涉及此组件的事项" })).toBeNull();
+  expect(read).toHaveBeenCalledOnce();
+  expect(
+    c.componentRepositories.mock.calls.map(([, , after]) => after),
+  ).toEqual([
+    undefined,
+    "repository-next",
+    "repository-next",
+    undefined,
+    "repository-next",
+    undefined,
+    "repository-next",
+    "repository-next",
+  ]);
+  expect(c.link).not.toHaveBeenCalled();
+  expect(c.unlink).not.toHaveBeenCalled();
 });
 it("opens the created repository only after an exact retry confirms the mapping", async () => {
   const c = client();

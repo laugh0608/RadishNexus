@@ -8,6 +8,8 @@
 
 代码库详情的关联组件和来源构建都能原页重试或返回首页。两类列表各自保留阅读位置；已发送的解除请求可在关联列表恢复后按原关联 ID 和操作 ID 重试。代码库失权时清除详情和旧链接。 [来源构建重试验收](reviews/2026-12-09-repository-build-page-retry.md) · [关联组件与解除重试验收](reviews/2026-12-09-repository-components-page-retry.md)
 
+组件详情的“关联代码库”也可重试失败页或返回首页，构建和事项列表各自保留阅读位置。列表读回后，有权限的 owner 可显式重试结果未知的原关联或解除请求。组件失去读权时清除详情与三个列表。 [组件关联代码库验收](reviews/2026-12-09-component-repositories-page-retry.md)
+
 2026-12-06，成员可从讨论按标题找到项目工单，沿工单活动回查决策复核，也可从讨论逐层追到构建和已有 staging 部署。关联读回失败可在对应列表重试，构建关联回执丢失后可核对原动作与目标再重试。登记外部部署结果时，成员可逐页返回并按当前授权重选环境。[12 月 6 日提交与逐项验收](reviews/2026-12-06-daily-closeout.md)
 
 2026-11-29，成员可从 staging 环境查已有部署，从组件和代码库查来源构建，也可从工单、决策和文档的活动回到可读来源或对应版本。文档写入口按当前权限展示。[当日回顾](reviews/2026-11-29-daily-closeout.md)
@@ -60,7 +62,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-下一批建议补齐组件详情中“关联代码库”的原页重试。验证后续页临时失败后可按原游标恢复，组件的构建和工单列表保持各自位置，并核对新解除确认与已发送请求的精确重试。 [组件关联代码库](../../web/src/workspace/RepositoryConfigurationPanel.tsx) · [Repository 与 Component 关系合同](../adr/0033-repository-mapping-and-component-relations.md)
+下一批补齐组件详情中“涉及此组件的事项”的原页重试。验证后续页临时失败后可按原游标恢复，构建和关联代码库保持各自位置，并按当前读写权限核对新解除确认与已发送解除的精确重试。 [组件事项列表](../../web/src/collaboration/TicketComponents.tsx) · [Ticket 与 Component 关系合同](../adr/0034-ticket-component-relations.md)
 
 <a id="resume-conditions"></a>
 

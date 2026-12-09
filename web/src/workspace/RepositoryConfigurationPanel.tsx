@@ -356,11 +356,8 @@ function RepositoryComponents(
           componentName={removing.target.name}
           repositoryName={repository.name}
           linkID={removing.linkID}
-          canConfirm={
-            currentLink?.canUnlink === true &&
-            currentLink.linkID === removing.linkID
-          }
-          canRetry={!!page.page && currentLink?.canUnlink !== false}
+          pageReady={!!page.page}
+          currentLink={currentLink}
           onCancel={() => setRemoving(null)}
           onChanged={() => {
             setRemoving(null);
@@ -391,12 +388,18 @@ export function ComponentRepositories(
   });
   const [removing, setRemoving] =
     useState<RepositoryAssociation<RepositoryObject> | null>(null);
+  const currentLink = page.page?.items.find((link) => link.id === removing?.id);
   return (
     <section aria-label="组件代码库">
       <h5>关联代码库</h5>
-      <PageControls page={page} />
+      {!page.error && <PageControls page={page} />}
       {page.error ? (
-        <p role="alert">{page.error}</p>
+        <PageReadError
+          message={page.error}
+          retryLabel="重试本页关联代码库"
+          onRetry={page.retry}
+          onReturnToFirstPage={page.hasPrevious ? page.refresh : undefined}
+        />
       ) : !page.page ? (
         <p role="status">正在读取关联…</p>
       ) : (
@@ -421,12 +424,17 @@ export function ComponentRepositories(
           )}
         </>
       )}
-      {component.canLinkRepository && !page.error ? (
-        <LinkRepository {...props} client={client} onChanged={page.refresh} />
+      {component.canLinkRepository ? (
+        <LinkRepository
+          {...props}
+          client={client}
+          pageReady={!!page.page}
+          onChanged={page.refresh}
+        />
       ) : !page.error ? (
         <p>新关联由工作区 owner 为 active 组件配置。</p>
       ) : null}
-      {removing && !page.error ? (
+      {removing && props.isOwner ? (
         <UnlinkRepository
           {...props}
           key={removing.linkID}
@@ -435,6 +443,8 @@ export function ComponentRepositories(
           componentName={component.name}
           repositoryName={removing.target.name}
           linkID={removing.linkID}
+          pageReady={!!page.page}
+          currentLink={currentLink}
           onCancel={() => setRemoving(null)}
           onChanged={() => {
             setRemoving(null);
@@ -450,6 +460,7 @@ function LinkRepository(
   props: RepositoryContext & {
     component: DeliveryObject;
     client: RepositoryConfigurationClient;
+    pageReady: boolean;
     onChanged: () => void;
     onUnavailable: () => void;
   },
@@ -464,9 +475,16 @@ function LinkRepository(
   const [selected, setSelected] = useState<RepositoryObject | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const action = useAction(onSessionExpired, props.onUnavailable);
+  const canSubmit =
+    !action.busy &&
+    props.pageReady &&
+    confirmed &&
+    selected !== null &&
+    (action.uncertain ||
+      !!candidates.page?.items.some((r) => r.id === selected.id));
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!selected || !confirmed) return;
+    if (!canSubmit) return;
     void action.run(
       `component.repository.link:${props.component.id}`,
       { repository_id: selected.id, confirmed: true },
@@ -478,6 +496,7 @@ function LinkRepository(
       },
     );
   };
+  if (!props.pageReady) return null;
   return (
     <form
       className="configuration-panel"
@@ -536,18 +555,7 @@ function LinkRepository(
         ) : null}
       </fieldset>
       {action.uncertain ? <p>结果尚未确认，请重试原关联请求。</p> : null}
-      <button
-        type="submit"
-        disabled={
-          action.busy ||
-          !selected ||
-          !confirmed ||
-          (!action.uncertain &&
-            (!!candidates.error ||
-              !candidates.page ||
-              !candidates.page.items.some((r) => r.id === selected.id)))
-        }
-      >
+      <button type="submit" disabled={!canSubmit}>
         {action.uncertain ? "重试原关联请求" : "确认关联"}
       </button>
       <Feedback {...action} />
@@ -562,8 +570,8 @@ function UnlinkRepository(
     componentName: string;
     repositoryName: string;
     linkID: string;
-    canConfirm?: boolean;
-    canRetry?: boolean;
+    pageReady: boolean;
+    currentLink?: { linkID: string; canUnlink: boolean };
     onChanged: () => void;
     onCancel: () => void;
     onUnavailable: () => void;
@@ -572,8 +580,12 @@ function UnlinkRepository(
   const [confirmed, setConfirmed] = useState(false);
   const action = useAction(props.onSessionExpired, props.onUnavailable);
   // A new confirmation needs the current link. An uncertain retry keeps its original link ID.
-  const canSubmit = action.uncertain ? props.canRetry : props.canConfirm;
-  if (canSubmit === false) return null;
+  const canConfirm =
+    props.currentLink?.canUnlink === true &&
+    props.currentLink.linkID === props.linkID;
+  const canRetry = props.currentLink?.canUnlink !== false;
+  if (!props.pageReady || !(action.uncertain ? canRetry : canConfirm))
+    return null;
   return (
     <form
       aria-label={`解除 ${props.repositoryName} 关联`}
