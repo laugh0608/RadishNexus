@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useExecutionWrite, requestStatus } from "./execution-write";
 import { OperationStatus } from "./ExecutionPanels";
 import { usePage } from "../workspace/configuration-hooks";
@@ -25,22 +25,26 @@ export function TicketCIRuns({
 }: Scope & { onUnavailable: () => void }) {
   const [picking, setPicking] = useState(false);
   const [history, setHistory] = useState(false);
-  const write = useExecutionWrite({ onSessionExpired });
-  const clear = write.clear;
-  const ticketUnavailable = useCallback(() => {
-    clear();
-    onUnavailable();
-  }, [clear, onUnavailable]);
+  const [returnRevision, setReturnRevision] = useState(0);
   const [review, setReview] = useState<{
     build: BuildCandidate;
     link?: string;
   } | null>(null);
+  const closePicker = useCallback(() => {
+    setPicking(false);
+    setReview(null);
+  }, []);
+  const write = useExecutionWrite({ onSessionExpired });
+  const clear = write.clear;
+  const ticketUnavailable = useCallback(() => {
+    closePicker();
+    clear();
+    onUnavailable();
+  }, [closePicker, clear, onUnavailable]);
   const revision = write.revision;
   const load = useCallback(
     async (after: string | undefined, signal: AbortSignal) => {
       void revision;
-      setPicking(false);
-      setReview(null);
       try {
         const page = await ciRunTraceClient.ticketRuns(
           workspace,
@@ -48,7 +52,10 @@ export function TicketCIRuns({
           after,
           signal,
         );
-        if (!signal.aborted && !page.canLink) clear();
+        if (!signal.aborted && !page.canLink) {
+          closePicker();
+          clear();
+        }
         return page;
       } catch (error) {
         if (
@@ -59,19 +66,30 @@ export function TicketCIRuns({
         throw error;
       }
     },
-    [workspace, ticket, clear, ticketUnavailable, revision],
+    [workspace, ticket, closePicker, clear, ticketUnavailable, revision],
   );
   const runs = usePage<
     TicketRun,
     Awaited<ReturnType<typeof ciRunTraceClient.ticketRuns>>
-  >(load, onSessionExpired);
+  >(load, onSessionExpired, { refreshKey: returnRevision });
+  useEffect(() => {
+    window.addEventListener("focus", closePicker);
+    return () => window.removeEventListener("focus", closePicker);
+  }, [closePicker]);
+  const moveMainPage = (navigate: () => void) => {
+    closePicker();
+    navigate();
+  };
+  const returnFromReview = () => {
+    setReview(null);
+    if (picking) setReturnRevision((value) => value + 1);
+  };
   const save = () => {
     if (!review || !runs.page?.canLink) return;
     const change = review.link
       ? { link: review.link }
       : { run: review.build.id };
-    setPicking(false);
-    setReview(null);
+    closePicker();
     write.start(
       `${review.link ? "解除构建关联" : "关联构建"} · ${review.build.id}`,
       async (operation, signal) => {
@@ -94,7 +112,12 @@ export function TicketCIRuns({
     >
       <h2>关联构建</h2>
       <TraceList
-        state={runs}
+        state={{
+          ...runs,
+          next: () => moveMainPage(runs.next),
+          previous: () => moveMainPage(runs.previous),
+          refresh: () => moveMainPage(runs.refresh),
+        }}
         retryPage={{ label: "重试本页关联构建", retry: runs.retry }}
         empty="该工单暂无可读的构建关联。"
         row={(run) => (
@@ -124,13 +147,16 @@ export function TicketCIRuns({
           选择构建
         </button>
       )}
-      {canEdit && picking && !review && (
-        <BuildPicker
-          workspace={workspace}
-          onSessionExpired={onSessionExpired}
-          onUnavailable={ticketUnavailable}
-          onSelect={(build) => setReview({ build })}
-        />
+      {picking && (
+        <div hidden={!canEdit || review !== null}>
+          <BuildPicker
+            workspace={workspace}
+            refreshKey={returnRevision}
+            onSessionExpired={onSessionExpired}
+            onUnavailable={ticketUnavailable}
+            onSelect={(build) => setReview({ build })}
+          />
+        </div>
       )}
       {canEdit && review && (
         <section aria-label="确认构建关联">
@@ -141,7 +167,7 @@ export function TicketCIRuns({
           <button type="button" onClick={save}>
             {review.link ? "确认解除构建" : "确认关联构建"}
           </button>
-          <button type="button" onClick={() => setReview(null)}>
+          <button type="button" onClick={returnFromReview}>
             返回
           </button>
         </section>
@@ -171,10 +197,12 @@ export function TicketCIRuns({
 
 function BuildPicker({
   workspace,
+  refreshKey,
   onSessionExpired,
   onUnavailable,
   onSelect,
 }: Omit<Scope, "ticket"> & {
+  refreshKey: number;
   onUnavailable: () => void;
   onSelect: (build: BuildCandidate) => void;
 }) {
@@ -182,12 +210,19 @@ function BuildPicker({
     id: string;
     label: string;
   } | null>(null);
+  const [componentUnavailable, setComponentUnavailable] = useState(false);
   const load = useCallback(
     (after: string | undefined, signal: AbortSignal) =>
       deliveryConfigurationClient.list(workspace, "component", after, signal),
     [workspace],
   );
   const components = usePage(load, onSessionExpired, { onUnavailable });
+  const retryComponents = components.retry;
+  const clearUnavailableComponent = useCallback(() => {
+    setComponent(null);
+    setComponentUnavailable(true);
+    retryComponents();
+  }, [retryComponents]);
   return component ? (
     <section aria-label="选择 CI Run">
       <h3>{component.label}</h3>
@@ -198,13 +233,18 @@ function BuildPicker({
         key={component.id}
         workspace={workspace}
         component={component.id}
+        refreshKey={refreshKey}
         onSessionExpired={onSessionExpired}
         onSelect={onSelect}
+        onUnavailable={clearUnavailableComponent}
       />
     </section>
   ) : (
     <section aria-label="选择组件">
       <h3>选择组件</h3>
+      {componentUnavailable && (
+        <p role="status">原组件当前不可读取，请重新选择。</p>
+      )}
       <TraceList
         state={components}
         retryPage={{ label: "重试本页候选组件", retry: components.retry }}
@@ -212,7 +252,10 @@ function BuildPicker({
         row={(entry) => (
           <button
             type="button"
-            onClick={() => setComponent({ id: entry.id, label: entry.name })}
+            onClick={() => {
+              setComponentUnavailable(false);
+              setComponent({ id: entry.id, label: entry.name });
+            }}
           >
             {entry.name}
           </button>
@@ -225,11 +268,13 @@ function BuildPicker({
 export function ComponentRunList({
   workspace,
   component,
+  refreshKey,
   onSessionExpired,
   onSelect,
   onUnavailable,
 }: Omit<Scope, "ticket"> & {
   component: string;
+  refreshKey?: number;
   onSelect?: (build: BuildCandidate) => void;
   onUnavailable?: () => void;
 }) {
@@ -239,6 +284,7 @@ export function ComponentRunList({
     [workspace, component],
   );
   const runs = usePage(load, onSessionExpired, {
+    refreshKey,
     onUnavailable,
     refreshOnRestore: true,
   });
