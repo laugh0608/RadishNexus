@@ -1,8 +1,14 @@
 import { ticketStatusLabels } from "./ticket-status";
 import { useCallback, useEffect, useState } from "react";
 import { AuthRequestError } from "../auth/api";
+import type { ConfigurationPage } from "../workspace/configuration-api";
 import { useAction, usePage } from "../workspace/configuration-hooks";
-import { Field, Feedback, PageControls } from "../workspace/configuration-ui";
+import {
+  Field,
+  Feedback,
+  PageControls,
+  PageReadError,
+} from "../workspace/configuration-ui";
 import {
   deliveryConfigurationClient,
   type DeliveryObject,
@@ -251,6 +257,10 @@ function UnlinkComponent(
     ticketTitle: string;
     componentName: string;
     linkID: string;
+    reverseList?: {
+      page?: ConfigurationPage<TicketComponentAssociation<TicketSummary>>;
+      retry: () => void;
+    };
     onChanged: () => void;
     onCancel: () => void;
     onUnavailable: () => void;
@@ -258,19 +268,39 @@ function UnlinkComponent(
 ) {
   const [confirmed, setConfirmed] = useState(false),
     action = useAction(props.onSessionExpired, props.onUnavailable);
-  const { client, workspaceID, ticketID, onUnavailable, onSessionExpired } =
-    props;
+  const {
+    client,
+    workspaceID,
+    ticketID,
+    onUnavailable,
+    onSessionExpired,
+    reverseList,
+  } = props;
+  const ticketPage = reverseList?.page;
+  const currentLink = ticketPage?.items.find((item) => item.id === ticketID);
+  // An absent row cannot confirm a new unlink, but may already have been removed by this request.
+  const needsTicketCheck =
+    !reverseList || (!!ticketPage && !currentLink && action.uncertain);
+  const watchesFocus = !reverseList;
+  const [checked, setChecked] = useState<{
+    page: NonNullable<typeof ticketPage>;
+    error?: string;
+  }>();
   useEffect(() => {
+    if (!needsTicketCheck) return;
     let controller: AbortController | undefined;
     const verify = () => {
       controller?.abort();
+      if (ticketPage) setChecked(undefined);
       const current = new AbortController();
       controller = current;
       void client
         .components(workspaceID, ticketID, undefined, current.signal)
         .then(
           (page) => {
-            if (!current.signal.aborted && !page.canLink) onUnavailable();
+            if (current.signal.aborted) return;
+            if (!page.canLink) onUnavailable();
+            else if (ticketPage) setChecked({ page: ticketPage });
           },
           (error) => {
             if (current.signal.aborted) return;
@@ -281,16 +311,47 @@ function UnlinkComponent(
               (error.status === 403 || error.status === 404)
             )
               onUnavailable();
+            else if (ticketPage)
+              setChecked({
+                page: ticketPage,
+                error:
+                  error instanceof Error ? error.message : "无法核对事项权限。",
+              });
           },
         );
     };
     verify();
-    window.addEventListener("focus", verify);
+    if (watchesFocus) window.addEventListener("focus", verify);
     return () => {
       controller?.abort();
-      window.removeEventListener("focus", verify);
+      if (watchesFocus) window.removeEventListener("focus", verify);
     };
-  }, [client, workspaceID, ticketID, onUnavailable, onSessionExpired]);
+  }, [
+    client,
+    workspaceID,
+    ticketID,
+    onUnavailable,
+    onSessionExpired,
+    needsTicketCheck,
+    watchesFocus,
+    ticketPage,
+  ]);
+  if (reverseList) {
+    if (!ticketPage || currentLink?.canUnlink === false) return null;
+    if (!action.uncertain && currentLink?.linkID !== props.linkID) return null;
+    if (!currentLink) {
+      if (checked?.page !== ticketPage)
+        return <p role="status">正在核对事项操作权限…</p>;
+      if (checked.error)
+        return (
+          <PageReadError
+            message={checked.error}
+            retryLabel="重试核对事项权限"
+            onRetry={reverseList.retry}
+          />
+        );
+    }
+  }
   return (
     <form
       aria-label="解除事项与组件关联"
@@ -312,7 +373,8 @@ function UnlinkComponent(
       }}
     >
       <p>
-        解除事项「{props.ticketTitle}」与组件「{props.componentName}
+        解除事项「{currentLink?.target.title ?? props.ticketTitle}」与组件「
+        {props.componentName}
         」的这一条关联。两端对象和历史记录会保留。
       </p>
       <label>
@@ -351,28 +413,45 @@ export function ComponentTickets(
     useState<TicketComponentAssociation<TicketSummary> | null>(null);
   const load = useCallback(
     async (after: string | undefined, signal: AbortSignal) => {
-      try {
-        return await client.tickets(workspaceID, componentID, after, signal);
-      } catch (e) {
-        if (
-          !signal.aborted &&
-          e instanceof AuthRequestError &&
-          (e.status === 403 || e.status === 404)
-        )
-          onUnavailable();
-        throw e;
+      const page = await client.tickets(
+        workspaceID,
+        componentID,
+        after,
+        signal,
+      );
+      if (!signal.aborted) {
+        setRemoving((selected) =>
+          selected &&
+          page.items.some((item) => item.id === selected.id && !item.canUnlink)
+            ? null
+            : selected,
+        );
       }
+      return page;
     },
-    [client, workspaceID, componentID, onUnavailable],
+    [client, workspaceID, componentID],
   );
-  const page = usePage(load, onSessionExpired);
+  const page = usePage(load, onSessionExpired, {
+    onUnavailable,
+    refreshOnRestore: true,
+  });
+  const { refresh } = page;
+  const closeAndRefresh = useCallback(() => {
+    setRemoving(null);
+    refresh();
+  }, [refresh]);
   return (
     <section className="configuration-panel" aria-label="涉及此组件的事项">
       <h2>涉及此组件的事项</h2>
       <p>仅显示当前有权读取的事项。</p>
-      <PageControls page={page} />
+      {!page.error && <PageControls page={page} />}
       {page.error ? (
-        <p role="alert">{page.error}</p>
+        <PageReadError
+          message={page.error}
+          retryLabel="重试本页关联事项"
+          onRetry={page.retry}
+          onReturnToFirstPage={page.hasPrevious ? page.refresh : undefined}
+        />
       ) : !page.page ? (
         <p role="status">正在读取事项…</p>
       ) : page.page.items.length === 0 ? (
@@ -406,7 +485,7 @@ export function ComponentTickets(
           ))}
         </ul>
       )}
-      {removing && !page.error ? (
+      {removing ? (
         <UnlinkComponent
           {...props}
           key={removing.linkID}
@@ -414,15 +493,10 @@ export function ComponentTickets(
           ticketID={removing.target.id}
           ticketTitle={removing.target.title}
           linkID={removing.linkID}
+          reverseList={{ page: page.page, retry: page.retry }}
           onCancel={() => setRemoving(null)}
-          onChanged={() => {
-            setRemoving(null);
-            page.refresh();
-          }}
-          onUnavailable={() => {
-            setRemoving(null);
-            page.refresh();
-          }}
+          onChanged={closeAndRefresh}
+          onUnavailable={closeAndRefresh}
         />
       ) : null}
     </section>
