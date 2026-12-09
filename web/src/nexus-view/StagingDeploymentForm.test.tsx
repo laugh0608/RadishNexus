@@ -32,6 +32,7 @@ function setup(client: StagingClient, available = true) {
     available,
     navigate,
     onSessionExpired: expired,
+    onUnavailable: vi.fn(),
     client,
   };
   const view = render(<StagingDeploymentForm {...props} />);
@@ -243,8 +244,10 @@ describe("staging recording", () => {
   });
   it("shows load failure and allows retry without defaulting to success", async () => {
     const c = client();
-    c.targets.mockRejectedValueOnce(new Error("读取失败"));
-    setup(c);
+    c.targets.mockRejectedValueOnce(
+      new AuthRequestError("读取失败", { status: 503 }),
+    );
+    const { props } = setup(c);
     fireEvent.click(
       screen.getByRole("button", { name: "记录 staging 部署结果" }),
     );
@@ -254,6 +257,7 @@ describe("staging recording", () => {
     expect((screen.getByLabelText("部署结果") as HTMLSelectElement).value).toBe(
       "",
     );
+    expect(props.onUnavailable).not.toHaveBeenCalled();
     expect(c.record).not.toHaveBeenCalled();
   });
   it("ignores a late write result after unmount", async () => {

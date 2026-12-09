@@ -12,6 +12,7 @@ import { AuthRequestError } from "../auth/api";
 import { succeededCIRunNexusViewFixture as data } from "./fixture";
 import type { NexusViewData } from "./model";
 import { ciRunTraceClient } from "./ci-run-trace-api";
+import { stagingClient } from "./staging-api";
 const noop = () => {};
 afterEach(() => vi.restoreAllMocks());
 describe("canonical CI Run", () => {
@@ -256,4 +257,95 @@ describe("CI Run reverse trace", () => {
       ).toBeNull();
     },
   );
+
+  it("clears the build when a staging target page loses source access and discards late trace data", async () => {
+    const target = {
+      ref: { type: "environment" as const, id: "env_stage" },
+      name: "登记环境",
+      key: "STAGE",
+      classification: "staging" as const,
+    };
+    const targets = vi
+      .spyOn(stagingClient, "targets")
+      .mockResolvedValueOnce({ items: [target], next_cursor: "next" })
+      .mockResolvedValueOnce({ items: [target], next_cursor: null })
+      .mockRejectedValueOnce(new AuthRequestError("不可访问", { status: 404 }))
+      .mockResolvedValue({ items: [target], next_cursor: null });
+    const record = vi.spyOn(stagingClient, "record");
+    vi.spyOn(ciRunTraceClient, "runTickets").mockResolvedValue({
+      items: [ticket],
+      nextCursor: null,
+    });
+    type DeploymentPage = Awaited<
+      ReturnType<typeof ciRunTraceClient.deployments>
+    >;
+    let finishTrace!: (page: DeploymentPage) => void;
+    const deployments = vi
+      .spyOn(ciRunTraceClient, "deployments")
+      .mockResolvedValue({
+        items: [deployment],
+        nextCursor: "deployments-next",
+      })
+      .mockResolvedValueOnce({
+        items: [deployment],
+        nextCursor: "deployments-next",
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise<DeploymentPage>((resolve) => {
+            finishTrace = resolve;
+          }),
+      );
+    open();
+    const staged = within(
+      await screen.findByRole("region", { name: "已记录的 staging 部署" }),
+    );
+    expect(
+      await staged.findByRole("link", { name: deployment.environment.name }),
+    ).toBeTruthy();
+    await screen.findByRole("link", {
+      name: `${ticket.title}（项目 ${ticket.projectID}）`,
+    });
+    fireEvent.click(await staged.findByRole("button", { name: "下一页" }));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "记录 staging 部署结果" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "下一页环境" }));
+    await screen.findByRole("option", { name: "登记环境（STAGE）" });
+    fireEvent.change(screen.getByLabelText("部署结果"), {
+      target: { value: "failed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "上一页环境" }));
+
+    await screen.findByText("当前无法访问此构建，请重新读取。");
+    expect(screen.queryByRole("heading", { name: "CI Run" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "关联工单" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "已记录的 staging 部署" }),
+    ).toBeNull();
+    expect(screen.queryByText("记录 staging 部署结果")).toBeNull();
+    expect(deployments.mock.calls[1]?.[3]?.aborted).toBe(true);
+    await act(async () =>
+      finishTrace({ items: [deployment], nextCursor: null }),
+    );
+    expect(
+      screen.queryByRole("link", { name: deployment.environment.name }),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "重新载入" }));
+    await screen.findByRole("heading", { name: "CI Run" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "记录 staging 部署结果" }),
+    );
+    await screen.findByRole("option", { name: "登记环境（STAGE）" });
+    expect(screen.getByLabelText<HTMLSelectElement>("部署结果").value).toBe("");
+    expect(targets.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "next",
+      undefined,
+      undefined,
+    ]);
+    expect(record).not.toHaveBeenCalled();
+  });
 });

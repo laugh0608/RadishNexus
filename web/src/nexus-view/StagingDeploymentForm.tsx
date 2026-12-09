@@ -14,6 +14,7 @@ export function StagingDeploymentForm({
   available,
   navigate,
   onSessionExpired,
+  onUnavailable,
   client = stagingClient,
 }: {
   workspaceID: string;
@@ -21,6 +22,7 @@ export function StagingDeploymentForm({
   available: boolean;
   navigate: (path: string) => void;
   onSessionExpired: () => void;
+  onUnavailable: () => void;
   client?: StagingClient;
 }) {
   const [open, setOpen] = useState(false),
@@ -79,6 +81,10 @@ export function StagingDeploymentForm({
             onSessionExpired();
             return;
           }
+          if (e instanceof AuthRequestError && e.status === 404) {
+            onUnavailable();
+            return;
+          }
           setError(e instanceof Error ? e.message : "环境读取失败。");
         },
       );
@@ -94,6 +100,7 @@ export function StagingDeploymentForm({
     cursors,
     pending,
     onSessionExpired,
+    onUnavailable,
   ]);
   function change(update: () => void) {
     update();
