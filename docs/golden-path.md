@@ -21,8 +21,8 @@ Golden Path 用最薄的可运行产品验证 RadishNexus 的核心价值，而�
 3. 决策人补充理由后将 Decision 标记为 Accepted；
 4. 从该 Decision 创建一个 Ticket，不复制原始讨论正文；
 5. 成员将 Ticket 关联到 `auth-service` Component。有文档写权的成员可从工单创建并打开设计文档，其他有读权的成员可从工单关系进入文档，查阅正文和历史版本。[组件关联](adr/0034-ticket-component-relations.md) · [文档写能力](adr/0065-document-write-capabilities.md)
-6. Jenkins Webhook 写入一次 CI Run，成员从工单详情选择该构建并确认关联。回到原 Thread，在“执行与交付”展开工单查看构建。打开构建后，可按项目区分同名工单，回到对应工单或所属项目的工单列表。[工单与构建关联](adr/0056-ticket-ci-run-traceability.md) · [讨论交付追溯](adr/0057-thread-delivery-trace.md) · [跨项目导航验收](status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
-7. 外部 staging 部署已完成时，有记录权的成员在对应的成功构建中逐页查找获授权环境，核对目标、结果和时间后确认记录。其他可读成员可从 Thread 的构建行打开这次部署，点环境名查看部署历史，再打开任一可读记录的来源构建。[显式记录](adr/0031-session-scoped-staging-deployment-recording.md) · [环境部署历史](adr/0064-staging-environment-deployment-history.md)
+6. Jenkins Webhook 写入一次 CI Run，成员从工单详情选择该构建并确认关联。若要改选，可从确认返回原候选页并按当前权限选择。回到原 Thread，在“执行与交付”展开工单查看构建。打开构建后，可按项目区分同名工单，回到对应工单或所属项目的工单列表。[工单与构建关联](adr/0056-ticket-ci-run-traceability.md) · [确认返回验收](status/reviews/2026-12-09-ticket-build-confirmation-return.md) · [讨论交付追溯](adr/0057-thread-delivery-trace.md) · [跨项目导航验收](status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
+7. 外部 staging 部署已完成时，有记录权的成员在对应的成功构建中逐页查找获授权环境，核对目标、结果和时间后确认记录。若提交回执丢失，可重试原请求核对登记结果。其他可读成员可从 Thread 的构建行打开这次部署，点环境名查看部署历史，重试失败页后继续查阅可读记录及来源构建。[显式记录](adr/0031-session-scoped-staging-deployment-recording.md) · [提交恢复验收](status/reviews/2026-12-09-staging-submission-recovery.md) · [环境部署历史](adr/0064-staging-environment-deployment-history.md)
 8. 回查决定依据时，成员可从 Ticket 的建单活动打开来源 Decision，再从提案活动回到原 Thread。每一步按当前读权显示来源。Thread 的后续对象仍可从关系区和“执行与交付”查找。[活动来源导航验收](status/reviews/2026-11-29-activity-source-navigation.md) · [核心关系分页](adr/0058-nexus-view-relation-pagination.md)
 9. 备份并恢复到新实例后，上述关系和来源仍然存在。
 

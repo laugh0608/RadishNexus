@@ -37,7 +37,7 @@
 | [项目决策状态筛选](adr/0063-project-decision-status-filter.md) | 四种状态跨页查找、旧游标兼容与[合成账号验证](status/reviews/2026-11-23-project-decision-status-filter.md) | Project 决策发现 |
 | [Decision 生命周期与最小拒绝：ADR-0048](adr/0048-decision-lifecycle-and-rejection.md) | 首片拒绝合同与 R01～R10，[实际证据](status/reviews/2026-11-02-decision-rejection.md)分别记录验证层次 | 已建 Ticket、Document、Activity 与上下文包兼容 |
 | [Decision 最小替代：ADR-0049](adr/0049-decision-supersession.md) | 单链替代、双方版本、原操作重试、执行历史与 v5 迁移已实施。选择旧结论时可只看已确认项。[分层证据](status/reviews/2026-11-02-decision-supersession.md) · [候选筛选与并发验证](status/reviews/2026-11-23-supersession-candidate-filter.md) | 当前权限、Ticket / Document 来源、双对象 Activity 与上下文包 |
-| [Decision 最小人工复核：ADR-0050](adr/0050-decision-manual-review.md) | Go、PostgreSQL 与正式 Web 已验收。补充讨论可从同项目频道选择或粘贴链接。[分层验证与待验收范围](status/reviews/2026-11-08-decision-manual-review.md) · [补充证据选择与撤权验证](status/reviews/2026-11-23-decision-review-evidence-picker.md) | 当前证据权限、Decision 版本、Activity 与上下文包 |
+| [Decision 最小人工复核：ADR-0050](adr/0050-decision-manual-review.md) | Go、PostgreSQL 与正式 Web 已验收。补充讨论可从同项目频道选择或粘贴链接，频道和讨论候选可分别重试失败页。[分层验证与待验收范围](status/reviews/2026-11-08-decision-manual-review.md) · [补充证据选择与撤权验证](status/reviews/2026-11-23-decision-review-evidence-picker.md) · [候选分页恢复](status/reviews/2026-12-09-project-thread-picker-page-retry.md) | 当前证据权限、Decision 版本、Activity 与上下文包 |
 
 完整聊天、通知、复杂搜索等仍按路线图范围推进。Decision 生命周期先明确触发、理由、历史与兼容，再通过正式决策；本次归属整理不授予实现权。
 
@@ -50,15 +50,15 @@
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
 | [Activity 与入向关系：ADR-0022](adr/0022-transactional-activity-and-incoming-relations.md) | M0.5 横切；[正常命令与双向发现证据](status/reviews/2026-09-10-activity-relations.md) | 全部对象、身份 |
-| [Repository / Component：ADR-0033](adr/0033-repository-mapping-and-component-relations.md)、[Ticket / Component：ADR-0034](adr/0034-ticket-component-relations.md) | M4；原关系与权限矩阵，协作对象共属不代表已交付。[目录、组件与代码库导航](status/reviews/2026-11-29-repository-navigation.md) | 交付集成 |
+| [Repository / Component：ADR-0033](adr/0033-repository-mapping-and-component-relations.md)、[Ticket / Component：ADR-0034](adr/0034-ticket-component-relations.md) | M4。两类关系可双向分页，失败后按原游标复查当前可读关系，已提交的写操作按当前写权重试原请求。[目录、组件与代码库导航](status/reviews/2026-11-29-repository-navigation.md) · [双向恢复验收](status/reviews/2026-12-09-daily-closeout.md#提交回顾) | 交付集成 |
 | [工单发现：ADR-0038](adr/0038-project-ticket-discovery.md)、[状态流转：ADR-0039](adr/0039-ticket-status-transitions.md) | 原只读 / 写入切片；[状态验收](status/reviews/2026-10-13-ticket-status-transitions.md) | Project 导航、Decision |
 | [Workspace 我的工单：ADR-0052](adr/0052-workspace-my-tickets.md) | 当前 Workspace 内按本人责任和当前可读权限分页发现待处理工单 | 工作台、Project 权限 |
 | [项目工单状态看板](../web/README.md#project-工单浏览) | M4 工单视图，沿用 Project 工单列表接口和四状态。[验收记录](status/reviews/2026-11-08-project-ticket-board.md) | 项目导航、Ticket 详情 |
 | [负责人：ADR-0046](adr/0046-ticket-assignee.md)、[优先级与筛选：ADR-0047](adr/0047-ticket-priority-and-filtering.md) | 原任务与退出矩阵；[负责人记录](status/reviews/2026-10-28-ticket-assignee.md)、[优先级记录](status/reviews/2026-10-28-ticket-priority.md)及后续有界观察 | 成员生命周期、迁移包版本 |
 | [工单截止日期：ADR-0053](adr/0053-ticket-due-date.md) | M4 可选日历日期、独立版本与变更历史 | Ticket 详情、工单发现、备份与 v7 迁移包 |
-| [消息转工单与执行讨论：ADR-0054](adr/0054-message-to-ticket-and-execution-discussion.md) | M4 消息来源、执行讨论与 v8 上下文取回。成员可从工单选择同项目讨论，也可从讨论按标题查找项目工单。两端都能分页复查已有关联。[从工单选择讨论](status/reviews/2026-11-23-ticket-discussion-picker.md) · [从讨论查找工单](status/reviews/2026-12-06-thread-ticket-title-search.md) · [双向分页验收](status/reviews/2026-12-06-execution-relation-pages.md) | Channel、Thread、Ticket、上下文取回 |
+| [消息转工单与执行讨论：ADR-0054](adr/0054-message-to-ticket-and-execution-discussion.md) | M4 消息来源、执行讨论与 v8 上下文取回。成员可从工单选择同项目讨论并重试候选原页，也可从讨论按标题查找项目工单。两端都能分页复查已有关联。[从工单选择讨论](status/reviews/2026-11-23-ticket-discussion-picker.md) · [从讨论查找工单](status/reviews/2026-12-06-thread-ticket-title-search.md) · [双向分页验收](status/reviews/2026-12-06-execution-relation-pages.md) · [候选分页恢复](status/reviews/2026-12-09-project-thread-picker-page-retry.md) | Channel、Thread、Ticket、上下文取回 |
 | [工单分类与项目内查找：ADR-0055](adr/0055-ticket-classification-and-project-search.md) | M4 类型、项目标签、组合查找与 v9 上下文取回 | Ticket、项目列表、看板、个人工单 |
-| [工单与构建的可追溯关联：ADR-0056](adr/0056-ticket-ci-run-traceability.md) | M4 人工构建关联、分权追溯和整库恢复。可按关联 ID 配对建立与解除，也可从构建反查可读工单及所属项目。[工单与构建验收](status/reviews/2026-11-15-ticket-ci-run-traceability.md) · [关联历史核对](status/reviews/2026-12-06-ticket-build-link-history.md) · [跨项目导航](status/reviews/2026-12-06-ci-run-ticket-project-navigation.md) | Ticket、Component、CI Run、Deployment、整库备份 |
+| [工单与构建的可追溯关联：ADR-0056](adr/0056-ticket-ci-run-traceability.md) | M4 人工构建关联、分权追溯和整库恢复。可从确认返回候选原页，重读权限后改选。历史可在原页恢复，并按关联 ID 配对建立与解除。构建仍可反查可读工单及所属项目。[工单与构建验收](status/reviews/2026-11-15-ticket-ci-run-traceability.md) · [关联历史恢复](status/reviews/2026-12-09-ticket-build-history-page-retry.md) · [确认返回](status/reviews/2026-12-09-ticket-build-confirmation-return.md) · [跨项目导航](status/reviews/2026-12-06-ci-run-ticket-project-navigation.md) | Ticket、Component、CI Run、Deployment、整库备份 |
 | [从原讨论追踪工单、构建与部署：ADR-0057](adr/0057-thread-delivery-trace.md) | M4，涵盖三类工单来源、分层分页和逐跳授权。各层可原页重试，失效的关联由上一级重新读取。[分层重试与撤权验收](status/reviews/2026-12-06-thread-delivery-page-retry.md) | Thread、Ticket、CI Run、Deployment |
 | [核心 Nexus View 关系分页：ADR-0058](adr/0058-nexus-view-relation-pagination.md) | 首批 Thread、Decision、Ticket 的关系分页与详情兼容 | 协作详情、EntityLink、权限 |
 | [Ticket Activity 历史分页：ADR-0059](adr/0059-ticket-activity-pagination.md) | 按当前权限分页读取工单历史，保留旧详情和专用历史入口。[分页验收](status/reviews/2026-11-23-ticket-activity-pagination.md) · [活动来源导航](status/reviews/2026-11-29-activity-source-navigation.md) | Ticket、执行讨论、Activity |
@@ -86,9 +86,9 @@
 
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
-| [受认证 Jenkins 适配：ADR-0030](adr/0030-authenticated-jenkins-delivery-adapter.md)、[staging 记录：ADR-0031](adr/0031-session-scoped-staging-deployment-recording.md) | M0.5 / M3；原来源、幂等、授权与真实外部事实验收 | 身份、研发上下文 |
+| [受认证 Jenkins 适配：ADR-0030](adr/0030-authenticated-jenkins-delivery-adapter.md)、[staging 记录：ADR-0031](adr/0031-session-scoped-staging-deployment-recording.md) | M0.5 / M3。登记时按当前权限读取来源与目标，来源失权会清除页面。首次提交被拒且来源仍可读时，可保留结果和时间并重新确认。回执丢失后可显式重试原请求。[来源撤权](status/reviews/2026-12-09-staging-target-source-access.md) · [提交恢复](status/reviews/2026-12-09-staging-submission-recovery.md) | 身份、研发上下文 |
 | [组件 / 环境配置与授权：ADR-0032](adr/0032-component-environment-configuration-and-authorization.md) | 原配置 / receipt / 恢复范围，部署记录复用显式授权 | 身份与管理 |
-| [环境部署历史：ADR-0064](adr/0064-staging-environment-deployment-history.md) | 成员从 staging 环境分页查阅已有部署，沿来源打开 CI Run。[技术验收](status/reviews/2026-11-29-staging-environment-deployment-history.md) | Environment、CI Run、Deployment |
+| [环境部署历史：ADR-0064](adr/0064-staging-environment-deployment-history.md) | 成员从 staging 环境分页查阅已有部署，沿来源打开 CI Run。重试失败页时重新核对环境读权，单独撤销记录权后仍可读取。[技术验收](status/reviews/2026-11-29-staging-environment-deployment-history.md) · [历史分页恢复](status/reviews/2026-12-09-environment-deployment-history-retry.md) | Environment、CI Run、Deployment |
 | [持久终态发送：ADR-0035](adr/0035-durable-jenkins-terminal-delivery.md) | A / B 与双边清理分别留证；[采集记录](status/reviews/2026-10-09-jenkins-collector.md)、[清理记录](status/reviews/2026-10-09-jenkins-cleanup.md) | 外部 controller、持久目录 |
 | [checkout 来源：ADR-0037](adr/0037-ci-run-repository-checkout-provenance.md) | A 接收 / 发现与 B 真实采集分开；[原证据](status/reviews/2026-10-13-checkout-provenance.md) | Repository、后续 Ticket 具体交付关系 |
 | [插件系统](architecture/plugin-system.md) | M6 的 Host API / SDK / 扩展范围；不因已有 Jenkins 切片进入通用市场 | 所有受控接入 |
