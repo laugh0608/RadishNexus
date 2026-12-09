@@ -12,6 +12,8 @@
 
 组件详情的“涉及此组件的事项”可独立重试失败页或返回首页。新的解除确认须对应当前仍可解除的关系。已发送的解除可在事项当前权限通过核对后按原请求重试。仅失去 Project 写权时仍可浏览事项。 [组件事项验收](reviews/2026-12-09-component-tickets-page-retry.md)
 
+工单详情的“涉及组件”也可按原游标重试或返回首页，关联构建和 Activity 各自保留阅读位置。当前 Project 权限允许时，成员可重试结果未知的原关联或解除。仅失去写权时保留可读列表，失去工单读权时清除详情。 [工单组件验收](reviews/2026-12-09-ticket-components-page-retry.md)
+
 2026-12-06，成员可从讨论按标题找到项目工单，沿工单活动回查决策复核，也可从讨论逐层追到构建和已有 staging 部署。关联读回失败可在对应列表重试，构建关联回执丢失后可核对原动作与目标再重试。登记外部部署结果时，成员可逐页返回并按当前授权重选环境。[12 月 6 日提交与逐项验收](reviews/2026-12-06-daily-closeout.md)
 
 2026-11-29，成员可从 staging 环境查已有部署，从组件和代码库查来源构建，也可从工单、决策和文档的活动回到可读来源或对应版本。文档写入口按当前权限展示。[当日回顾](reviews/2026-11-29-daily-closeout.md)
@@ -64,7 +66,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-下一批补齐工单详情中“涉及组件”的原页重试。验证列表按原游标恢复时，关联构建和工单活动保持各自位置，并核对当前 Project 权限、新解除确认与已发送请求的精确重试。 [工单组件列表](../../web/src/collaboration/TicketComponents.tsx) · [Ticket 与 Component 关系合同](../adr/0034-ticket-component-relations.md)
+下一批补齐工单详情中“关联构建”主列表的原页重试。验证临时读取失败按原游标恢复时，涉及组件与工单活动仍在各自页面，并按当前 Project 权限核对解除确认和结果未知的原请求重试。 [工单构建列表](../../web/src/collaboration/TicketCIRuns.tsx) · [Ticket 与 CI Run 关系合同](../adr/0056-ticket-ci-run-traceability.md)
 
 <a id="resume-conditions"></a>
 

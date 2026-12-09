@@ -83,7 +83,7 @@ function context(c = client()) {
   };
 }
 afterEach(() => vi.restoreAllMocks());
-it("uses stable Component links, excludes retired choices and confirms exact retry across focus", async () => {
+it("uses stable Component links, excludes retired choices and retries the exact link across a failed read", async () => {
   const c = client(),
     props = context(c);
   c.link.mockRejectedValueOnce(new AuthRequestError("结果未知"));
@@ -113,8 +113,15 @@ it("uses stable Component links, excludes retired choices and confirms exact ret
   expect(screen.getByLabelText("选择组件").closest("fieldset")!.disabled).toBe(
     true,
   );
+  c.components.mockRejectedValueOnce(
+    new AuthRequestError("列表暂时不可读取", { status: 503 }),
+  );
   fireEvent.focus(window);
-  await waitFor(() => expect(c.components).toHaveBeenCalledTimes(2));
+  await screen.findByText("列表暂时不可读取");
+  expect(screen.queryByRole("form", { name: "关联组件" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "返回本层首页" })).toBeNull();
+  expect(c.link).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "重试本页关联组件" }));
   fireEvent.click(
     await screen.findByRole("button", { name: "重试原关联请求" }),
   );
@@ -126,7 +133,7 @@ it("uses stable Component links, excludes retired choices and confirms exact ret
   });
   expect(props.onChanged).toHaveBeenCalledOnce();
 });
-it("holds the old link identity when refresh sees a reconnected generation", async () => {
+it("holds the original submitted unlink through a read failure and a reconnected generation", async () => {
   const c = client();
   c.unlink.mockRejectedValueOnce(new AuthRequestError("解除结果未知"));
   render(<TicketComponents {...context(c)} />);
@@ -134,18 +141,49 @@ it("holds the old link identity when refresh sees a reconnected generation", asy
   fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
   fireEvent.click(screen.getByRole("button", { name: "确认解除" }));
   await screen.findByText("解除结果未知");
+  c.components.mockRejectedValueOnce(
+    new AuthRequestError("列表暂时不可读取", { status: 503 }),
+  );
   c.components.mockResolvedValue({
     items: [{ ...link, linkID: "lnk_second" }],
     nextCursor: null,
     canLink: true,
   });
   fireEvent.focus(window);
+  await screen.findByText("列表暂时不可读取");
+  expect(screen.queryByRole("form", { name: "解除事项与组件关联" })).toBeNull();
+  expect(c.unlink).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "重试本页关联组件" }));
   fireEvent.click(
     await screen.findByRole("button", { name: "重试原解除请求" }),
   );
   await waitFor(() => expect(c.unlink).toHaveBeenCalledTimes(2));
   expect(c.unlink.mock.calls[1]).toEqual(c.unlink.mock.calls[0]);
   expect(c.unlink.mock.calls[1]![2]).toBe("lnk_first");
+});
+it("requires a new confirmation for an unsubmitted replacement link on the Ticket", async () => {
+  const c = client();
+  render(<TicketComponents {...context(c)} />);
+  fireEvent.click(await screen.findByRole("button", { name: "解除组件关联" }));
+  fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
+  c.components.mockResolvedValue({
+    items: [{ ...link, linkID: "lnk_second" }],
+    nextCursor: null,
+    canLink: true,
+  });
+  fireEvent.focus(window);
+  await screen.findByRole("link", { name: "Service · service" });
+  expect(screen.queryByRole("form", { name: "解除事项与组件关联" })).toBeNull();
+  expect(c.unlink).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "解除组件关联" }));
+  const submit = screen.getByRole("button", {
+    name: "确认解除",
+  }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
+  fireEvent.click(submit);
+  await waitFor(() => expect(c.unlink).toHaveBeenCalledOnce());
+  expect(c.unlink.mock.calls[0]![2]).toBe("lnk_second");
 });
 it("closes write forms after losing contribute access while retaining readable context", async () => {
   const c = client();

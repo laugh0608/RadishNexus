@@ -10,6 +10,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CollaborationPage } from "./CollaborationPage";
 import { AuthRequestError } from "../auth/api";
 import { documentClient, DocumentError } from "../document/api";
+import { ciRunTraceClient } from "../nexus-view/ci-run-trace-api";
+import type { DeliveryObject } from "../workspace/delivery-configuration-api";
+import { ticketComponentClient } from "./ticket-component-api";
 import {
   CollaborationRequestError,
   type CollaborationClient,
@@ -900,6 +903,179 @@ const ticket: CollaborationView<TicketCurrent> = {
   relations: [],
   timeline: [],
 };
+
+describe("Ticket component relation recovery", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("retries the same component page while leaving Activity and builds on their own pages", async () => {
+    const component: DeliveryObject = {
+      id: "cmp_first",
+      kind: "component",
+      key: "first",
+      name: "First Component",
+      category: "service",
+      status: "active",
+      ownerTeamID: "tem_main",
+      canManage: false,
+      canGrant: false,
+      canRevoke: false,
+      canLinkRepository: false,
+    };
+    const related = {
+      id: component.id,
+      target: component,
+      linkID: "lnk_first",
+      canUnlink: false,
+    };
+    const first = {
+      items: [related],
+      nextCursor: "component-next",
+      canLink: false,
+    };
+    const second = {
+      items: [
+        {
+          ...related,
+          id: "cmp_second",
+          target: {
+            ...component,
+            id: "cmp_second",
+            key: "second",
+            name: "Second Component",
+          },
+          linkID: "lnk_second",
+        },
+      ],
+      nextCursor: null,
+      canLink: false,
+    };
+    const temporary = new AuthRequestError("关联组件暂时不可读", {
+      status: 503,
+    });
+    const components = vi
+      .spyOn(ticketComponentClient, "components")
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockResolvedValueOnce(second)
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockRejectedValueOnce(new AuthRequestError("不可读取", { status: 404 }));
+    const run = {
+      id: "cir_first",
+      component,
+      status: "succeeded" as const,
+      completedAt: now,
+      linkID: "lnk_run_first",
+      canUnlink: false,
+    };
+    const runs = vi
+      .spyOn(ciRunTraceClient, "ticketRuns")
+      .mockResolvedValueOnce({
+        items: [run],
+        nextCursor: "build-next",
+        canLink: false,
+      })
+      .mockResolvedValueOnce({
+        items: [{ ...run, id: "cir_second", linkID: "lnk_run_second" }],
+        nextCursor: null,
+        canLink: false,
+      });
+    const created: CollaborationTimelineItem = {
+      id: "evt_create",
+      activityType: "ticket.created",
+      status: "open",
+      occurredAt: now,
+      actor: thread.createdBy,
+      subjects: [],
+    };
+    const timeline = vi
+      .fn<CollaborationClient["loadTicketTimeline"]>()
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: "evt_priority",
+            activityType: "ticket.priority-changed",
+            priority: {
+              from: "low",
+              to: "high",
+              fromRevision: 1,
+              toRevision: 2,
+            },
+            occurredAt: now,
+            actor: thread.createdBy,
+            subjects: [],
+          },
+        ],
+        nextCursor: "timeline-next",
+      })
+      .mockResolvedValueOnce({ items: [created], nextCursor: null });
+    const loadView = vi.fn().mockResolvedValue(ticket);
+    renderPage(
+      "ticket",
+      ticket.current.ref.id,
+      testClient({ loadView, loadTicketTimeline: timeline }),
+    );
+    const panel = within(
+      await screen.findByRole("region", { name: "涉及组件" }),
+    );
+    const history = within(screen.getByRole("region", { name: "Activity" }));
+    const builds = within(screen.getByRole("region", { name: "关联构建" }));
+    await builds.findByRole("link", { name: "cir_first" });
+    await history.findByText("ticket.priority-changed");
+    fireEvent.click(builds.getByRole("button", { name: "下一页" }));
+    fireEvent.click(history.getByRole("button", { name: "查看更早的历史" }));
+    await builds.findByRole("link", { name: "cir_second" });
+    await history.findByText("ticket.created");
+    const fail = async () => {
+      await panel.findByRole("link", { name: "First Component · first" });
+      fireEvent.click(panel.getByRole("button", { name: "下一页" }));
+      await panel.findByText("关联组件暂时不可读");
+      expect(panel.queryByRole("link")).toBeNull();
+    };
+    const retry = () =>
+      fireEvent.click(panel.getByRole("button", { name: "重试本页关联组件" }));
+
+    await fail();
+    retry();
+    await panel.findByRole("link", { name: "Second Component · second" });
+    fireEvent.click(panel.getByRole("button", { name: "上一页" }));
+    await fail();
+    fireEvent.click(panel.getByRole("button", { name: "返回本层首页" }));
+    await panel.findByRole("link", { name: "First Component · first" });
+    expect(builds.getByRole("link", { name: "cir_second" })).toBeTruthy();
+    expect(history.getByText("ticket.created")).toBeTruthy();
+    expect(runs.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "build-next",
+    ]);
+    expect(timeline.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "timeline-next",
+    ]);
+
+    await fail();
+    retry();
+    await screen.findByRole("heading", { name: "无法读取这个协作对象" });
+    for (const name of ["涉及组件", "Activity", "关联构建"])
+      expect(screen.queryByRole("region", { name })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: ticket.current.title }),
+    ).toBeNull();
+    expect(loadView).toHaveBeenCalledOnce();
+    expect(components.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "component-next",
+      "component-next",
+      undefined,
+      "component-next",
+      undefined,
+      "component-next",
+      "component-next",
+    ]);
+  });
+});
 
 describe("Activity source navigation", () => {
   const activity = () =>
