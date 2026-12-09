@@ -348,4 +348,54 @@ describe("CI Run reverse trace", () => {
     ]);
     expect(record).not.toHaveBeenCalled();
   });
+
+  it("clears the build after a rejected staging submission also fails its source read", async () => {
+    const target = {
+      ref: { type: "environment" as const, id: "env_stage" },
+      name: "登记环境",
+      key: "STAGE",
+      classification: "staging" as const,
+    };
+    const denied = new AuthRequestError("构建或环境不可用", { status: 404 });
+    const targets = vi
+      .spyOn(stagingClient, "targets")
+      .mockResolvedValueOnce({ items: [target], next_cursor: null })
+      .mockRejectedValueOnce(denied);
+    const record = vi.spyOn(stagingClient, "record").mockRejectedValue(denied);
+    vi.spyOn(ciRunTraceClient, "runTickets").mockResolvedValue({
+      items: [ticket],
+      nextCursor: null,
+    });
+    vi.spyOn(ciRunTraceClient, "deployments").mockResolvedValue({
+      items: [deployment],
+      nextCursor: null,
+    });
+    open();
+    await screen.findByRole("link", { name: deployment.environment.name });
+    fireEvent.click(
+      screen.getByRole("button", { name: "记录 staging 部署结果" }),
+    );
+    await screen.findByRole("option", { name: "登记环境（STAGE）" });
+    fireEvent.change(screen.getByLabelText("目标环境"), {
+      target: { value: "env_stage" },
+    });
+    fireEvent.change(screen.getByLabelText("部署结果"), {
+      target: { value: "failed" },
+    });
+    fireEvent.change(screen.getByLabelText("完成时间"), {
+      target: { value: "2026-01-01T12:00" },
+    });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "确认记录" }));
+
+    await screen.findByText("当前无法访问此构建，请重新读取。");
+    expect(screen.queryByRole("heading", { name: "CI Run" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "关联工单" })).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: deployment.environment.name }),
+    ).toBeNull();
+    expect(screen.queryByText("记录 staging 部署结果")).toBeNull();
+    expect(targets).toHaveBeenCalledTimes(2);
+    expect(record).toHaveBeenCalledOnce();
+  });
 });

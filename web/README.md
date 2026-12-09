@@ -168,7 +168,9 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 读取环境列表暂时失败时，可以保留构建详情和表单草稿，用“重新读取环境”从首页重读。若列表返回 404，页面清除构建摘要、关联工单、已有部署链接和登记表单。重新读取构建并通过当前权限校验后，可从空白登记表单重新开始。 [来源失权与读取重试验收](../docs/status/reviews/2026-12-09-staging-target-source-access.md)
 
-提交部署记录后，若网络或响应异常导致结果未知，表单保留原操作 ID 和请求内容，用户可显式“重试原请求”。刷新或放弃本地重试不会撤销可能已经写入的事实。提交时服务端重新校验权限。[ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)
+首次提交被明确拒绝后，表单重新读取获授权目标。来源构建仍可读时，保留已填写的结果和时间，要求重新选择环境并确认。若目标读取也返回 404，复用构建详情的失权处理。 [提交恢复验收](../docs/status/reviews/2026-12-09-staging-submission-recovery.md)
+
+若网络或响应异常导致结果未知，表单保留原操作 ID 和请求内容，用户可显式“重试原请求”。本次重试被拒时，先前提交仍可能已写入。刷新或放弃本地重试不会撤销可能已经写入的事实。每次提交时服务端重新校验权限。 [ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)
 
 隔离浏览器 fixture 可在仓库根设置 `RADISHNEXUS_BROWSER_STAGING=1` 后运行 `scripts/run-authenticated-web-browser-fixture.sh`：通过正式 service 准备成功 CI Run，跳过预置 Deployment，返回 `ci_run_path` 供页面真实记录验收。需要事先授权启动测试服务；fixture 的 Go 后端与 HTTPS 入口仅绑定 loopback，结束后按 stop 文件清理。
 

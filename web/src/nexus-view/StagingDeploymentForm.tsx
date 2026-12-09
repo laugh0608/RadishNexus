@@ -38,7 +38,12 @@ export function StagingDeploymentForm({
   const [error, setError] = useState(""),
     [pending, setPending] = useState<StagingInput | null>(null),
     [busy, setBusy] = useState(false);
+  const [recordFailure, setRecordFailure] = useState<{
+    message: string;
+    status?: number;
+  } | null>(null);
   const [targetLabel, setTargetLabel] = useState("");
+  const recheckSource = pending !== null && recordFailure?.status === 404;
   const inFlight = useRef(false),
     alive = useRef(true),
     heading = useRef<HTMLHeadingElement>(null);
@@ -52,7 +57,7 @@ export function StagingDeploymentForm({
     if (open) heading.current?.focus();
   }, [open]);
   useEffect(() => {
-    if (!open || !available || pending) return;
+    if (!open || !available || (pending && !recheckSource)) return;
     const controller = new AbortController();
     const after = cursors.at(-1);
     const refresh = () => {
@@ -99,6 +104,7 @@ export function StagingDeploymentForm({
     available,
     cursors,
     pending,
+    recheckSource,
     onSessionExpired,
     onUnavailable,
   ]);
@@ -106,6 +112,7 @@ export function StagingDeploymentForm({
     update();
     setConfirmed(false);
     setError("");
+    setRecordFailure(null);
   }
   function toUTC(value: string): string | null {
     if (!value) return null;
@@ -121,11 +128,12 @@ export function StagingDeploymentForm({
     !!end &&
     (!started || !!start) &&
     (!start || !end || start <= end);
-  async function send(input: StagingInput) {
+  async function send(input: StagingInput, retry = false) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
+    setRecordFailure(null);
     try {
       const result = await client.record(workspaceID, ciRunID, input);
       if (alive.current)
@@ -134,13 +142,37 @@ export function StagingDeploymentForm({
         );
     } catch (e) {
       if (!alive.current) return;
-      if (e instanceof AuthRequestError && e.status === 401) {
+      const status = e instanceof AuthRequestError ? e.status : undefined;
+      if (status === 401) {
         onSessionExpired();
         return;
       }
-      setError(
-        e instanceof Error ? e.message : "无法确认记录结果，请重试原请求。",
-      );
+      const message =
+        e instanceof Error ? e.message : "无法确认记录结果，请重试原请求。";
+      if (
+        status === 400 ||
+        status === 403 ||
+        status === 404 ||
+        status === 409
+      ) {
+        if (retry) {
+          if (status === 403 || status === 404) setTargetLabel("");
+          if (status === 404) setCursors([]);
+          setRecordFailure({
+            message: `${message} 先前提交的结果仍未确认。`,
+            status,
+          });
+          return;
+        }
+        setPending(null);
+        setItems([]);
+        setNext(null);
+        setEnvironment("");
+        setConfirmed(false);
+        setTargetLabel("");
+        setCursors([]);
+      }
+      setRecordFailure({ message, status });
     } finally {
       inFlight.current = false;
       if (alive.current) setBusy(false);
@@ -175,6 +207,7 @@ export function StagingDeploymentForm({
     setPending(null);
     setConfirmed(false);
     setError("");
+    setRecordFailure(null);
     setCursors([]);
     setEnvironment("");
     setStatus("");
@@ -200,12 +233,20 @@ export function StagingDeploymentForm({
         记录外部已经结束的部署；本操作不会启动部署。记录确认后不可修改，同一构建在同一环境只能记录一次。
       </p>
       <p className="staging-source">来源构建：{ciRunID}</p>
-      {error && <p role="alert">{error}</p>}
+      {(recordFailure || error) && (
+        <p role="alert">
+          {recordFailure?.message} {error}
+        </p>
+      )}
       {pending ? (
         <>
           <dl>
-            <dt>目标环境</dt>
-            <dd>{targetLabel}</dd>
+            {targetLabel && (
+              <>
+                <dt>目标环境</dt>
+                <dd>{targetLabel}</dd>
+              </>
+            )}
             <dt>结果</dt>
             <dd>{labels[pending.status]}</dd>
             <dt>开始时间</dt>
@@ -219,7 +260,11 @@ export function StagingDeploymentForm({
               : "本次请求已冻结，结果可能已写入。重试会使用同一请求，避免重复记录。"}
           </p>
           {!busy && (
-            <button type="button" onClick={() => void send(pending)}>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void send(pending, true)}
+            >
               重试原请求
             </button>
           )}

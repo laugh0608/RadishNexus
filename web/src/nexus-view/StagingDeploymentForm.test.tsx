@@ -104,6 +104,93 @@ describe("staging recording", () => {
     await waitFor(() => expect(c.record).toHaveBeenCalledTimes(2));
     expect(c.record.mock.calls[1]![2]).toEqual(c.record.mock.calls[0]![2]);
   });
+  it.each([400, 403, 404, 409])(
+    "rereads targets after a rejected first submission (%i) and requires a new confirmation",
+    async (status) => {
+      const c = client();
+      const alternative = {
+        ...target,
+        name: "Other",
+        ref: { ...target.ref, id: "env_other" },
+      };
+      c.targets
+        .mockResolvedValueOnce({ items: [target], next_cursor: null })
+        .mockResolvedValue({ items: [alternative], next_cursor: null });
+      c.record.mockRejectedValueOnce(
+        new AuthRequestError("无法记录这个目标", { status }),
+      );
+      const { props, navigate } = setup(c);
+      await fill();
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: "确认记录" }));
+      await screen.findByRole("option", { name: "Other（STAGE）" });
+      expect(screen.getByRole("alert").textContent).toContain(
+        "无法记录这个目标",
+      );
+      expect(
+        screen.queryByRole("option", { name: "Staging（STAGE）" }),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { name: "重试原请求" })).toBeNull();
+      const environment = screen.getByLabelText<HTMLSelectElement>("目标环境");
+      const confirm = screen.getByRole<HTMLInputElement>("checkbox");
+      const submit = screen.getByRole<HTMLButtonElement>("button", {
+        name: "确认记录",
+      });
+      expect(environment.value).toBe("");
+      expect(screen.getByLabelText<HTMLSelectElement>("部署结果").value).toBe(
+        "failed",
+      );
+      expect(screen.getByLabelText<HTMLInputElement>("完成时间").value).toBe(
+        "2026-01-01T12:00",
+      );
+      expect(confirm.checked).toBe(false);
+      expect(c.record).toHaveBeenCalledOnce();
+      expect(props.onUnavailable).not.toHaveBeenCalled();
+      fireEvent.change(environment, { target: { value: alternative.ref.id } });
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(confirm);
+      fireEvent.click(submit);
+      await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+      expect(c.record.mock.calls[1]![2]).toMatchObject({
+        environment_id: "env_other",
+        status: "failed",
+      });
+      expect(c.record.mock.calls[1]![2].client_operation_id).not.toBe(
+        c.record.mock.calls[0]![2].client_operation_id,
+      );
+    },
+  );
+  it("keeps the original request after an exact retry is rejected while the source remains readable", async () => {
+    const c = client();
+    c.targets
+      .mockResolvedValueOnce({ items: [target], next_cursor: null })
+      .mockResolvedValue({ items: [], next_cursor: null });
+    c.record
+      .mockRejectedValueOnce(new AuthRequestError("未知结果", { status: 503 }))
+      .mockRejectedValueOnce(
+        new AuthRequestError("构建或环境不可用", { status: 404 }),
+      );
+    const { props, navigate } = setup(c);
+    await fill();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "确认记录" }));
+    await screen.findByText("未知结果");
+    fireEvent.click(screen.getByRole("button", { name: "重试原请求" }));
+    await screen.findByText(/先前提交的结果仍未确认/);
+    expect(screen.queryByText("Staging（STAGE）")).toBeNull();
+    expect(screen.queryByLabelText("目标环境")).toBeNull();
+    expect(c.targets).toHaveBeenCalledTimes(2);
+    expect(props.onUnavailable).not.toHaveBeenCalled();
+    expect(c.record).toHaveBeenCalledTimes(2);
+    const retry = screen.getByRole<HTMLButtonElement>("button", {
+      name: "重试原请求",
+    });
+    await waitFor(() => expect(retry.disabled).toBe(false));
+    fireEvent.click(retry);
+    await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+    expect(c.record.mock.calls[1]![2]).toEqual(c.record.mock.calls[0]![2]);
+    expect(c.record.mock.calls[2]![2]).toEqual(c.record.mock.calls[0]![2]);
+  });
   it("blocks duplicate clicks during sending and expires sessions", async () => {
     const c = client();
     let reject!: (e: unknown) => void;
