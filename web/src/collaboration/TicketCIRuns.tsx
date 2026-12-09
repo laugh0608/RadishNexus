@@ -95,6 +95,7 @@ export function TicketCIRuns({
       <h2>关联构建</h2>
       <TraceList
         state={runs}
+        retryPage={{ label: "重试本页关联构建", retry: runs.retry }}
         empty="该工单暂无可读的构建关联。"
         row={(run) => (
           <>

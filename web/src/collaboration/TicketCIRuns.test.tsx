@@ -155,10 +155,15 @@ describe("Ticket build trace", () => {
   });
   it("discards unconfirmed unlinks in both paging directions and writes only the reselected link", async () => {
     const second = { ...run, id: "cir_second", linkID: "lnk_second" };
-    vi.spyOn(ciRunTraceClient, "ticketRuns").mockImplementation(
-      async (_workspace, _ticket, after) =>
-        after ? page([second]) : { ...page([run]), nextCursor: "next" },
-    );
+    const first = { ...page([run]), nextCursor: "next" };
+    const load = vi
+      .spyOn(ciRunTraceClient, "ticketRuns")
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(
+        new AuthRequestError("关联构建暂时不可用", { status: 503 }),
+      )
+      .mockResolvedValueOnce(page([second]))
+      .mockResolvedValue(first);
     const write = vi.spyOn(ciRunTraceClient, "write").mockResolvedValue();
     render(
       <TicketCIRuns
@@ -175,6 +180,9 @@ describe("Ticket build trace", () => {
     };
     await select(run.id);
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByText("关联构建暂时不可用");
+    expect(screen.queryByRole("region", { name: "确认构建关联" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重试本页关联构建" }));
     await screen.findByRole("link", { name: second.id });
     expect(screen.queryByRole("region", { name: "确认构建关联" })).toBeNull();
     await select(second.id);
@@ -182,6 +190,12 @@ describe("Ticket build trace", () => {
     await screen.findByRole("link", { name: run.id });
     expect(screen.queryByRole("region", { name: "确认构建关联" })).toBeNull();
     expect(write).not.toHaveBeenCalled();
+    expect(load.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "next",
+      "next",
+      undefined,
+    ]);
 
     await select(run.id);
     fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
@@ -194,9 +208,12 @@ describe("Ticket build trace", () => {
     ]);
   });
 
-  it("retries an uncertain unlink after paging with the same operation and exact link", async () => {
+  it("retries an uncertain unlink after a failed page read with the same operation and exact link", async () => {
     vi.spyOn(ciRunTraceClient, "ticketRuns")
       .mockResolvedValueOnce({ ...page([run]), nextCursor: "next" })
+      .mockRejectedValueOnce(
+        new AuthRequestError("关联构建暂时不可用", { status: 503 }),
+      )
       .mockResolvedValueOnce(
         page([{ ...run, id: "cir_second", linkID: "lnk_second" }]),
       )
@@ -218,6 +235,10 @@ describe("Ticket build trace", () => {
     const retryName = "重试原操作 · 解除构建关联 · cir_first";
     await screen.findByRole("button", { name: retryName });
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByText("关联构建暂时不可用");
+    expect(screen.queryByRole("button", { name: retryName })).toBeNull();
+    expect(write).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "重试本页关联构建" }));
     await screen.findByRole("link", { name: "cir_second" });
     expect(write).toHaveBeenCalledTimes(1);
     fireEvent.click(await screen.findByRole("button", { name: retryName }));
@@ -232,6 +253,79 @@ describe("Ticket build trace", () => {
     expect(retry!.slice(0, 4)).toEqual(first!.slice(0, 4));
     expect(await screen.findByText("该工单暂无可读的构建关联。")).toBeTruthy();
     expect(screen.queryByRole("button", { name: retryName })).toBeNull();
+  });
+
+  it("can return to the first build page, discards a pending retry on write loss and reports a denied read", async () => {
+    const first = { ...page([run]), nextCursor: "next" };
+    const readonly = {
+      ...page([{ ...run, canUnlink: false }], false),
+      nextCursor: "next",
+    };
+    const temporary = new AuthRequestError("关联构建暂时不可用", {
+      status: 503,
+    });
+    const load = vi
+      .spyOn(ciRunTraceClient, "ticketRuns")
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockResolvedValueOnce(readonly)
+      .mockRejectedValueOnce(temporary)
+      .mockResolvedValueOnce(
+        page([{ ...run, id: "cir_second", linkID: "lnk_second" }]),
+      )
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockRejectedValueOnce(
+        new AuthRequestError("工单不可读", { status: 404 }),
+      );
+    const write = vi
+      .spyOn(ciRunTraceClient, "write")
+      .mockRejectedValueOnce(new TypeError("unknown result"));
+    const unavailable = vi.fn();
+    render(
+      <TicketCIRuns
+        workspace="wrk_test"
+        ticket="tkt_first"
+        onSessionExpired={vi.fn()}
+        onUnavailable={unavailable}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
+    await screen.findByText("结果尚未确认，可重试原操作。");
+    const failNextPage = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+      await screen.findByText("关联构建暂时不可用");
+      expect(screen.queryByRole("link", { name: run.id })).toBeNull();
+      expect(screen.queryByRole("button", { name: /重试原操作/ })).toBeNull();
+    };
+    await failNextPage();
+    fireEvent.click(screen.getByRole("button", { name: "返回本层首页" }));
+    await screen.findByRole("link", { name: run.id });
+    expect(screen.queryByRole("button", { name: "选择构建" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "解除关联" })).toBeNull();
+    await failNextPage();
+    fireEvent.click(screen.getByRole("button", { name: "重试本页关联构建" }));
+    await screen.findByRole("link", { name: "cir_second" });
+    expect(screen.getByRole("button", { name: "选择构建" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /重试原操作/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "上一页" }));
+    await screen.findByRole("link", { name: run.id });
+    await failNextPage();
+    fireEvent.click(screen.getByRole("button", { name: "重试本页关联构建" }));
+    await waitFor(() => expect(unavailable).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(load.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "next",
+      undefined,
+      "next",
+      "next",
+      undefined,
+      "next",
+      "next",
+    ]);
   });
 
   it("pairs a removal with its original link across pages when the same run is linked again", async () => {
