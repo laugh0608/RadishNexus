@@ -8,7 +8,11 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { StagingDeploymentForm } from "./StagingDeploymentForm";
 import { AuthRequestError } from "../auth/api";
-import { type StagingClient, type StagingResult } from "./staging-api";
+import {
+  type StagingClient,
+  type StagingResult,
+  type StagingTargets,
+} from "./staging-api";
 const target = {
   ref: { type: "environment" as const, id: "env_stage" },
   name: "Staging",
@@ -134,6 +138,97 @@ describe("staging recording", () => {
       false,
     );
     expect(c.targets.mock.calls[1]![2]).toBe("next");
+    expect(c.record).not.toHaveBeenCalled();
+  });
+  it("rereads the previous target page, clears confirmation, and follows the refreshed cursor", async () => {
+    const middle = {
+      ...target,
+      ref: { ...target.ref, id: "env_middle" },
+      name: "Middle",
+    };
+    const last = {
+      ...target,
+      ref: { ...target.ref, id: "env_last" },
+      name: "Last",
+    };
+    let finishBack!: (page: StagingTargets) => void;
+    const c = client();
+    c.targets
+      .mockResolvedValueOnce({ items: [target], next_cursor: "second" })
+      .mockResolvedValueOnce({ items: [middle], next_cursor: "third" })
+      .mockResolvedValueOnce({ items: [last], next_cursor: null })
+      .mockImplementationOnce(
+        () =>
+          new Promise<StagingTargets>((resolve) => {
+            finishBack = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+      .mockResolvedValueOnce({ items: [target], next_cursor: "second" })
+      .mockResolvedValueOnce({ items: [middle], next_cursor: null })
+      .mockResolvedValueOnce({ items: [target], next_cursor: null });
+    setup(c);
+    await fill();
+    const targets = screen.getByLabelText<HTMLSelectElement>("目标环境");
+    const confirm = screen.getByRole<HTMLInputElement>("checkbox");
+    const submit = screen.getByRole<HTMLButtonElement>("button", {
+      name: "确认记录",
+    });
+    const next = () =>
+      fireEvent.click(screen.getByRole("button", { name: "下一页环境" }));
+    const back = () =>
+      fireEvent.click(screen.getByRole("button", { name: "上一页环境" }));
+    expect(screen.queryByRole("button", { name: "上一页环境" })).toBeNull();
+    next();
+    await screen.findByRole("option", { name: "Middle（STAGE）" });
+    next();
+    await screen.findByRole("option", { name: "Last（STAGE）" });
+    fireEvent.change(targets, { target: { value: last.ref.id } });
+    fireEvent.click(confirm);
+    expect(submit.disabled).toBe(false);
+
+    back();
+    expect(targets.value).toBe("");
+    expect(targets.disabled).toBe(true);
+    expect(confirm.checked).toBe(false);
+    expect(submit.disabled).toBe(true);
+    expect(screen.queryByRole("option", { name: "Last（STAGE）" })).toBeNull();
+    await act(async () =>
+      finishBack({ items: [last], next_cursor: "updated-third" }),
+    );
+    expect(
+      screen.queryByRole("option", { name: "Middle（STAGE）" }),
+    ).toBeNull();
+    expect(targets.value).toBe("");
+    expect(screen.getByLabelText<HTMLSelectElement>("部署结果").value).toBe(
+      "failed",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("完成时间").value).toBe(
+      "2026-01-01T12:00",
+    );
+    next();
+    await screen.findByText("当前没有可选的已授权 staging 环境。");
+    fireEvent.click(screen.getByRole("button", { name: "重新读取环境" }));
+    await screen.findByRole("option", { name: "Staging（STAGE）" });
+    expect(screen.queryByRole("button", { name: "上一页环境" })).toBeNull();
+    next();
+    await screen.findByRole("option", { name: "Middle（STAGE）" });
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "记录 staging 部署结果" }),
+    );
+    await screen.findByRole("option", { name: "Staging（STAGE）" });
+    expect(screen.queryByRole("button", { name: "上一页环境" })).toBeNull();
+    expect(c.targets.mock.calls.map((call) => call[2])).toEqual([
+      undefined,
+      "second",
+      "third",
+      "second",
+      "updated-third",
+      undefined,
+      "second",
+      undefined,
+    ]);
     expect(c.record).not.toHaveBeenCalled();
   });
   it("does not offer actions for unavailable source and cancels stale reads", async () => {

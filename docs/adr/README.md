@@ -69,6 +69,8 @@ ADR 记录会长期影响多个模块、协作方式或安全边界的工程取�
 | [ADR-0061](0061-channel-thread-discovery.md) | 已接受 | 频道内的可读讨论列表 |
 | [ADR-0062](0062-thread-source-message-navigation.md) | 已接受 | 从讨论返回原消息及来源撤权 |
 | [ADR-0063](0063-project-decision-status-filter.md) | 已接受 | 按状态浏览项目决策 |
+| [ADR-0064](0064-staging-environment-deployment-history.md) | 已接受 | 从 staging 环境分页查阅已有部署 |
+| [ADR-0065](0065-document-write-capabilities.md) | 已接受 | 工单与文档详情的文档写权限提示 |
 
 ## 新建规则
 

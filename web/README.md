@@ -38,7 +38,7 @@ npm run dev
 - 登录使用私有邮箱与密码，展示名独立；凭据只保留在受控表单和当前同源请求体，不写入 URL、浏览器 storage 或自建 Cookie。Session token 只由服务端 `HttpOnly` Cookie 承载；登出从可读 CSRF Cookie 构造正式请求。
 - `/account` 展示服务端返回的登录方式，提供 owner 创建邀请与当前用户接受邀请；未登录用户可在首页兑换邀请并创建本地账户。邀请码不写入 URL 或 Web Storage，不自动授予 Project 角色或受限 Channel 成员资格。Radish 登录按 capability 隐藏，真实 provider 当前未装配；精确身份合同见 [ADR-0023](../docs/adr/0023-local-account-and-radish-oidc-login.md)。
 - Workspace 选择来自 Session context，但不写入 Session 或授予权限；canonical 业务请求仍按路径 Workspace 重新验证 current membership。
-- 首页可浏览 Project 和 Channel。进入 Project 后可查找工单、按状态筛选决策，进入频道后可分页浏览可读讨论。已有 staging 部署可从关联的 CI Run 打开。次级 ID 工具校验正式 `dpl_` / `chn_` / `thr_` / `dec_` / `tkt_` ID 并导航到 canonical 路径。
+- 首页可浏览 Project 和 Channel。进入 Project 后可查找工单、按状态筛选决策或翻阅文档列表，进入频道后可分页浏览可读讨论。已有 staging 部署可从环境历史或相应 CI Run 打开。次级 ID 工具支持 `dpl_`、`cir_`、`chn_`、`thr_`、`dec_` 和 `tkt_`。
 - canonical Deployment 页面只调用同源 `/api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view`，使用 `credentials: same-origin`、`cache: no-store`、显式公开 DTO 和运行时校验；未知形状不会被当成成功页面。
 - canonical Channel 页面用原生 EventSource 调用 ADR-0020 的同源 SSE，并继续用 ADR-0018 的三个短请求读写：先等待 `ready`，再读取 canonical history；history 期间的 `message.created` 先缓冲，完成后按 Message ID 去重合并。发送失败时为未修改正文保留同一 `client_operation_id`，`200` 精确重试不会追加重复 Message。
 - 频道历史中可以从原消息「查看讨论」，刷新或重新进入后按当前权限取回标题和详情链接。未创建和当前不可读显示同一空态。频道回复上的「打开所属讨论」直接进入这条回复所在的 Thread；「查看此回复发起的讨论」按需查找以它为来源的另一个 Thread。浏览器从前进后退缓存恢复频道时会重新读取可见历史。[ADR-0060](../docs/adr/0060-message-started-thread-lookup.md)
@@ -54,7 +54,7 @@ npm run dev
 - CI Run fixture 与后端安全投影同形，只包含状态、四个受控时间、当前 Component 与唯一 `ci-run.recorded`；不包含 source ID、external run key、delivery receipt、digest、Secret、原始 payload 或外部 URL。
 - Deployment fixture 只包含终态、三个受控时间、Environment、来源 CI Run、`deploys` Relation 与唯一 `deployment.recorded`；不包含 authorization、调用 source、Jenkins 来源字段或执行日志，并明确区分“来源构建成功”和“部署失败”。
 - 状态检视器只用于人工复核 Deployment 的 succeeded、failed、loading 与 error；Decision 的 empty / restricted 和 CI Run 的安全状态继续由组件测试覆盖。检视器不是未来产品导航。
-- 当前 authenticated shell、账户页、Deployment、CI Run、Document / Project 文档与工单列表、Channel、Thread、Decision、Ticket 与代表检视器由最小 pathname adapter 识别，不引入 router、状态库、组件库、图标包或远程字体。production build 由 Go server 从显式绝对 `RADISHNEXUS_WEB_ROOT` 同源交付；缓存、安全 Header 与页面 allowlist 基线见 [ADR-0015](../docs/adr/0015-same-origin-authenticated-web-shell.md)，账户页扩展见 ADR-0023。
+- Web 按 pathname 打开对应页面。Go server 从显式绝对 `RADISHNEXUS_WEB_ROOT` 同源交付 production build，允许直接访问和刷新的完整路径见[服务端页面清单](../server/README.md#authenticated-web-shell)。缓存和安全 Header 沿用 [ADR-0015](../docs/adr/0015-same-origin-authenticated-web-shell.md)。
 
 ## 依赖与许可证
 
@@ -82,6 +82,8 @@ npm run dev
 
 Project 名称 / 归档状态与列表共用请求代次，任一失败清空二者。游标栈仅存于页面内存。focus / 可见性恢复、popstate 和 BFCache pageshow 重读首页，pagehide 清理旧内容。401 返回登录，404 清除项目名。桌面、手机、键盘、证据隔离和撤权场景见[原列表验证](../docs/status/reviews/2026-10-18-project-decision-discovery.md)与[状态筛选验证](../docs/status/reviews/2026-11-23-project-decision-status-filter.md)。
 
+工单的 Activity 建单记录可直接打开来源决策。若工单来自消息，只有当前历史中的可读消息与详情返回的消息 ID 相符时，才提供“打开原消息”。频道消息定位到原频道，回复定位到所属讨论。执行讨论的关联与解除记录都可打开当前仍可读的讨论。决策的 Activity 可打开提案的原讨论或替代关系另一端的决策。[活动来源导航验收](../docs/status/reviews/2026-11-29-activity-source-navigation.md)
+
 ## Decision 接受与拒绝
 
 `collaboration/DecisionActions.tsx` 在同一详情按服务端 accept / reject 能力显示动作；拒绝需要可公开的理由和明确确认，修改理由或动作即清除旧确认。四状态严格渲染，拒绝保留主体、时间、理由、来源和 Activity，不提供创建 Ticket；accepted 继续按独立 create_ticket 能力显示工单创建。
@@ -98,7 +100,9 @@ Go / Web / CLI / schema 024 / Activity 12 / v5 包配套升级；桌面、390px�
 
 ## Decision 最小人工复核
 
-在 accepted Decision 详情打开「记录人工复核」，可从同项目的可读频道分页选择补充讨论，也可粘贴同源 Thread 链接。两种入口都重读讨论详情后才允许确认，原讨论在选择器中标明。补充讨论撤权后，再次核对会清空草稿并重读复核历史，保存时服务端也会复查权限。复核历史在 Activity 旁单独分页。结果未知时可以重试原请求。已被替代的 Decision 仍可追溯当前可读的旧复核。[ADR-0050](../docs/adr/0050-decision-manual-review.md) · [选择器验证](../docs/status/reviews/2026-11-23-decision-review-evidence-picker.md)
+在 accepted Decision 详情打开「记录人工复核」，可从同项目的可读频道分页选择补充讨论，也可粘贴同源 Thread 链接。两种入口都重读讨论详情后才允许确认，原讨论在选择器中标明。补充讨论撤权后，再次核对会清空草稿并重读复核历史，保存时服务端也会复查权限。保存结果未知时可以重试原请求。[ADR-0050](../docs/adr/0050-decision-manual-review.md) · [选择器验证](../docs/status/reviews/2026-11-23-decision-review-evidence-picker.md)
+
+在 Activity 旁的“复核历史”可逐页往返，也可直接返回最新复核。翻页时按当前证据读权重读，暂时读取失败可重试本页。已被替代的 Decision 仍可追溯当前可读的旧复核。[历史导航与撤权验收](../docs/status/reviews/2026-12-06-decision-review-history.md)
 
 ## Ticket 状态操作
 
@@ -132,13 +136,21 @@ Go / Web / CLI / schema 024 / Activity 12 / v5 包配套升级；桌面、390px�
 
 已登录页面由 `WorkbenchShell.tsx` 与 `workbench.css` 提供共享布局，采用 Radish 家族暖纸底、灰玉品牌色和墨蓝主操作。桌面侧栏宽 224px；900px 及以下改为顶部导航与原生模态 `dialog` 抽屉，支持 Escape、焦点约束与关闭后焦点返回。导航只使用 Session 中的 Workspace 和现有入口，不推断 Project 名称或权限。
 
-Document 默认集中阅读，来源 Ticket 保留标题下入口；信息展开在宽屏显示 288px 侧栏，1180px 及以下进入单栏信息视图，关闭后返回触发按钮和阅读位置。编辑、冲突、历史恢复与错误状态沿用原有 API 与显式操作。样式局限于工作台与 Document，不改变登录及静态原型主题。范围和验证见[视觉落地记录](../docs/status/reviews/2026-09-26-workbench-ui.md)。
+Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信息”在宽屏展开 288px 侧栏，在 1180px 及以下切换为单栏。“返回阅读”和 Escape 将焦点与滚动位置还给原入口。在“最近活动”选中一条记录，会按当前读权打开该次操作产生的版本，并将焦点移到版本对比标题。例如，“版本 3 · 恢复自版本 1”打开版本 3，与当前正文对照。执行恢复仍需单独确认。[工作台布局](../docs/status/reviews/2026-09-26-workbench-ui.md) · [活动与版本验收](../docs/status/reviews/2026-11-29-document-activity-revision.md)
 
 ## 最小 Markdown Document
 
-`document/api.ts` 消费 [ADR-0028](../docs/adr/0028-minimal-markdown-document.md) 的八个操作并严格校验响应。Ticket 提供创建入口，明确提示新文档对 Project 可读成员可见；首页 Project 与文档页面提供 Project 文档列表。`DocumentPage.tsx` 使用普通 textarea 编辑服务端权威 Markdown，预览复用服务端 parser；`MarkdownView.tsx` 只将封闭节点映射为固定 React 元素，不注入 HTML、不使用第二套 parser，也不渲染图片或嵌入。
+`document/api.ts` 消费 [ADR-0028](../docs/adr/0028-minimal-markdown-document.md) 的八个操作并严格校验响应。Ticket 提供创建入口，明确提示新文档对 Project 可读成员可见；首页 Project 与文档页面提供 Project 文档列表。列表支持前后翻页，只保留当前浏览的游标路径。返回上一页会重读标题和版本；临时失败可重试本页，点击“刷新文档列表”从首页读取。`DocumentPage.tsx` 使用普通 textarea 编辑服务端权威 Markdown，预览复用服务端 parser；`MarkdownView.tsx` 只将封闭节点映射为固定 React 元素，不注入 HTML、不使用第二套 parser，也不渲染图片或嵌入。
 
-草稿只在当前页面内存；显式保存携带基线 revision，冲突保留草稿并展示最新正文，用户确认重新应用后才可生成新操作。网络 / 5xx 不确定结果冻结原输入并保留 operation ID 以精确重试；不会自动以最新基线重放。历史恢复同时展示旧版与当前版，确认后追加版本。脏草稿离开、刷新及退出均有提示，没有 Enter 保存快捷键。读取失败显式提示，权限失效立即清除正文、草稿、预览、历史和待重试输入；焦点恢复和主动刷新会重新验证，未接入权限推送或轮询。
+草稿只在当前页面内存；显式保存携带基线 revision，冲突保留草稿并展示最新正文，用户确认重新应用后才可生成新操作。网络 / 5xx 不确定结果冻结原输入并保留 operation ID 以精确重试；不会自动以最新基线重放。在“版本历史”中使用“更早版本”和“较新版本”逐页读取，点击“版本历史”回到最新一页。翻页会清除旧的版本对比，读取中断可重试本页。选中某一版本后，页面同时展示历史版与当前版，确认两个版本号后追加恢复版本。脏草稿离开、刷新及退出均有提示，没有 Enter 保存快捷键。读取失败显式提示，权限失效立即清除正文、草稿、预览、历史和待重试输入；焦点恢复和主动刷新会重新验证，未接入权限推送或轮询。
+
+首次打开工单和文档时，Web 在详情 GET 中请求文档写权限。只读成员可沿工单关联阅读文档或对比历史版本。活跃项目中有贡献权限的成员可创建、编辑、预览或恢复。焦点恢复或主动重读确认降权时，页面清除草稿、预览和待重试输入，继续展示本次读取的内容。[读取合同](../docs/adr/0065-document-write-capabilities.md)
+
+在工单详情创建或预览设计文档时，403 / 404 会清除表单并触发工单读权复核。成功后重新显示工单及可见关联，本次停留期间关闭文档表单。若创建结果因网络中断或 5xx 未确认，页面保留原输入与操作标识，同一工单重新获得焦点后仍可手动精确重试。确认工单失权或离开该工单时丢弃待重试输入。[工单文档入口验收](../docs/status/reviews/2026-11-29-ticket-document-creation-refusal.md)
+
+首次创建或精确重试确认成功后，“关联对象”自动重读当前页，沿用服务端排序和每页 25 项的分页。当前页已满时，可用“打开设计文档”直接查看新文档，或翻页找到它。关联读取中断时，“重试本页关联”只重试当前页的读取。确认工单失去读权时，页面一并清除工单和创建结果链接。[创建后刷新关联验收](../docs/status/reviews/2026-11-29-ticket-document-relation-refresh.md)
+
+保存、草稿预览或恢复收到 403 时，页面清除草稿、旧正文、历史对比和待重试输入，并自动重读文档。读权仍有效时显示服务端最新正文，本次停留期间可以查看版本历史，编辑和恢复入口收起。重新进入时按最新详情中的写权限展示可用操作。复核遇到网络中断时可以重试读取，确认失去读权时显示“文档不可用”。[写操作被拒后的阅读验收](../docs/status/reviews/2026-11-29-document-write-refusal.md)
 
 安全展示失败时仅提供显式源码查看；源码以 React 文本输出。链接只接受绝对 HTTP(S)，拒绝用户凭据、控制符与反斜杠，外链使用 `noopener noreferrer` 和 `no-referrer`。新功能没有新增 Web 依赖或浏览器持久化。自动化、隔离 Chrome、手机布局和原生 IME 剩余复核范围见[本轮记录](../docs/status/reviews/2026-09-26-markdown-document.md)。
 
@@ -146,13 +158,17 @@ Document 默认集中阅读，来源 Ticket 保留标题下入口；信息展开
 
 `nexus-view/ci-run-api.ts` 校验 [ADR-0029](../docs/adr/0029-session-scoped-ci-run-nexus-view.md) 的字段白名单、终态、受控时间和一致的 Component / Timeline，并消费同源无缓存 GET。`CIRunPage.tsx` 复用已登录工作台与 Nexus View 组件，提供主动重读、失败重试、焦点复权、401 退出与 404 清空；取消或迟到响应不能覆盖更新后的视图。空开始时间显示“未提供”。
 
-正式路径为 `/workspaces/{workspace_id}/ci-runs/{ci_run_id}`。首页次级 ID 工具支持 `cir_`，Deployment 页可跳转来源 CI Run；Component 稳定详情入口见下方“Ticket 与组件关联”。页面说明构建成功不代表已经部署，不公开 Jenkins 外部地址；成功构建的显式记录入口见下节，失败 / 取消构建不提供该动作。静态代表数据仍只服务原型和测试。
+正式路径为 `/workspaces/{workspace_id}/ci-runs/{ci_run_id}`。首页次级 ID 工具支持 `cir_`，Deployment 页可跳转来源 CI Run。工作台的组件目录也提供入口：点击组件名，在“组件构建”按运行 ID 分页查阅终态与完成时间。点击某次运行可进入详情，再点组件名返回。页面说明构建成功不代表已经部署，不公开 Jenkins 外部地址；成功构建的显式记录入口见下节，失败 / 取消构建不提供该动作。静态代表数据仍只服务原型和测试。
 
 ## staging 部署结果记录
 
-成功 CI Run 的正式页面提供“记录 staging 部署结果”。表单读取当前用户已获授权的 staging 环境，要求选择实际结果、填写外部完成时间并确认摘要；不预选成功，也不复用构建时间作为部署时间。记录成功后进入既有 Deployment 页面。
+成功 CI Run 的正式页面提供“记录 staging 部署结果”，用于登记已在外部完成的部署。表单读取当前用户已获授权的 staging 环境，要求选择实际结果、填写外部完成时间并确认摘要；不预选成功，也不复用构建时间作为部署时间。记录成功后进入既有 Deployment 页面。
 
-网络或响应异常时保留原操作 ID / payload，用户可显式“重试原请求”。刷新或放弃本地重试不会撤销可能已经写入的事实。UI 不授予权限，提交时服务端重新校验；此功能不执行部署。合同与精确范围见 [ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)。
+用“上一页环境”和“下一页环境”逐页查找目标，或点“重新读取环境”回到首页。每次都按当前授权重读目标列表。表单会清除环境选择和确认，保留已填的部署结果与时间。取消后重新打开则从空白表单和环境首页开始。[目标环境分页验收](../docs/status/reviews/2026-12-06-staging-target-back-navigation.md)
+
+读取环境列表失败时，可用“重新读取环境”从首页重读。当前该 GET 返回 404 时只在表单内显示错误，来源构建的整页清理已列入[接下来的事项](../docs/status/current.md#接下来的事项)。
+
+提交部署记录后，若网络或响应异常导致结果未知，表单保留原操作 ID 和请求内容，用户可显式“重试原请求”。刷新或放弃本地重试不会撤销可能已经写入的事实。提交时服务端重新校验权限。[ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)
 
 隔离浏览器 fixture 可在仓库根设置 `RADISHNEXUS_BROWSER_STAGING=1` 后运行 `scripts/run-authenticated-web-browser-fixture.sh`：通过正式 service 准备成功 CI Run，跳过预置 Deployment，返回 `ci_run_path` 供页面真实记录验收。需要事先授权启动测试服务；fixture 的 Go 后端与 HTTPS 入口仅绑定 loopback，结束后按 stop 文件清理。
 
@@ -166,7 +182,7 @@ Document 默认集中阅读，来源 Ticket 保留标题下入口；信息展开
 
 ## Repository 映射与关联
 
-`RepositoryConfigurationPanel.tsx` 在既有配置区提供 owner 创建映射、Component 选择分页仓库、两端跳转与明确解除。`repository-configuration-api.ts` 严格校验安全 DTO、同源 HTTPS 外链及关系 ID；外链仅在用户点击时打开，使用 `noopener noreferrer` 和 `no-referrer`。
+`RepositoryConfigurationPanel.tsx` 在工作区目录提供按名称打开代码库、owner 创建映射，以及在 Component 详情选择仓库并确认关联或解除。目录中的名称和组件上的仓库链接均进入 `/workspaces/{workspace_id}/repositories/{repository_id}`。创建映射成功也进入此页。在“使用此仓库的组件”中可打开组件详情，在“来源构建”中可查看有 checkout 记录的 CI Run。`repository-configuration-api.ts` 严格校验安全 DTO、同源 HTTPS 外链及关系 ID；外链仅在用户点击时打开，使用 `noopener noreferrer` 和 `no-referrer`。
 
 写结果未知时保留原 payload 与 operation，冻结输入供精确重试；焦点刷新不会丢弃待确认关联或把旧解除请求改指新关系。成功后重新读取权威状态。Workspace / 对象切换和失权清理相应状态，迟到响应被丢弃。成员仅共享读取元数据，不获得配置或外部仓库访问权。合同见 [ADR-0033](../docs/adr/0033-repository-mapping-and-component-relations.md)，验证见[实施记录](../docs/status/reviews/2026-10-06-repository-mapping.md)。
 
@@ -196,17 +212,31 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 从 Project 可见消息的「此消息的工单」入口填写标题并确认。工单详情可以直接打开原消息。在工单的「执行讨论」中选择「关联已有讨论」，可从本项目的可读频道选择讨论。页面核对讨论的当前关联能力后才显示确认按钮。归档频道保留已有关系的阅读与解除。Thread 页面仍可回复或选择项目工单，关联在两端按当前权限展示。[ADR-0054](../docs/adr/0054-message-to-ticket-and-execution-discussion.md) · [工单侧验证](../docs/status/reviews/2026-11-23-ticket-discussion-picker.md)
 
+在频道消息或讨论回复下打开“此消息的工单”，暂时读取失败时可点“重试本页工单”。重试按原游标读取该消息的工单，并按返回的能力展示建单表单。来源读权被拒时，页面清空旧列表并重新核对频道或讨论。[消息来源工单重试验收](../docs/status/reviews/2026-12-06-message-ticket-retry.md)
+
+在讨论中打开“关联项目工单”，输入部分标题后按 Enter 或点击“查找工单”。可在结果中翻页，清空标题后再次查找可查看全部候选。修改标题或翻页会清除旧选择。选中目标后点击“确认关联工单”，服务端按此时的权限写入关系。[讨论内查找工单验收](../docs/status/reviews/2026-12-06-thread-ticket-title-search.md)
+
+查看已有的“关联工单”或“执行讨论”时，可点击“上一页关联”逐页返回，也可直接返回关联首页。翻页会关闭选择器和待确认操作。暂时读取失败时，点击面板内的重试按钮可重新读取同一页，各项链接与操作权限随读取结果更新。[双向关联分页验收](../docs/status/reviews/2026-12-06-execution-relation-pages.md)
+
 ### 工单分类与项目内查找
 
 消息和 Decision 建单可选择类型与项目标签。工单详情提供分类编辑与历史，项目工单列表和看板共用类型、标签、标题和既有筛选。「我的工单」展示当前分类。Project admin 管理标签目录；归档标签继续显示在已有工单上，也可用来筛选。 [ADR-0055](../docs/adr/0055-ticket-classification-and-project-search.md)
 
 ### 工单与构建的可追溯关联
 
-工单详情从 Component 选择具体 Jenkins 终态构建，支持明确关联、解除及分页查看历史。CI Run 页可返回当前可读的关联工单，也可打开该运行已有的 staging 部署记录。关联与部署记录沿各自的权限和确认入口。 [ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md)
+工单详情从 Component 选择具体 Jenkins 终态构建，支持明确关联、解除及分页查看历史。在“关联构建”里翻页会取消待确认的选择。要解除关联，须在当前页选中构建并点击“确认解除构建”。若已提交而未收到回执，重试按钮显示原动作和完整 CI Run ID。翻页后仍可核对目标，再显式重试。读取工单或其构建关联历史时若失去工单读权，页面会清除提示。[ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md) · [构建解除确认验收](../docs/status/reviews/2026-12-06-ticket-build-unlink-page-change.md) · [构建重试目标验收](../docs/status/reviews/2026-12-06-ticket-build-retry-target.md)
+
+在 CI Run 的“关联工单”中，标题打开工单详情，旁边的“项目 … 的工单”显示所属项目 ID，打开该项目的工单列表。不同项目的同名工单可按此标识区分。CI Run 页也提供已有 staging 部署记录的链接。[跨项目导航验收](../docs/status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
+
+工单的“构建关联历史”在每条动作下方显示完整关联 ID。核对一条解除记录时，可以在较早的历史页找到同一 ID 的建立记录。同一次运行解除后重新关联，会显示新的关联 ID。[关联历史跨页核对验收](../docs/status/reviews/2026-12-06-ticket-build-link-history.md)
+
+构建详情中的“关联工单”和“已记录的 staging 部署”各自保存阅读位置。暂时读取失败时，可重试该列表当前页，也可从后续页返回本层首页。重试会按当前权限筛选工单。这两个列表读到来源构建不可访问时，页面清除构建详情、两个列表和部署登记入口。[构建反向追溯验收](../docs/status/reviews/2026-12-06-ci-run-trace-page-retry.md)
+
+在工作区首页展开“组件、环境与代码库”，选择 Environment 并点击 staging 环境名，进入 `/workspaces/{workspace_id}/environments/{environment_id}`。这里可以按完成时间翻页、打开部署或来源构建。在 Deployment 详情点击环境名可回到同一地址；直接访问、刷新和在新标签页中打开均按当前读权读取首页。[ADR-0064](../docs/adr/0064-staging-environment-deployment-history.md)
 
 ### 从原讨论追踪交付
 
-Thread 的“执行与交付”列出当前可读的工单及其来源。展开工单查阅构建，再展开构建查看已有 staging 记录，各层可独立翻页，链接打开原对象。重读从工单首页重新验证，失效路径清除相关子层。 [ADR-0057](../docs/adr/0057-thread-delivery-trace.md)
+Thread 的“执行与交付”列出当前可读的工单及其来源。展开工单查阅构建，再展开构建查看已有 staging 记录，各层可独立翻页，链接打开原对象。某层读取失败时，可重试该层当前页，在后续页也可选“返回本层首页”。点击“重新读取执行与交付”从工单首页重新核对整条路径。若关联在重试前已解除，页面清除失效的子列表并重读父层。[ADR-0057](../docs/adr/0057-thread-delivery-trace.md) · [分层原页重试验收](../docs/status/reviews/2026-12-06-thread-delivery-page-retry.md)
 
 ### 协作 Nexus View 关系分页
 
@@ -214,4 +244,4 @@ Thread、Decision 和 Ticket 的“来源与后续结果”保留原始来源及
 
 ### 工单 Activity 历史分页
 
-Ticket 详情的 Activity 区默认显示最新 25 条可读事件，可查看更早的历史或返回最新页。普通读取错误可就地重试，游标失效从首页重读。切换工单或失权会清除旧结果。 [ADR-0059](../docs/adr/0059-ticket-activity-pagination.md)
+Ticket 详情的 Activity 区默认显示最新 25 条可读事件。用“查看更早的历史”和“较新一页”逐页往返，也可从任一历史页直接“返回最新历史”。每次都按当前读权重新请求目标页。读取失败可重试该页，游标失效时从首页重读一次。切换工单或失权会清除旧结果。[ADR-0059](../docs/adr/0059-ticket-activity-pagination.md)

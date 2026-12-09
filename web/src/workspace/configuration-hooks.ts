@@ -82,7 +82,19 @@ export function usePage<
 >(
   load: (after: string | undefined, signal: AbortSignal) => Promise<Page>,
   onSessionExpired: () => void,
-  { refreshOnFocus = true, restartOnCursorConflict = false } = {},
+  {
+    refreshOnFocus = true,
+    refreshKey,
+    restartOnCursorConflict = false,
+    refreshOnRestore = false,
+    onUnavailable,
+  }: {
+    refreshOnFocus?: boolean;
+    refreshKey?: number;
+    restartOnCursorConflict?: boolean;
+    refreshOnRestore?: boolean;
+    onUnavailable?: () => void;
+  } = {},
 ) {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [revision, setRevision] = useState(0);
@@ -92,6 +104,7 @@ export function usePage<
     loader?: typeof load;
     cursor?: string;
     revision?: number;
+    refreshKey?: number;
   }>({});
   const cursor = cursors[cursors.length - 1];
   const refresh = useCallback(() => {
@@ -104,7 +117,7 @@ export function usePage<
     void load(cursor, controller.signal).then(
       (page) => {
         if (!controller.signal.aborted)
-          setState({ page, loader: load, cursor, revision });
+          setState({ page, loader: load, cursor, revision, refreshKey });
       },
       (error) => {
         if (controller.signal.aborted) return;
@@ -112,6 +125,11 @@ export function usePage<
           onSessionExpired();
           return;
         }
+        if (
+          error instanceof AuthRequestError &&
+          (error.status === 403 || error.status === 404)
+        )
+          onUnavailable?.();
         if (
           restartOnCursorConflict &&
           cursor &&
@@ -124,6 +142,7 @@ export function usePage<
         setState({
           error: error instanceof Error ? error.message : "无法加载配置。",
           loader: load,
+          refreshKey,
           cursor,
           revision,
         });
@@ -134,7 +153,9 @@ export function usePage<
     load,
     cursor,
     revision,
+    refreshKey,
     onSessionExpired,
+    onUnavailable,
     refresh,
     restartOnCursorConflict,
   ]);
@@ -144,9 +165,25 @@ export function usePage<
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
   }, [refresh, refreshOnFocus]);
+  useEffect(() => {
+    if (!refreshOnRestore) return;
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("pageshow", restored);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("pageshow", restored);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [refresh, refreshOnRestore]);
   const current =
     state.loader === load &&
     state.cursor === cursor &&
+    state.refreshKey === refreshKey &&
     state.revision === revision
       ? state
       : {};
@@ -164,6 +201,36 @@ export function usePage<
       setState({});
       setCursors((v) => v.slice(0, -1));
     },
+    pageNumber: cursors.length,
     hasPrevious: cursors.length > 1,
   };
+}
+
+export function useDetailRefresh(standalone: boolean) {
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((r) => r + 1), []);
+  const [suspended, setSuspended] = useState(false);
+  useEffect(() => {
+    window.addEventListener("focus", refresh);
+    if (!standalone) return () => window.removeEventListener("focus", refresh);
+    const pause = () => setSuspended(true);
+    const resume = () => {
+      setSuspended(false);
+      refresh();
+    };
+    const visibility = () => (document.hidden ? pause() : resume());
+    const restored = (e: PageTransitionEvent) => {
+      if (e.persisted) resume();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", pause);
+    window.addEventListener("pageshow", restored);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", pause);
+      window.removeEventListener("pageshow", restored);
+    };
+  }, [standalone, refresh]);
+  return { revision, refresh, suspended };
 }

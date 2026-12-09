@@ -4,8 +4,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { RepositoryPage } from "./RepositoryPage";
+import * as sourceRuns from "./repository-ci-runs-api";
 import { AuthRequestError } from "../auth/api";
 import {
   ComponentRepositories,
@@ -60,8 +63,7 @@ function context(c = client()) {
     repositoryClient: c,
     onSessionExpired: vi.fn(),
     onUnavailable: vi.fn(),
-    onOpenComponent: vi.fn(),
-    onOpenRepository: vi.fn(),
+    navigate: vi.fn(),
   };
 }
 afterEach(() => vi.restoreAllMocks());
@@ -106,6 +108,11 @@ it("retains the exact removed generation even if refresh shows a new relation", 
   });
   c.unlink.mockRejectedValueOnce(new AuthRequestError("解除结果未知"));
   render(<ComponentRepositories {...context(c)} component={component} />);
+  expect(
+    (await screen.findByRole("link", { name: "Source · gitea" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/workspaces/wrk_main/repositories/rep_source");
   fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
   fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
   fireEvent.click(screen.getByRole("button", { name: "确认解除" }));
@@ -130,10 +137,15 @@ it("retains the exact removed generation even if refresh shows a new relation", 
   expect(c.unlink.mock.calls[1]).toEqual(c.unlink.mock.calls[0]);
   expect(c.unlink.mock.calls[1]![2]).toBe("lnk_first");
 });
-it("freezes an uncertain mapping and clears inaccessible details after refresh", async () => {
+it("opens the created repository only after an exact retry confirms the mapping", async () => {
   const c = client();
   c.create.mockRejectedValueOnce(new AuthRequestError("创建结果未知"));
-  render(<RepositoryBrowser {...context(c)} />);
+  const props = context(c);
+  render(<RepositoryBrowser {...props} />);
+  expect(
+    (await screen.findByRole("link", { name: "Source" })).getAttribute("href"),
+  ).toBe("/workspaces/wrk_main/repositories/rep_source");
+  expect(c.read).not.toHaveBeenCalled();
   fireEvent.click(
     await screen.findByRole("button", { name: "创建 Repository" }),
   );
@@ -152,13 +164,16 @@ it("freezes an uncertain mapping and clears inaccessible details after refresh",
   expect(
     screen.getByLabelText("代码库名称").closest("fieldset")!.disabled,
   ).toBe(true);
+  expect(props.navigate).not.toHaveBeenCalled();
   fireEvent.focus(window);
   fireEvent.click(
     await screen.findByRole("button", { name: "重试原创建请求" }),
   );
-  const link = await screen.findByRole("link", { name: "打开外部仓库 ↗" });
-  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-  expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+  await waitFor(() =>
+    expect(props.navigate).toHaveBeenCalledExactlyOnceWith(
+      "/workspaces/wrk_main/repositories/rep_source",
+    ),
+  );
   expect(c.create.mock.calls[1]).toEqual(c.create.mock.calls[0]);
   c.list.mockRejectedValue(new AuthRequestError("无权读取", { status: 404 }));
   fireEvent.focus(window);
@@ -179,13 +194,22 @@ it("uses read-only member capabilities and discards late detail responses", asyn
     ],
     nextCursor: null,
   });
+  vi.spyOn(sourceRuns, "loadRepositoryCIRuns").mockResolvedValue({
+    items: [],
+    nextCursor: null,
+  });
   const result = render(
-    <RepositoryBrowser {...props} isOwner={false} initialID={repository.id} />,
+    <RepositoryPage {...props} isOwner={false} repositoryID={repository.id} />,
   );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Service · service" }),
-  );
-  expect(props.onOpenComponent).toHaveBeenCalledWith(component.id);
+  const link = await screen.findByRole("link", { name: "打开外部仓库 ↗" });
+  expect(link.getAttribute("href")).toBe(repository.webURL);
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+  expect(
+    (
+      await screen.findByRole("link", { name: "Service · service" })
+    ).getAttribute("href"),
+  ).toBe("/workspaces/wrk_main/components/cmp_service");
   expect(screen.queryByRole("button", { name: "解除关联" })).toBeNull();
   expect(screen.queryByRole("button", { name: "创建 Repository" })).toBeNull();
   let resolve!: (r: RepositoryObject) => void;
@@ -201,4 +225,97 @@ it("uses read-only member capabilities and discards late detail responses", asyn
   expect(signal.aborted).toBe(true);
   await act(async () => resolve({ ...repository, name: "Late" }));
   expect(screen.queryByText("Late")).toBeNull();
+});
+
+it("hides repository details on pagehide and clears them if restored access is denied", async () => {
+  const c = client();
+  vi.spyOn(sourceRuns, "loadRepositoryCIRuns").mockResolvedValue({
+    items: [],
+    nextCursor: null,
+  });
+  render(<RepositoryPage {...context(c)} repositoryID={repository.id} />);
+  await screen.findByRole("link", { name: "打开外部仓库 ↗" });
+  fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+  expect(screen.queryByRole("link", { name: "打开外部仓库 ↗" })).toBeNull();
+  c.read.mockRejectedValueOnce(
+    new AuthRequestError("无权读取", { status: 404 }),
+  );
+  fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  await screen.findByText("当前代码库不可读取，请检查工作区与访问权限。");
+  expect(screen.queryByText(repository.name)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重新读取代码库" }));
+  await screen.findByRole("link", { name: "打开外部仓库 ↗" });
+});
+
+it("clears the repository when its component list denies the next page", async () => {
+  const c = client();
+  c.repositoryComponents
+    .mockResolvedValueOnce({
+      items: [
+        {
+          id: component.id,
+          linkID: "lnk_first",
+          target: component,
+          canUnlink: false,
+        },
+      ],
+      nextCursor: "page2",
+    })
+    .mockRejectedValueOnce(new AuthRequestError("无权读取", { status: 404 }));
+  vi.spyOn(sourceRuns, "loadRepositoryCIRuns").mockResolvedValue({
+    items: [],
+    nextCursor: null,
+  });
+  render(<RepositoryPage {...context(c)} repositoryID={repository.id} />);
+  await screen.findByRole("link", { name: "Service · service" });
+  fireEvent.click(
+    within(screen.getByRole("region", { name: "使用此仓库的组件" })).getByRole(
+      "button",
+      { name: "下一页" },
+    ),
+  );
+  await screen.findByText("当前代码库不可读取，请检查工作区与访问权限。");
+  expect(screen.queryByRole("link", { name: "打开外部仓库 ↗" })).toBeNull();
+});
+
+it("rechecks both lists on detail refresh and retries only the original unlink", async () => {
+  const c = client(),
+    props = context(c);
+  const row = {
+    id: component.id,
+    linkID: "lnk_first",
+    target: component,
+    canUnlink: true,
+  };
+  c.repositoryComponents.mockResolvedValue({ items: [row], nextCursor: null });
+  c.unlink.mockRejectedValueOnce(new AuthRequestError("解除结果未知"));
+  const runs = vi
+    .spyOn(sourceRuns, "loadRepositoryCIRuns")
+    .mockResolvedValue({ items: [], nextCursor: null });
+  render(<RepositoryPage {...props} repositoryID={repository.id} />);
+  fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
+  fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
+  fireEvent.click(screen.getByRole("button", { name: "确认解除" }));
+  await screen.findByText("解除结果未知");
+  c.repositoryComponents.mockResolvedValue({
+    items: [{ ...row, linkID: "lnk_second" }],
+    nextCursor: null,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "刷新代码库详情" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "重试原解除请求" }),
+  );
+  await waitFor(() => expect(c.unlink).toHaveBeenCalledTimes(2));
+  expect(c.unlink.mock.calls[1]).toEqual(c.unlink.mock.calls[0]);
+  expect(c.unlink.mock.calls[1]![2]).toBe("lnk_first");
+  expect(runs).toHaveBeenCalledTimes(2);
+  fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
+  await screen.findByLabelText("确认解除这一条关联");
+  c.repositoryComponents.mockResolvedValue({
+    items: [{ ...row, linkID: "lnk_second", canUnlink: false }],
+    nextCursor: null,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "刷新代码库详情" }));
+  await screen.findByRole("link", { name: "Service · service" });
+  expect(screen.queryByRole("button", { name: "确认解除" })).toBeNull();
 });

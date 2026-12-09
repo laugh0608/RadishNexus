@@ -1503,6 +1503,15 @@ code {
   border-radius: 12px 12px 25px 25px;
 }
 
+.ticket-build-panel button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ticket-build-panel li {
+  overflow-wrap: anywhere;
+}
+
 .collaboration-panel h2,
 .collaboration-actions h2 {
   margin: 7px 0 0;

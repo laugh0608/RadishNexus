@@ -10,14 +10,16 @@ import { AuthRequestError } from "../auth/api";
 import { configurationClient } from "./configuration-api";
 import {
   deliveryConfigurationClient,
+  environmentPagePath,
   componentTypes,
   type DeliveryConfigurationClient,
   type DeliveryKind,
   type DeliveryObject,
 } from "./delivery-configuration-api";
-import { usePage, useAction } from "./configuration-hooks";
+import { usePage, useAction, useDetailRefresh } from "./configuration-hooks";
 import { PageControls, Feedback, Field } from "./configuration-ui";
 import { EnvironmentAuthorizationEditor } from "./EnvironmentAuthorizationEditor";
+import { EnvironmentDeploymentHistory } from "./EnvironmentDeploymentHistory";
 import {
   ComponentRepositories,
   RepositoryBrowser,
@@ -62,20 +64,14 @@ export function DeliveryConfigurationPanel(
 }
 
 function DeliveryBrowser(props: Context) {
-  const [selection, setSelection] = useState<{
-    kind: DeliveryKind | "repository";
-    id?: string;
-  }>({ kind: "component" });
-  const { kind } = selection;
+  const [kind, setKind] = useState<DeliveryKind | "repository">("component");
   return (
     <div className="configuration-panel">
       <Field label="交付配置类型">
         <select
           value={kind}
           onChange={(e) =>
-            setSelection({
-              kind: e.target.value as DeliveryKind | "repository",
-            })
+            setKind(e.target.value as DeliveryKind | "repository")
           }
         >
           <option value="component">Component · 软件组件</option>
@@ -84,22 +80,9 @@ function DeliveryBrowser(props: Context) {
         </select>
       </Field>
       {kind === "repository" ? (
-        <RepositoryBrowser
-          key={`${kind}:${selection.id ?? ""}`}
-          {...props}
-          initialID={selection.id}
-          onOpenComponent={(id) =>
-            window.location.assign(componentPagePath(props.workspaceID, id))
-          }
-        />
+        <RepositoryBrowser {...props} />
       ) : (
-        <ObjectBrowser
-          key={`${kind}:${selection.id ?? ""}`}
-          {...props}
-          kind={kind}
-          initialID={selection.id}
-          onOpenRepository={(id) => setSelection({ kind: "repository", id })}
-        />
+        <ObjectBrowser key={kind} {...props} kind={kind} />
       )}
     </div>
   );
@@ -107,8 +90,6 @@ function DeliveryBrowser(props: Context) {
 function ObjectBrowser(
   props: Context & {
     kind: DeliveryKind;
-    initialID?: string;
-    onOpenRepository: (id: string) => void;
   },
 ) {
   const { client, workspaceID, kind, onSessionExpired, isOwner } = props;
@@ -118,9 +99,7 @@ function ObjectBrowser(
     [client, workspaceID, kind],
   );
   const page = usePage(load, onSessionExpired);
-  const [selected, setSelected] = useState<string | null>(
-    props.initialID ?? null,
-  );
+  const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const refreshObjects = page.refresh;
   const unavailable = useCallback(() => {
@@ -147,6 +126,10 @@ function ObjectBrowser(
             <li key={item.id}>
               {kind === "component" ? (
                 <a href={componentPagePath(workspaceID, item.id)}>
+                  {item.name} · {item.key}
+                </a>
+              ) : item.category === "staging" ? (
+                <a href={environmentPagePath(workspaceID, item.id)!}>
                   {item.name} · {item.key}
                 </a>
               ) : (
@@ -190,6 +173,12 @@ function ObjectBrowser(
             page.refresh();
           }}
           onCreated={(object) => {
+            if (kind === "environment" && object.category === "staging") {
+              window.location.assign(
+                environmentPagePath(workspaceID, object.id)!,
+              );
+              return;
+            }
             setCreating(false);
             setSelected(object.id);
             page.refresh();
@@ -322,14 +311,51 @@ function CreateObject({
     </form>
   );
 }
+export function StagingEnvironmentPage(
+  props: Omit<Context, "client"> & {
+    environmentID: string;
+    client?: DeliveryConfigurationClient;
+  },
+) {
+  const [unavailable, setUnavailable] = useState(false);
+  const deny = useCallback(() => setUnavailable(true), []);
+  return (
+    <main className="configuration-panel">
+      <a href="/">返回工作台</a>
+      <h1>staging 环境详情</h1>
+      {unavailable ? (
+        <>
+          <p role="alert">当前环境不可读取。</p>
+          <button type="button" onClick={() => setUnavailable(false)}>
+            重新读取环境
+          </button>
+        </>
+      ) : (
+        <ObjectDetail
+          {...props}
+          kind="environment"
+          standalone
+          id={props.environmentID}
+          client={props.client ?? deliveryConfigurationClient}
+          onUnavailable={deny}
+        />
+      )}
+    </main>
+  );
+}
+
 export function ObjectDetail(
   props: Context & {
-    kind: DeliveryKind;
     id: string;
+    standalone?: boolean;
     onUnavailable: () => void;
-    onOpenRepository: (id: string) => void;
-    componentContent?: (value: DeliveryObject) => ReactNode;
-  },
+  } & (
+      | { kind: "environment" }
+      | {
+          kind: "component";
+          componentContent?: (value: DeliveryObject) => ReactNode;
+        }
+    ),
 ) {
   const { client, workspaceID, kind, id, onSessionExpired, onUnavailable } =
     props;
@@ -338,17 +364,17 @@ export function ObjectDetail(
     error?: string;
     revision: number;
   }>({ revision: -1 });
-  const [revision, setRevision] = useState(0);
+  const standalone = props.standalone === true;
+  const stagingPage = standalone && kind === "environment";
+  const { revision, refresh, suspended } = useDetailRefresh(standalone);
   useEffect(() => {
-    const refresh = () => setRevision((r) => r + 1);
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
-  useEffect(() => {
+    if (suspended) return;
     const controller = new AbortController();
     void client.read(workspaceID, kind, id, controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) setState({ value: data, revision });
+        if (controller.signal.aborted) return;
+        if (stagingPage && data.category !== "staging") onUnavailable();
+        else setState({ value: data, revision });
       },
       (e) => {
         if (controller.signal.aborted) return;
@@ -375,6 +401,8 @@ export function ObjectDetail(
     revision,
     onSessionExpired,
     onUnavailable,
+    stagingPage,
+    suspended,
   ]);
   const value = state.value;
   const error = state.revision === revision ? state.error : undefined;
@@ -382,12 +410,12 @@ export function ObjectDetail(
     return (
       <div>
         <p role={error ? "alert" : "status"}>{error ?? "正在读取对象配置…"}</p>
-        <button type="button" onClick={() => setRevision((v) => v + 1)}>
+        <button type="button" onClick={refresh}>
           刷新对象配置
         </button>
       </div>
     );
-  return (
+  const detail = (
     <section className="configuration-panel" aria-label="交付对象详情">
       <h4>{value.name}</h4>
       <p>
@@ -400,7 +428,15 @@ export function ObjectDetail(
           <p>
             创建环境不会执行部署。历史部署记录保持可读；只有明确获授权的成员才能记录新的外部部署结果。
           </p>
-          {props.isOwner ? (
+          {value.category === "staging" && (
+            <EnvironmentDeploymentHistory
+              workspace={workspaceID}
+              environment={id}
+              onSessionExpired={onSessionExpired}
+              onUnavailable={onUnavailable}
+            />
+          )}
+          {props.isOwner && (!stagingPage || value.canManage) ? (
             <AuthorizationManager {...props} environment={value} />
           ) : (
             <p>授权管理由当前 Workspace owner 操作。</p>
@@ -413,6 +449,14 @@ export function ObjectDetail(
         </>
       )}
     </section>
+  );
+  if (!standalone) return detail;
+  const checking = suspended || revision !== state.revision;
+  return (
+    <>
+      {checking && <p role="status">正在确认访问权限…</p>}
+      <div hidden={checking}>{detail}</div>
+    </>
   );
 }
 function AuthorizationManager(

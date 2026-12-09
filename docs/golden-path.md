@@ -2,7 +2,7 @@
 
 状态：M0.5 纵向原型基线
 
-原型基线日期为 2026-09-05，有限检查点规划日期为 2026-11-10，最近合同同步于 2026-11-23。
+原型基线日期为 2026-09-05，有限检查点规划日期为 2026-11-10，最近合同同步于 2026-11-29。
 
 规划归属：本页是[能力专题地图](topics.md#golden-path)中的跨能力整合目标，串联各子专题的真实交付。各能力任务与细项标准仍在原合同 / 专题，整体退出只按本页与路线图判断；局部切片交付不代表整体退出，当前进度与接续见[当前状态](status/current.md)。
 
@@ -20,10 +20,10 @@ Golden Path 用最薄的可运行产品验证 RadishNexus 的核心价值，而�
 2. Thread 中形成结论，并创建一个 Proposed Decision；
 3. 决策人补充理由后将 Decision 标记为 Accepted；
 4. 从该 Decision 创建一个 Ticket，不复制原始讨论正文；
-5. Ticket 关联 `auth-service` Component 和设计 Document（人工组件关联已按 [ADR-0034](adr/0034-ticket-component-relations.md) 接通，不表示该 Ticket 已进入某次构建或部署）；
-6. Jenkins Webhook 写入一次 CI Run，成员从工单详情选择该构建并确认关联。回到原 Thread，在“执行与交付”展开工单查看构建。 [ADR-0056](adr/0056-ticket-ci-run-traceability.md) 和 [ADR-0057](adr/0057-thread-delivery-trace.md)。
-7. 成功构建后，持有目标 Environment 显式授权的成员记录一次到 `staging` 的 Deployment。Thread 中的构建行可展开已有部署记录，并打开原部署详情。
-8. 从 Thread、Decision 或 Ticket 的 Nexus View 复核当前事实、来源与可读关联。各对象展示自身合同内的 Activity，Thread 的后续对象通过关系区和“执行与交付”发现。 [核心关系分页](adr/0058-nexus-view-relation-pagination.md)
+5. 成员将 Ticket 关联到 `auth-service` Component。有文档写权的成员可从工单创建并打开设计文档，其他有读权的成员可从工单关系进入文档，查阅正文和历史版本。[组件关联](adr/0034-ticket-component-relations.md) · [文档写能力](adr/0065-document-write-capabilities.md)
+6. Jenkins Webhook 写入一次 CI Run，成员从工单详情选择该构建并确认关联。回到原 Thread，在“执行与交付”展开工单查看构建。打开构建后，可按项目区分同名工单，回到对应工单或所属项目的工单列表。[工单与构建关联](adr/0056-ticket-ci-run-traceability.md) · [讨论交付追溯](adr/0057-thread-delivery-trace.md) · [跨项目导航验收](status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
+7. 外部 staging 部署已完成时，有记录权的成员在对应的成功构建中逐页查找获授权环境，核对目标、结果和时间后确认记录。其他可读成员可从 Thread 的构建行打开这次部署，点环境名查看部署历史，再打开任一可读记录的来源构建。[显式记录](adr/0031-session-scoped-staging-deployment-recording.md) · [环境部署历史](adr/0064-staging-environment-deployment-history.md)
+8. 回查决定依据时，成员可从 Ticket 的建单活动打开来源 Decision，再从提案活动回到原 Thread。每一步按当前读权显示来源。Thread 的后续对象仍可从关系区和“执行与交付”查找。[活动来源导航验收](status/reviews/2026-11-29-activity-source-navigation.md) · [核心关系分页](adr/0058-nexus-view-relation-pagination.md)
 9. 备份并恢复到新实例后，上述关系和来源仍然存在。
 
 ## 原型范围
@@ -154,7 +154,7 @@ Golden Path 只有同时满足以下条件才算通过：
 
 真人观察沿前述持续使用指标，关注能否解释决定原因、减少重复背景、重新发现执行结果及维护者介入情况，并补充 [R08](adr/0050-decision-manual-review.md#验收矩阵) 的决策复核与追溯。观察窗口结束时由所有者依据结果选择继续、定向修复后重试、收窄或暂停。参与者或环境未就绪时，登记具体缺项、负责角色和下一复核触发点，保持“独立使用 / 价值未验证”。
 
-真实 Jenkins、checkout 来源、Ticket 的具体交付关系和外部 staging 事实仍按[交付链恢复顺序](status/current.md#交付链保留完成线与恢复顺序)推进。有限协作结果只能支持讨论到执行部分的价值判断，不能证明构建 / 部署不断链、完整 Golden Path 或真实团队持续使用已经通过。
+工单与具体 CI Run 的人工关联、从原讨论追到已有 staging 记录，以及从构建返回所属项目工单，已有合成账号通过正式 Web 入口的技术证据。完整 Golden Path 仍需串起真实 Jenkins 终态、checkout 来源与实际发生的外部 staging 部署。真实团队持续使用另按使用出口验收。[Web 追溯验收](status/reviews/2026-12-06-thread-delivery-page-retry.md) · [交付链恢复顺序](status/current.md#交付链保留完成线与恢复顺序)
 
 ## 原型结果的决策用途
 

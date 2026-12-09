@@ -10,7 +10,7 @@ import { RepositoryCIRuns } from "./RepositoryCIRuns";
 import { AuthRequestError } from "../auth/api";
 
 afterEach(cleanup);
-it("clears checkout facts during refresh and permission loss, ", async () => {
+it("clears checkout facts during refresh and permission loss", async () => {
   const row = {
     id: "cir_one",
     status: "succeeded" as const,
@@ -24,11 +24,13 @@ it("clears checkout facts during refresh and permission loss, ", async () => {
     .mockRejectedValueOnce(
       new AuthRequestError("不可读取", { code: "not_found", status: 404 }),
     );
+  const unavailable = vi.fn();
   render(
     <RepositoryCIRuns
       workspaceID="wrk_main"
       repositoryID="rep_source"
       onSessionExpired={vi.fn()}
+      onUnavailable={unavailable}
       load={load}
     />,
   );
@@ -40,4 +42,5 @@ it("clears checkout facts during refresh and permission loss, ", async () => {
   expect(screen.queryByText(row.revision.oid)).toBeNull();
   await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
   expect(screen.queryByRole("link", { name: "查看构建 cir_one" })).toBeNull();
+  expect(unavailable).toHaveBeenCalledOnce();
 });

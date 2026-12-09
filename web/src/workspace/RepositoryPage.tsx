@@ -4,7 +4,6 @@ import {
   type RepositoryContext,
 } from "./RepositoryConfigurationPanel";
 import { repositoryConfigurationClient } from "./repository-configuration-api";
-import { componentPagePath } from "../collaboration/ticket-component-api";
 
 export function RepositoryPage(
   props: RepositoryContext & { repositoryID: string },
@@ -29,9 +28,6 @@ export function RepositoryPage(
           id={props.repositoryID}
           client={props.repositoryClient ?? repositoryConfigurationClient}
           onUnavailable={revoke}
-          onOpenComponent={(id) =>
-            window.location.assign(componentPagePath(props.workspaceID, id))
-          }
         />
       )}
     </main>

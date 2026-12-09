@@ -15,7 +15,9 @@ import {
   type TicketCurrent,
 } from "./api";
 vi.mock("./TicketComponents", () => ({ TicketComponents: () => null }));
-vi.mock("../document/DocumentPage", () => ({ CreateDocument: () => null }));
+vi.mock("../document/useTicketDocumentCreation", () => ({
+  useTicketDocumentCreation: () => null,
+}));
 const current: TicketCurrent = {
   ref: { type: "ticket", id: "tkt_one" },
   project: { type: "project", id: "prj_one" },
@@ -222,19 +224,31 @@ describe("Ticket status actions", () => {
 describe("Ticket history paging", () => {
   const empty = { items: [], nextCursor: null };
   const more = { items: [], nextCursor: "older" };
-  it("restarts a stale continuation once and keeps a first-page failure local", async () => {
-    const loadHistory = vi
+  function threePageHistory() {
+    return vi
       .fn<CollaborationClient["loadTicketTimeline"]>()
       .mockResolvedValueOnce(more)
+      .mockResolvedValueOnce({ items: [], nextCursor: "oldest" })
+      .mockResolvedValueOnce(empty);
+  }
+  async function returnFromThirdPage() {
+    fireEvent.click(await button("查看更早的历史"));
+    fireEvent.click(await button("查看更早的历史"));
+    fireEvent.click(await button("较新一页"));
+  }
+  it("restarts a stale newer-page cursor once and keeps a first-page failure local", async () => {
+    const loadHistory = threePageHistory()
       .mockRejectedValueOnce(new AuthRequestError("stale", { status: 409 }))
       .mockRejectedValueOnce(new AuthRequestError("conflict", { status: 409 }))
       .mockResolvedValueOnce(empty);
     const { load } = setup(undefined, undefined, loadHistory);
-    fireEvent.click(await button("查看更早的历史"));
+    await returnFromThirdPage();
     fireEvent.click(await button("重新读取历史"));
     await screen.findByText(/当前尚无已投影 Activity/);
     expect(loadHistory.mock.calls.map((args) => args[2])).toEqual([
       undefined,
+      "older",
+      "oldest",
       "older",
       undefined,
       undefined,
@@ -243,42 +257,44 @@ describe("Ticket history paging", () => {
     expect(await button("标记完成")).toBeDefined();
   });
 
-  it("retries the failed older page without discarding the cursor or reloading detail", async () => {
-    const history = vi
-      .fn<CollaborationClient["loadTicketTimeline"]>()
-      .mockResolvedValueOnce(more)
+  it("retries the failed newer page without discarding the cursor or reloading detail", async () => {
+    const history = threePageHistory()
       .mockRejectedValueOnce(
         new AuthRequestError("unavailable", { status: 503 }),
       )
       .mockResolvedValueOnce(empty);
     const { load } = setup(undefined, undefined, history);
-    fireEvent.click(await button("查看更早的历史"));
+    await returnFromThirdPage();
     fireEvent.click(await button("重新读取历史"));
     await button("返回最新历史");
     expect(history.mock.calls.map((args) => args[2])).toEqual([
       undefined,
+      "older",
+      "oldest",
       "older",
       "older",
     ]);
     expect(load).toHaveBeenCalledTimes(1);
   });
   it.each([401, 403, 404])(
-    "clears protected details after a %d history response",
+    "clears protected details after a %d response on the way back",
     async (status) => {
-      const loadHistory = vi
-        .fn<CollaborationClient["loadTicketTimeline"]>()
-        .mockRejectedValueOnce(new AuthRequestError("unavailable", { status }));
+      const loadHistory = threePageHistory().mockRejectedValueOnce(
+        new AuthRequestError("unavailable", { status }),
+      );
       const { expired } = setup(undefined, undefined, loadHistory);
+      await returnFromThirdPage();
       await screen.findByRole("heading", { name: "无法读取这个协作对象" });
       expect(screen.queryByRole("button", { name: "标记完成" })).toBeNull();
       expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
     },
   );
-  it("cancels an old continuation on a Ticket switch and discards its late result", async () => {
-    let finish: (v: typeof more) => void = () => {};
-    const loadHistory = vi
-      .fn<CollaborationClient["loadTicketTimeline"]>()
-      .mockResolvedValueOnce(more)
+  it("discards a newer page that arrives after switching Tickets", async () => {
+    type HistoryPage = Awaited<
+      ReturnType<CollaborationClient["loadTicketTimeline"]>
+    >;
+    let finish!: (page: HistoryPage) => void;
+    const loadHistory = threePageHistory()
       .mockReturnValueOnce(
         new Promise((resolve) => {
           finish = resolve;
@@ -290,8 +306,8 @@ describe("Ticket history paging", () => {
       undefined,
       loadHistory,
     );
-    fireEvent.click(await button("查看更早的历史"));
-    await waitFor(() => expect(loadHistory).toHaveBeenCalledTimes(2));
+    await returnFromThirdPage();
+    await waitFor(() => expect(loadHistory).toHaveBeenCalledTimes(4));
     rerender(
       <CollaborationPage
         workspaceID="wrk_main"
@@ -301,9 +317,33 @@ describe("Ticket history paging", () => {
         onSessionExpired={expired}
       />,
     );
-    await waitFor(() => expect(loadHistory).toHaveBeenCalledTimes(3));
-    expect(loadHistory.mock.calls[1]![3].aborted).toBe(true);
-    await act(async () => finish(more));
+    await waitFor(() => expect(loadHistory).toHaveBeenCalledTimes(5));
+    expect(loadHistory.mock.calls[3]![3].aborted).toBe(true);
+    await act(async () =>
+      finish({
+        nextCursor: "older",
+        items: [
+          {
+            id: "evt_old_source",
+            activityType: "ticket.created",
+            status: "open",
+            actor: current.createdBy,
+            occurredAt: current.createdAt,
+            subjects: [
+              {
+                visibility: "readable",
+                entity: {
+                  ref: { type: "decision", id: "dec_old" },
+                  title: "旧工单来源",
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(screen.queryByText("ticket.created")).toBeNull();
+    expect(screen.queryByRole("link", { name: /旧工单来源/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "查看更早的历史" })).toBeNull();
   });
 });

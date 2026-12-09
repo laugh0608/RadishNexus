@@ -9,11 +9,15 @@ export function RepositoryCIRuns({
   workspaceID,
   repositoryID,
   onSessionExpired,
+  onUnavailable,
+  refreshKey,
   load = loadRepositoryCIRuns,
 }: {
   workspaceID: string;
   repositoryID: string;
   onSessionExpired: () => void;
+  onUnavailable: () => void;
+  refreshKey?: number;
   load?: typeof loadRepositoryCIRuns;
 }) {
   const read = useCallback(
@@ -21,7 +25,10 @@ export function RepositoryCIRuns({
       load(workspaceID, repositoryID, after, signal),
     [load, workspaceID, repositoryID],
   );
-  const page = usePage(read, onSessionExpired);
+  const page = usePage(read, onSessionExpired, {
+    onUnavailable,
+    refreshKey,
+  });
   return (
     <section className="configuration-panel" aria-label="来源构建">
       <h3>来源构建</h3>

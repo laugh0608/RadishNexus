@@ -65,6 +65,7 @@ export function ThreadDelivery({
       )}
       <TraceList
         state={tickets}
+        retryPage={{ label: "重试本页交付工单", retry: tickets.retry }}
         empty="当前讨论暂无可读的交付工单。"
         row={(item) => (
           <DeliveryTicketRow
@@ -138,6 +139,7 @@ function DeliveryRuns({
     <section aria-label={`${title}的构建`}>
       <TraceList
         state={runs}
+        retryPage={{ label: "重试本页构建", retry: runs.retry }}
         empty="该工单暂无可读的构建关联。"
         row={(run) => (
           <DeliveryRunRow
@@ -213,6 +215,7 @@ function DeliveryDeployments({
     <section aria-label={`${run} 的部署`}>
       <TraceList
         state={deployments}
+        retryPage={{ label: "重试本页部署", retry: deployments.retry }}
         empty="该构建暂无可读的部署记录。"
         row={(deployment) => (
           <>

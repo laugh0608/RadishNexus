@@ -57,9 +57,10 @@ type DocumentRevision struct {
 	RenderingFailure     *markdown.Diagnostic
 }
 type DocumentView struct {
-	Current   DocumentRevision
-	Relations []RelationProjection
-	Timeline  []TimelineItem
+	WriteDocument bool
+	Current       DocumentRevision
+	Relations     []RelationProjection
+	Timeline      []TimelineItem
 }
 type DocumentPage struct {
 	Items        []DocumentRevision

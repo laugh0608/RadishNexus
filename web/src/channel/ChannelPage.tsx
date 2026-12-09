@@ -84,6 +84,10 @@ export function ChannelPage({
   >("connecting");
   const historyRead = useRef<AbortController | null>(null);
   const loseChannelAccess = useRef<(() => void) | undefined>(undefined);
+  function reloadChannel() {
+    dispatch({ type: "connect" });
+    setReloadKey((key) => key + 1);
+  }
   const onChannelUnavailable = useCallback(
     () => loseChannelAccess.current?.(),
     [],
@@ -557,11 +561,7 @@ export function ChannelPage({
           <p role="alert">{state.message}</p>
           <button
             className="primary-button"
-            onClick={() => {
-              dispatch({ type: "connect" });
-              setOlderError(null);
-              setReloadKey((key) => key + 1);
-            }}
+            onClick={reloadChannel}
             type="button"
           >
             重新读取
@@ -657,6 +657,7 @@ export function ChannelPage({
             channel={channelID}
             renderDiscussion={renderDiscussion}
             onSessionExpired={onSessionExpired}
+            onSourceUnavailable={reloadChannel}
             write={executionWrite}
           />
           {state.messages.length === 0 ? (
@@ -688,6 +689,7 @@ export function ChannelPage({
                         channel={channelID}
                         message={message.id}
                         onSessionExpired={onSessionExpired}
+                        onSourceUnavailable={reloadChannel}
                         write={executionWrite}
                       />
                       {renderDiscussion(message.id, message.threadID)}

@@ -6,15 +6,20 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CollaborationPage } from "./CollaborationPage";
 import { AuthRequestError } from "../auth/api";
+import { documentClient, DocumentError } from "../document/api";
 import {
   CollaborationRequestError,
   type CollaborationClient,
+  type CollaborationTimelineItem,
   type CollaborationView,
+  type DecisionReview,
+  type DecisionReviewPage,
   type DecisionCurrent,
   type ThreadCurrent,
+  type TicketCurrent,
 } from "./api";
 
 const now = "2026-09-02T03:04:05Z";
@@ -249,6 +254,113 @@ describe("CollaborationPage", () => {
     await screen.findByText("暂无可读复核记录。");
     expect(screen.queryByText("私密复核说明")).toBeNull();
     expect(screen.queryByRole("link", { name: "补充讨论" })).toBeNull();
+  });
+
+  describe("Decision review history navigation", () => {
+    const record: DecisionReview = {
+      eventID: "evt_extra",
+      decisionRevision: 2,
+      conclusion: "reconsider",
+      reason: "补充讨论中的限制仍需核对",
+      actor: thread.createdBy,
+      occurredAt: now,
+      originalEvidence: [thread.ref],
+      additionalEvidence: { type: "thread", id: "thr_extra" },
+      imported: false,
+    };
+    it("rereads the newer review page, retries its cursor and can leave an empty history page", async () => {
+      const visible = {
+        ...record,
+        eventID: "evt_latest",
+        reason: "最近一次复核",
+        additionalEvidence: null,
+      };
+      const first = { items: [visible], nextAfter: "second" };
+      const loadDecisionReviews = vi
+        .fn<CollaborationClient["loadDecisionReviews"]>()
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce({ items: [record], nextAfter: "third" })
+        .mockResolvedValueOnce({
+          items: [{ ...visible, eventID: "evt_old", reason: "早期复核" }],
+          nextAfter: null,
+        })
+        .mockRejectedValueOnce(
+          new CollaborationRequestError("读取中断", { status: 503 }),
+        )
+        .mockResolvedValueOnce({ items: [], nextAfter: null })
+        .mockResolvedValueOnce(first);
+      renderPage(
+        "decision",
+        acceptedDecision.ref.id,
+        testClient({
+          loadView: vi
+            .fn()
+            .mockResolvedValue({ ...decisionView, current: acceptedDecision }),
+          loadDecisionReviews,
+        }),
+      );
+      const history = within(
+        await screen.findByRole("region", { name: "复核历史" }),
+      );
+      await history.findByText(visible.reason);
+      expect(history.queryByRole("button", { name: "较新一页" })).toBeNull();
+      fireEvent.click(history.getByRole("button", { name: "查看更早的复核" }));
+      await history.findByText(record.reason);
+      expect(
+        history.getByRole("link", { name: "补充讨论" }).getAttribute("href"),
+      ).toBe("/workspaces/wrk_main/threads/thr_extra");
+      fireEvent.click(history.getByRole("button", { name: "查看更早的复核" }));
+      await history.findByText("早期复核");
+      fireEvent.click(history.getByRole("button", { name: "较新一页" }));
+      await history.findByRole("alert");
+      expect(history.queryByText("早期复核")).toBeNull();
+      fireEvent.click(history.getByRole("button", { name: "重试本页复核" }));
+      await history.findByText("暂无可读复核记录。");
+      expect(history.queryByText(record.reason)).toBeNull();
+      expect(history.queryByRole("link")).toBeNull();
+      expect(history.getByRole("button", { name: "较新一页" })).toBeTruthy();
+      fireEvent.click(history.getByRole("button", { name: "返回最新复核" }));
+      await history.findByText(visible.reason);
+      expect(
+        loadDecisionReviews.mock.calls.map(([, , after]) => after),
+      ).toEqual([null, "second", "third", "second", "second", null]);
+    });
+
+    it("discards a late review read after a refresh that removes access to the Decision", async () => {
+      let finishRead!: (page: DecisionReviewPage) => void;
+      const loadDecisionReviews = vi
+        .fn<CollaborationClient["loadDecisionReviews"]>()
+        .mockResolvedValueOnce({ items: [record], nextAfter: "older" })
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishRead = resolve;
+            }),
+        );
+      const loadView = vi
+        .fn()
+        .mockResolvedValueOnce({ ...decisionView, current: acceptedDecision })
+        .mockRejectedValueOnce(
+          new CollaborationRequestError("不可读", { status: 404 }),
+        );
+      renderPage(
+        "decision",
+        acceptedDecision.ref.id,
+        testClient({ loadView, loadDecisionReviews }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "查看更早的复核" }),
+      );
+      await waitFor(() => expect(loadDecisionReviews).toHaveBeenCalledTimes(2));
+      fireEvent.focus(window);
+      await screen.findByRole("heading", { name: "无法读取这个协作对象" });
+      expect(loadDecisionReviews.mock.calls[1]?.[3]?.aborted).toBe(true);
+      await act(async () => finishRead({ items: [record], nextAfter: null }));
+      expect(screen.queryByText(record.reason)).toBeNull();
+      expect(screen.queryByRole("link", { name: "补充讨论" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "复核历史" })).toBeNull();
+      expect(screen.queryByText(acceptedDecision.question)).toBeNull();
+    });
   });
 
   it("returns to the current Decision's own Project list homepage", async () => {
@@ -701,7 +813,7 @@ it("keeps the authoritative actions available while a relation request fails", a
   renderPage("thread", thread.ref.id, client);
   const found = await screen.findByRole("region", { name: "关联对象" });
   const retry = await within(found).findByRole("button", {
-    name: "重新读取关联",
+    name: "重试本页关联",
   });
   expect(
     screen.getByRole("button", { name: "创建 Proposed Decision" }),
@@ -771,6 +883,667 @@ it("aborts a pending relation page on a Workspace and Thread switch", async () =
     }),
   );
   expect(within(region).queryByText("Stale old Workspace relation")).toBeNull();
+});
+
+const ticket: CollaborationView<TicketCurrent> = {
+  current: {
+    ref: { type: "ticket", id: "tkt_one" },
+    project: thread.project,
+    createdBy: thread.createdBy,
+    title: "来源工单",
+    status: "open",
+    statusRevision: 1,
+    createdAt: now,
+    updatedAt: now,
+  },
+  capabilities: { changeStatus: false, createDocument: true },
+  relations: [],
+  timeline: [],
+};
+
+describe("Activity source navigation", () => {
+  const activity = () =>
+    within(screen.getByRole("region", { name: "Activity" }));
+
+  it("links a Decision proposal to its discussion, and a supersession to its counterpart, only while readable", async () => {
+    const proposed: CollaborationTimelineItem = {
+      id: "evt_propose",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "decision.proposed",
+      status: "proposed",
+      subjects: [
+        {
+          visibility: "readable",
+          entity: { ref: thread.ref, title: thread.title },
+        },
+      ],
+    };
+    const superseded: CollaborationTimelineItem = {
+      id: "evt_supersede",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "decision.superseded",
+      supersession: { side: "superseded", fromRevision: 2, toRevision: 3 },
+      subjects: [
+        {
+          visibility: "readable",
+          entity: { ref: { type: "decision", id: "dec_new" }, title: "新结论" },
+        },
+      ],
+    };
+    const view = {
+      ...decisionView,
+      current: {
+        ...acceptedDecision,
+        status: "superseded",
+        decisionRevision: 3,
+      },
+      timeline: [proposed, superseded],
+    };
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(view)
+      .mockResolvedValue({
+        ...view,
+        timeline: [
+          { ...proposed, subjects: [{ visibility: "restricted" }] },
+          superseded,
+        ],
+      });
+    renderPage("decision", proposedDecision.ref.id, testClient({ loadView }));
+    await screen.findByText("decision.proposed");
+    expect(
+      activity()
+        .getByRole("link", { name: `打开讨论 ${thread.title}` })
+        .getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/threads/thr_source");
+    expect(
+      activity()
+        .getByRole("link", { name: "打开决策 新结论" })
+        .getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/decisions/dec_new");
+    fireEvent.focus(window);
+    await screen.findByText("受限对象 1");
+    expect(activity().queryByText(thread.title, { exact: false })).toBeNull();
+    expect(activity().getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("rereads newer ticket history pages with current source visibility and can return to the latest history", async () => {
+    const created: CollaborationTimelineItem = {
+      id: "evt_create",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "ticket.created",
+      status: "open",
+      subjects: [
+        {
+          visibility: "readable",
+          entity: {
+            ref: proposedDecision.ref,
+            title: proposedDecision.question,
+          },
+        },
+      ],
+    };
+    const unlinked: CollaborationTimelineItem = {
+      id: "evt_unlink",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "ticket.discussion-unlinked",
+      relationState: "removed",
+      subjects: [
+        {
+          visibility: "readable",
+          entity: { ref: thread.ref, title: thread.title },
+        },
+      ],
+    };
+    const priority: CollaborationTimelineItem = {
+      id: "evt_priority",
+      occurredAt: now,
+      actor: thread.createdBy,
+      activityType: "ticket.priority-changed",
+      priority: { from: "low", to: "high", fromRevision: 1, toRevision: 2 },
+      subjects: [],
+    };
+    const first = { items: [priority], nextCursor: "second" };
+    const loadTicketTimeline = vi
+      .fn<CollaborationClient["loadTicketTimeline"]>()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({ items: [unlinked], nextCursor: "third" })
+      .mockResolvedValueOnce({ items: [created], nextCursor: null })
+      .mockResolvedValueOnce({ items: [created], nextCursor: null })
+      .mockResolvedValueOnce(first)
+      .mockResolvedValue({ items: [], nextCursor: null });
+    renderPage(
+      "ticket",
+      ticket.current.ref.id,
+      testClient({
+        loadView: vi.fn().mockResolvedValue(ticket),
+        loadTicketTimeline,
+      }),
+    );
+    await screen.findByRole("heading", { name: ticket.current.title });
+    const history = activity();
+    await history.findByText("ticket.priority-changed");
+    expect(history.queryByRole("button", { name: "较新一页" })).toBeNull();
+    fireEvent.click(history.getByRole("button", { name: "查看更早的历史" }));
+    expect(
+      (
+        await history.findByRole("link", { name: `打开讨论 ${thread.title}` })
+      ).getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/threads/thr_source");
+    expect(history.getByText(/已解除执行讨论/)).toBeTruthy();
+    fireEvent.click(history.getByRole("button", { name: "查看更早的历史" }));
+    expect(
+      (
+        await history.findByRole("link", {
+          name: `打开决策 ${proposedDecision.question}`,
+        })
+      ).getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/decisions/dec_choice");
+    expect(history.queryByText(thread.title, { exact: false })).toBeNull();
+    expect(
+      history.queryByRole("button", { name: "查看更早的历史" }),
+    ).toBeNull();
+    fireEvent.click(history.getByRole("button", { name: "较新一页" }));
+    await history.findByText("ticket.created");
+    expect(
+      history.queryByRole("link", { name: `打开讨论 ${thread.title}` }),
+    ).toBeNull();
+    expect(history.queryByText("ticket.discussion-unlinked")).toBeNull();
+    fireEvent.click(history.getByRole("button", { name: "返回最新历史" }));
+    await history.findByText("ticket.priority-changed");
+    expect(history.queryByRole("link")).toBeNull();
+    expect(history.queryByRole("button", { name: "较新一页" })).toBeNull();
+    expect(loadTicketTimeline.mock.calls.map((args) => args[2])).toEqual([
+      undefined,
+      "second",
+      "third",
+      "second",
+      undefined,
+    ]);
+    fireEvent.focus(window);
+    await screen.findByText(
+      "当前尚无已投影 Activity；权威对象与来源关系仍由数据库保存。",
+    );
+    expect(activity().queryByRole("link")).toBeNull();
+  });
+
+  it.each([
+    {
+      sourceID: "msg_origin",
+      threadID: null,
+      readable: true,
+      href: "/workspaces/wrk_main/channels/chn_team?message=msg_origin",
+    },
+    {
+      sourceID: "msg_origin",
+      threadID: "thr_reply",
+      readable: true,
+      href: "/workspaces/wrk_main/threads/thr_reply?message=msg_origin",
+    },
+    { sourceID: "msg_other", threadID: null, readable: true, href: null },
+    { sourceID: null, threadID: null, readable: true, href: null },
+    { sourceID: "msg_origin", threadID: null, readable: false, href: null },
+  ])(
+    "links only the readable creation message with a matching location ($sourceID, $threadID, $readable)",
+    async ({ sourceID, threadID, readable, href }) => {
+      const sourceMessage = sourceID
+        ? { messageID: sourceID, channelID: "chn_team", threadID }
+        : null;
+      const subject = readable
+        ? {
+            visibility: "readable",
+            entity: {
+              ref: { type: "message", id: "msg_origin" },
+              title: "Message",
+            },
+          }
+        : { visibility: "restricted" };
+      const loadTicketTimeline = vi.fn().mockResolvedValue({
+        items: [
+          {
+            id: "evt_original",
+            activityType: "ticket.created",
+            occurredAt: now,
+            actor: thread.createdBy,
+            status: "open",
+            subjects: [subject],
+          },
+        ],
+        nextCursor: null,
+      });
+      renderPage(
+        "ticket",
+        ticket.current.ref.id,
+        testClient({
+          loadView: vi.fn().mockResolvedValue({ ...ticket, sourceMessage }),
+          loadTicketTimeline,
+        }),
+      );
+      await screen.findByText("ticket.created");
+      if (href)
+        expect(
+          activity()
+            .getByRole("link", { name: "打开原消息" })
+            .getAttribute("href"),
+        ).toBe(href);
+      else {
+        expect(activity().queryByRole("link")).toBeNull();
+        expect(
+          activity().getByText(readable ? "Message" : "受限对象 1"),
+        ).toBeTruthy();
+      }
+    },
+  );
+});
+
+describe("creating a document from a Ticket", () => {
+  const relationPage = (title: string) => ({
+    items: [
+      {
+        id: "rel_design",
+        relation: {
+          visibility: "readable" as const,
+          direction: "outgoing" as const,
+          relationType: "relates-to" as const,
+          target: {
+            ref: { type: "document" as const, id: "doc_design" },
+            title,
+          },
+        },
+      },
+    ],
+    nextCursor: null,
+  });
+  const button = (name: string) => screen.getByRole("button", { name });
+  async function fillForm() {
+    const form = await screen.findByRole("region", { name: "创建设计文档" });
+    expect(within(form).getByText(/文档及全部历史对当前 Project/)).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText("文档标题"), {
+      target: { value: "合成设计" },
+    });
+    fireEvent.change(within(form).getByLabelText("Markdown 正文"), {
+      target: { value: "合成正文" },
+    });
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps the readable Ticket and document links on first read or downgrade, discarding a late preview", async () => {
+    const readOnly = {
+      ...ticket,
+      capabilities: { changeStatus: false, createDocument: false },
+    };
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(readOnly)
+      .mockResolvedValueOnce(ticket)
+      .mockResolvedValueOnce(readOnly)
+      .mockResolvedValue(ticket);
+    let finishPreview!: (
+      v: Awaited<ReturnType<typeof documentClient.preview>>,
+    ) => void;
+    const preview = vi.spyOn(documentClient, "preview").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPreview = resolve;
+        }),
+    );
+    renderPage(
+      "ticket",
+      "tkt_one",
+      testClient({
+        loadView,
+        loadRelations: vi.fn().mockResolvedValue(relationPage("已关联文档")),
+      }),
+    );
+    await screen.findByText("已关联文档");
+    expect(screen.queryByRole("region", { name: "创建设计文档" })).toBeNull();
+    fireEvent.focus(window);
+    await fillForm();
+    fireEvent.click(button("预览文档"));
+    fireEvent.focus(window);
+    await screen.findByRole("link", { name: "打开关联文档" });
+    expect(screen.queryByLabelText("Markdown 正文")).toBeNull();
+    expect(preview.mock.calls[0]![3]!.aborted).toBe(true);
+    await act(async () =>
+      finishPreview({
+        format: "nexus-markdown-view-v1",
+        nodes: [
+          {
+            kind: "paragraph",
+            children: [{ kind: "text", text: "迟到的预览" }],
+          },
+        ],
+      }),
+    );
+    fireEvent.focus(window);
+    expect(await screen.findByLabelText("文档标题")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.getByLabelText("Markdown 正文")).toHaveProperty("value", "");
+    expect(screen.queryByText("迟到的预览")).toBeNull();
+  });
+
+  it("forgets an uncertain creation when a fresh Ticket read confirms read-only access", async () => {
+    const create = vi
+      .spyOn(documentClient, "create")
+      .mockRejectedValueOnce(new DocumentError("结果不明", 503));
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(ticket)
+      .mockResolvedValueOnce({
+        ...ticket,
+        capabilities: { changeStatus: false, createDocument: false },
+      })
+      .mockResolvedValue(ticket);
+    renderPage("ticket", "tkt_one", testClient({ loadView }));
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByRole("button", { name: "重试原创建操作" });
+    fireEvent.focus(window);
+    await screen.findByRole("heading", { name: "来源工单" });
+    expect(screen.queryByRole("region", { name: "创建设计文档" })).toBeNull();
+    fireEvent.focus(window);
+    expect(await screen.findByLabelText("文档标题")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.queryByRole("button", { name: "重试原创建操作" })).toBeNull();
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it("rereads the current relation page after creation and ignores its earlier response", async () => {
+    const create = vi.spyOn(documentClient, "create").mockResolvedValue({
+      ref: { type: "document", id: "doc_design" },
+      applied_revision: 1,
+    });
+    let finishEarlier!: (page: ReturnType<typeof relationPage>) => void;
+    const loadRelations = vi
+      .fn<CollaborationClient["loadRelations"]>()
+      .mockResolvedValueOnce({
+        ...relationPage("第一页文档"),
+        nextCursor: "second",
+      })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishEarlier = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(relationPage("新文档的服务端标题"));
+    const client = testClient({
+      loadView: vi.fn().mockResolvedValue(ticket),
+      loadRelations,
+    });
+    renderPage("ticket", "tkt_one", client);
+    await fillForm();
+    const list = within(
+      await screen.findByRole("region", { name: "关联对象" }),
+    );
+    fireEvent.click(await list.findByRole("button", { name: "下一页" }));
+    await waitFor(() => expect(loadRelations).toHaveBeenCalledTimes(2));
+    fireEvent.click(button("创建设计文档"));
+    await list.findByText("新文档的服务端标题");
+    const result = screen.getByRole("link", { name: "打开设计文档" });
+    expect(
+      list.getByRole("link", { name: "打开关联文档" }).getAttribute("href"),
+    ).toBe(result.getAttribute("href"));
+    expect(loadRelations.mock.calls.map((call) => call[3])).toEqual([
+      undefined,
+      "second",
+      "second",
+    ]);
+    expect(loadRelations.mock.calls[1]![4].aborted).toBe(true);
+    await act(async () => finishEarlier(relationPage("过时标题")));
+    expect(list.queryByText("过时标题")).toBeNull();
+    expect(list.getByRole("button", { name: "上一页" })).toBeTruthy();
+    expect(create).toHaveBeenCalledOnce();
+    expect(client.loadView).toHaveBeenCalledOnce();
+    expect(client.loadTicketTimeline).toHaveBeenCalledOnce();
+    create.mockRejectedValueOnce(new DocumentError("本次创建结果未确认"));
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByText("本次创建结果未确认");
+    expect(screen.queryByRole("link", { name: "打开设计文档" })).toBeNull();
+    expect(list.getByText("新文档的服务端标题")).toBeTruthy();
+    expect(loadRelations).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a confirmed creation on a temporary relation read failure and clears it when the retry loses access", async () => {
+    const create = vi.spyOn(documentClient, "create").mockResolvedValue({
+      ref: { type: "document", id: "doc_design" },
+      applied_revision: 1,
+    });
+    const loadRelations = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...relationPage("首页文档"),
+        nextCursor: "second",
+      })
+      .mockResolvedValueOnce(relationPage("已有文档"))
+      .mockRejectedValueOnce(new AuthRequestError("读取中断", { status: 503 }))
+      .mockRejectedValueOnce(
+        new AuthRequestError("工单不可读", { status: 404 }),
+      );
+    renderPage(
+      "ticket",
+      "tkt_one",
+      testClient({
+        loadView: vi.fn().mockResolvedValue(ticket),
+        loadRelations,
+      }),
+    );
+    await fillForm();
+    const list = within(screen.getByRole("region", { name: "关联对象" }));
+    fireEvent.click(await list.findByRole("button", { name: "下一页" }));
+    await list.findByText("已有文档");
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByText("关联读取失败，请重新读取。");
+    expect(screen.getByRole("link", { name: "打开设计文档" })).toBeTruthy();
+    expect(screen.queryByText("已有文档")).toBeNull();
+    fireEvent.click(button("重试本页关联"));
+    await screen.findByRole("heading", { name: "无法读取这个协作对象" });
+    expect(screen.queryByRole("link", { name: "打开设计文档" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "来源工单" })).toBeNull();
+    expect(create).toHaveBeenCalledOnce();
+    expect(loadRelations.mock.calls.map((call) => call[3])).toEqual([
+      undefined,
+      "second",
+      "second",
+      "second",
+    ]);
+  });
+
+  it.each(["create", "preview"] as const)(
+    "rechecks the source after refused %s and shows only newly authorized Ticket data",
+    async (operation) => {
+      const write = vi
+        .spyOn(documentClient, operation)
+        .mockRejectedValue(new DocumentError("文档操作被拒绝。", 403));
+      let finish!: (value: CollaborationView) => void;
+      const loadView = vi
+        .fn()
+        .mockResolvedValueOnce(ticket)
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+        );
+      const loadRelations = vi
+        .fn()
+        .mockResolvedValueOnce(relationPage("旧关联标题"))
+        .mockResolvedValueOnce(relationPage("最新关联标题"));
+      renderPage("ticket", "tkt_one", testClient({ loadView, loadRelations }));
+      await fillForm();
+      await screen.findByText("旧关联标题");
+      fireEvent.click(
+        button(operation === "create" ? "创建设计文档" : "预览文档"),
+      );
+      await screen.findByRole("heading", { name: "正在读取协作对象" });
+      expect(screen.queryByText("旧关联标题")).toBeNull();
+      expect(screen.queryByDisplayValue("合成正文")).toBeNull();
+      expect(screen.queryByRole("heading", { name: "来源工单" })).toBeNull();
+      await act(async () =>
+        finish({
+          ...ticket,
+          current: { ...ticket.current, title: "重新读取的工单" },
+        }),
+      );
+      await screen.findByRole("heading", { name: "重新读取的工单" });
+      await screen.findByText("最新关联标题");
+      expect(screen.getByText(/文档表单已关闭/)).toBeTruthy();
+      expect(screen.queryByLabelText("文档标题")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "重试原创建操作" }),
+      ).toBeNull();
+      expect(loadView.mock.calls[1]).toEqual([
+        "wrk_main",
+        "ticket",
+        "tkt_one",
+        expect.any(AbortSignal),
+        "ticket-page",
+      ]);
+      expect(write).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("keeps an unreadable Ticket empty and retries only its read after a temporary failure", async () => {
+    const create = vi
+      .spyOn(documentClient, "create")
+      .mockRejectedValue(new DocumentError("文档不可用", 404));
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(ticket)
+      .mockRejectedValueOnce(
+        new CollaborationRequestError("工单读取中断", { status: 503 }),
+      )
+      .mockRejectedValueOnce(
+        new CollaborationRequestError("没有工单读权", { status: 404 }),
+      );
+    renderPage(
+      "ticket",
+      "tkt_one",
+      testClient({
+        loadView,
+        loadRelations: vi.fn().mockResolvedValue(relationPage("已有文档")),
+      }),
+    );
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByText("工单读取中断");
+    fireEvent.click(button("重新读取"));
+    await screen.findByText("没有工单读权");
+    expect(screen.queryByText("已有文档")).toBeNull();
+    expect(screen.queryByText("来源工单")).toBeNull();
+    expect(screen.queryByText(/文档表单已关闭/)).toBeNull();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves an uncertain create through a source refresh and retries only the original input", async () => {
+    const create = vi
+      .spyOn(documentClient, "create")
+      .mockRejectedValueOnce(new DocumentError("结果不明"))
+      .mockResolvedValueOnce({
+        ref: { type: "document", id: "doc_design" },
+        applied_revision: 1,
+      });
+    const loadView = vi.fn().mockResolvedValue(ticket);
+    const loadRelations = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [], nextCursor: null })
+      .mockResolvedValue(relationPage("已创建的设计"));
+    renderPage("ticket", "tkt_one", testClient({ loadView, loadRelations }));
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    await screen.findByText("结果不明");
+    expect(loadRelations).toHaveBeenCalledTimes(1);
+    fireEvent.focus(window);
+    await waitFor(() => expect(loadView).toHaveBeenCalledTimes(2));
+    const retry = await screen.findByRole("button", { name: "重试原创建操作" });
+    await screen.findByText("已创建的设计");
+    expect(screen.getByLabelText("文档标题")).toHaveProperty("disabled", true);
+    expect(create).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry);
+    expect(
+      (await screen.findByRole("link", { name: "打开设计文档" })).getAttribute(
+        "href",
+      ),
+    ).toBe("/workspaces/wrk_main/documents/doc_design");
+    await waitFor(() => expect(loadRelations).toHaveBeenCalledTimes(3));
+    expect(
+      await screen.findAllByRole("link", { name: "打开关联文档" }),
+    ).toHaveLength(1);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(loadView).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1]!.slice(0, 3)).toEqual(
+      create.mock.calls[0]!.slice(0, 3),
+    );
+  });
+
+  it("clears a pending creation on loss of source access and ignores its late success", async () => {
+    let finish!: (
+      value: Awaited<ReturnType<typeof documentClient.create>>,
+    ) => void;
+    const create = vi.spyOn(documentClient, "create").mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(ticket)
+      .mockRejectedValueOnce(
+        new CollaborationRequestError("工单读权已撤销", { status: 403 }),
+      )
+      .mockResolvedValueOnce(ticket);
+    renderPage("ticket", "tkt_one", testClient({ loadView }));
+    await fillForm();
+    fireEvent.click(button("创建设计文档"));
+    const signal = create.mock.calls[0]![3]!;
+    fireEvent.focus(window);
+    await screen.findByText("工单读权已撤销");
+    expect(signal.aborted).toBe(true);
+    await act(async () =>
+      finish({
+        ref: { type: "document", id: "doc_stale" },
+        applied_revision: 1,
+      }),
+    );
+    fireEvent.click(button("重新读取"));
+    expect(await screen.findByLabelText("文档标题")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.queryByRole("link", { name: "打开设计文档" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试原创建操作" })).toBeNull();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns an expired preview session to login without reloading the Ticket", async () => {
+    vi.spyOn(documentClient, "preview").mockRejectedValueOnce(
+      new DocumentError("会话已失效。", 401),
+    );
+    const expired = vi.fn();
+    const loadView = vi.fn().mockResolvedValue(ticket);
+    render(
+      <CollaborationPage
+        workspaceID="wrk_main"
+        entityType="ticket"
+        entityID="tkt_one"
+        client={testClient({ loadView })}
+        onSessionExpired={expired}
+      />,
+    );
+    await fillForm();
+    fireEvent.click(button("预览文档"));
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("heading", { name: "来源工单" })).toBeNull();
+    expect(screen.queryByLabelText("Markdown 正文")).toBeNull();
+    expect(loadView).toHaveBeenCalledTimes(1);
+  });
 });
 
 function renderPage(

@@ -1,7 +1,9 @@
+import { componentPagePath } from "../collaboration/ticket-component-api";
+import { repositoryPagePath } from "./repository-ci-runs-api";
 import { RepositoryCIRuns } from "./RepositoryCIRuns";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AuthRequestError } from "../auth/api";
-import { useAction, usePage } from "./configuration-hooks";
+import { useAction, usePage, useDetailRefresh } from "./configuration-hooks";
 import { Field, Feedback, PageControls } from "./configuration-ui";
 import type { DeliveryObject } from "./delivery-configuration-api";
 import {
@@ -21,23 +23,24 @@ export interface RepositoryContext {
 
 export function RepositoryBrowser(
   props: RepositoryContext & {
-    initialID?: string;
-    onOpenComponent: (id: string) => void;
+    navigate?: (path: string) => void;
   },
 ) {
-  const { workspaceID, onSessionExpired } = props;
+  const {
+    workspaceID,
+    onSessionExpired,
+    navigate = (path: string) => window.location.assign(path),
+  } = props;
   const client = props.repositoryClient ?? repositoryConfigurationClient;
   const load = useCallback(
     (after: string | undefined, signal: AbortSignal) =>
       client.list(workspaceID, after, signal),
     [client, workspaceID],
   );
-  const page = usePage(load, onSessionExpired);
-  const [selected, setSelected] = useState(props.initialID ?? "");
+  const page = usePage(load, onSessionExpired, { refreshOnRestore: true });
   const [creating, setCreating] = useState(false);
   const refresh = page.refresh;
   const unavailable = useCallback(() => {
-    setSelected("");
     setCreating(false);
     refresh();
   }, [refresh]);
@@ -56,15 +59,7 @@ export function RepositoryBrowser(
         <ul className="configuration-members">
           {page.page.items.map((r) => (
             <li key={r.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelected(r.id);
-                  setCreating(false);
-                }}
-              >
-                {r.name}
-              </button>
+              <a href={repositoryPagePath(workspaceID, r.id)}>{r.name}</a>
               <span>
                 {r.provider} · {r.providerOrigin} · {r.externalID}
               </span>
@@ -73,13 +68,7 @@ export function RepositoryBrowser(
         </ul>
       )}
       {props.isOwner && !page.error ? (
-        <button
-          type="button"
-          onClick={() => {
-            setCreating(!creating);
-            setSelected("");
-          }}
-        >
+        <button type="button" onClick={() => setCreating(!creating)}>
           {creating ? "关闭代码库表单" : "创建 Repository"}
         </button>
       ) : null}
@@ -89,19 +78,8 @@ export function RepositoryBrowser(
           client={client}
           onUnavailable={unavailable}
           onCreated={(r) => {
-            setSelected(r.id);
-            setCreating(false);
-            refresh();
+            navigate(repositoryPagePath(workspaceID, r.id));
           }}
-        />
-      ) : null}
-      {selected && !page.error ? (
-        <RepositoryDetail
-          key={selected}
-          {...props}
-          id={selected}
-          client={client}
-          onUnavailable={unavailable}
         />
       ) : null}
     </section>
@@ -226,22 +204,17 @@ export function RepositoryDetail(
     id: string;
     client: RepositoryConfigurationClient;
     onUnavailable: () => void;
-    onOpenComponent: (id: string) => void;
   },
 ) {
   const { workspaceID, id, client, onSessionExpired, onUnavailable } = props;
-  const [revision, setRevision] = useState(0);
+  const { revision, refresh, suspended } = useDetailRefresh(true);
   const [state, setState] = useState<{
     value?: RepositoryObject;
     error?: string;
     revision: number;
   }>({ revision: -1 });
   useEffect(() => {
-    const refresh = () => setRevision((r) => r + 1);
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
-  useEffect(() => {
+    if (suspended) return;
     const controller = new AbortController();
     void client.read(workspaceID, id, controller.signal).then(
       (value) => {
@@ -264,23 +237,29 @@ export function RepositoryDetail(
       },
     );
     return () => controller.abort();
-  }, [workspaceID, id, client, revision, onSessionExpired, onUnavailable]);
-  const value = state.revision === revision ? state.value : undefined;
+  }, [
+    workspaceID,
+    id,
+    client,
+    revision,
+    suspended,
+    onSessionExpired,
+    onUnavailable,
+  ]);
+  const value = state.value;
+  const checking = suspended || state.revision !== revision;
   return (
     <section className="configuration-panel" aria-label="代码库详情">
-      <button type="button" onClick={() => setRevision((r) => r + 1)}>
+      <button type="button" onClick={refresh}>
         刷新代码库详情
       </button>
-      {!value ? (
-        <p
-          role={state.revision === revision && state.error ? "alert" : "status"}
-        >
-          {state.revision === revision && state.error
-            ? state.error
-            : "正在读取代码库…"}
+      {(checking || !value) && (
+        <p role={!checking && state.error ? "alert" : "status"}>
+          {!checking && state.error ? state.error : "正在读取代码库…"}
         </p>
-      ) : (
-        <>
+      )}
+      {value && (
+        <div hidden={checking}>
           <h4>{value.name}</h4>
           <p>
             {value.provider} · {value.providerOrigin} · {value.externalID}
@@ -294,13 +273,19 @@ export function RepositoryDetail(
           >
             打开外部仓库 ↗
           </a>
-          <RepositoryComponents {...props} repository={value} />
+          <RepositoryComponents
+            {...props}
+            repository={value}
+            refreshKey={revision}
+          />
           <RepositoryCIRuns
             workspaceID={workspaceID}
             repositoryID={value.id}
+            refreshKey={revision}
+            onUnavailable={onUnavailable}
             onSessionExpired={onSessionExpired}
           />
-        </>
+        </div>
       )}
     </section>
   );
@@ -309,9 +294,9 @@ export function RepositoryDetail(
 function RepositoryComponents(
   props: RepositoryContext & {
     repository: RepositoryObject;
+    refreshKey: number;
     client: RepositoryConfigurationClient;
     onUnavailable: () => void;
-    onOpenComponent: (id: string) => void;
   },
 ) {
   const { client, workspaceID, repository, onSessionExpired } = props;
@@ -320,9 +305,13 @@ function RepositoryComponents(
       client.repositoryComponents(workspaceID, repository.id, after, signal),
     [client, workspaceID, repository.id],
   );
-  const page = usePage(load, onSessionExpired);
+  const page = usePage(load, onSessionExpired, {
+    onUnavailable: props.onUnavailable,
+    refreshKey: props.refreshKey,
+  });
   const [removing, setRemoving] =
     useState<RepositoryAssociation<DeliveryObject> | null>(null);
+  const currentLink = page.page?.items.find((link) => link.id === removing?.id);
   return (
     <section aria-label="使用此仓库的组件">
       <h5>使用此仓库的组件</h5>
@@ -337,12 +326,9 @@ function RepositoryComponents(
         <ul className="configuration-members">
           {page.page.items.map((link) => (
             <li key={link.linkID}>
-              <button
-                type="button"
-                onClick={() => props.onOpenComponent(link.target.id)}
-              >
+              <a href={componentPagePath(workspaceID, link.target.id)}>
                 {link.target.name} · {link.target.key}
-              </button>
+              </a>
               {link.canUnlink ? (
                 <button type="button" onClick={() => setRemoving(link)}>
                   解除关联
@@ -352,20 +338,25 @@ function RepositoryComponents(
           ))}
         </ul>
       )}
-      {removing && !page.error ? (
-        <UnlinkRepository
-          {...props}
-          key={removing.linkID}
-          componentID={removing.target.id}
-          componentName={removing.target.name}
-          repositoryName={repository.name}
-          linkID={removing.linkID}
-          onCancel={() => setRemoving(null)}
-          onChanged={() => {
-            setRemoving(null);
-            page.refresh();
-          }}
-        />
+      {removing &&
+      props.isOwner &&
+      !page.error &&
+      currentLink?.canUnlink !== false ? (
+        <div hidden={!page.page}>
+          <UnlinkRepository
+            {...props}
+            key={removing.linkID}
+            componentID={removing.target.id}
+            componentName={removing.target.name}
+            repositoryName={repository.name}
+            linkID={removing.linkID}
+            onCancel={() => setRemoving(null)}
+            onChanged={() => {
+              setRemoving(null);
+              page.refresh();
+            }}
+          />
+        </div>
       ) : null}
     </section>
   );
@@ -374,7 +365,6 @@ function RepositoryComponents(
 export function ComponentRepositories(
   props: RepositoryContext & {
     component: DeliveryObject;
-    onOpenRepository: (id: string) => void;
     onUnavailable: () => void;
   },
 ) {
@@ -385,7 +375,10 @@ export function ComponentRepositories(
       client.componentRepositories(workspaceID, component.id, after, signal),
     [client, workspaceID, component.id],
   );
-  const page = usePage(load, onSessionExpired);
+  const page = usePage(load, onSessionExpired, {
+    onUnavailable: props.onUnavailable,
+    refreshOnRestore: true,
+  });
   const [removing, setRemoving] =
     useState<RepositoryAssociation<RepositoryObject> | null>(null);
   return (
@@ -404,12 +397,9 @@ export function ComponentRepositories(
             <ul className="configuration-members">
               {page.page.items.map((link) => (
                 <li key={link.linkID}>
-                  <button
-                    type="button"
-                    onClick={() => props.onOpenRepository(link.target.id)}
-                  >
+                  <a href={repositoryPagePath(workspaceID, link.target.id)}>
                     {link.target.name} · {link.target.provider}
-                  </button>
+                  </a>
                   {link.canUnlink ? (
                     <button type="button" onClick={() => setRemoving(link)}>
                       解除关联

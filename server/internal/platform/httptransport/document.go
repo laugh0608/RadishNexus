@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -163,9 +164,13 @@ func (h *DocumentHandler) handle(w http.ResponseWriter, r *http.Request) {
 		h.list(w, r, p, id, project)
 		return
 	}
-	if r.URL.RawQuery != "" {
-		h.fail(w, r, authz.ErrInvalid)
-		return
+	withCapabilities := r.URL.RawQuery != ""
+	if withCapabilities {
+		q, parseErr := url.ParseQuery(r.URL.RawQuery)
+		if parseErr != nil || r.PathValue("revision") != "" || len(q) != 1 || len(q["capabilities"]) != 1 || q.Get("capabilities") != "document" {
+			h.fail(w, r, authz.ErrInvalid)
+			return
+		}
 	}
 	revision := 0
 	if raw := r.PathValue("revision"); raw != "" {
@@ -195,11 +200,19 @@ func (h *DocumentHandler) handle(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	type documentCapabilitiesDTO struct {
+		WriteDocument bool `json:"write_document"`
+	}
+	var capabilities *documentCapabilitiesDTO
+	if withCapabilities {
+		capabilities = &documentCapabilitiesDTO{WriteDocument: view.WriteDocument}
+	}
 	h.ok(w, r, http.StatusOK, struct {
-		Current   documentRevisionDTO        `json:"current"`
-		Relations []collaborationRelationDTO `json:"relations"`
-		Timeline  []documentTimelineDTO      `json:"timeline"`
-	}{current, relations, timeline})
+		Capabilities *documentCapabilitiesDTO   `json:"capabilities,omitempty"`
+		Current      documentRevisionDTO        `json:"current"`
+		Relations    []collaborationRelationDTO `json:"relations"`
+		Timeline     []documentTimelineDTO      `json:"timeline"`
+	}{capabilities, current, relations, timeline})
 }
 
 func (h *DocumentHandler) write(w http.ResponseWriter, r *http.Request, p authz.Principal, id, project, ticket string) {

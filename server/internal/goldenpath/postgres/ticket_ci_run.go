@@ -160,6 +160,12 @@ func (s *Store) ListCIRunTrace(ctx context.Context, p authz.Principal, kind, sou
 		page.CanLink = access.active && access.role.CanContribute()
 	case goldenpath.TraceRunTickets, goldenpath.TraceRunDeployments:
 		err = requireTraceRead(ctx, tx, p, "ci-run", source)
+	case goldenpath.TraceEnvironmentDeployments:
+		var env goldenpath.ConfigurationObject
+		env, err = deliveryConfigurationObject(ctx, tx, p.WorkspaceID, "environment", source, false, false)
+		if err == nil && env.Classification != "staging" {
+			err = authz.ErrNotFound
+		}
 	}
 	if err != nil {
 		return page, err
@@ -186,6 +192,9 @@ func readCIRunTracePage(ctx context.Context, tx pgx.Tx, p authz.Principal, kind,
 			page.NextID = last.Ref.ID
 			if last.OccurredAt != nil {
 				page.NextTime = *last.OccurredAt
+			}
+			if kind == goldenpath.TraceEnvironmentDeployments {
+				page.NextTime = *last.CompletedAt
 			}
 			rows.Close()
 			break
@@ -230,6 +239,16 @@ func queryCIRunTrace(ctx context.Context, tx pgx.Tx, p authz.Principal, kind, so
 		 JOIN radishnexus.environments e ON (e.workspace_id,e.id)=(d.workspace_id,d.environment_id)
 		 WHERE d.workspace_id=$1 AND d.ci_run_id=$2 AND d.id>$3 AND e.classification='staging'
 		 ORDER BY d.id LIMIT $4`, ws, source, after, limit)
+	case goldenpath.TraceEnvironmentDeployments:
+		// ADR-0007: the source run is readable via its component in the
+		// admitted Workspace. Apply that scope before taking the extra row.
+		return tx.Query(ctx, `SELECT d.id,d.status,d.completed_at,r.id
+			FROM radishnexus.deployments d
+			JOIN radishnexus.ci_runs r ON (r.workspace_id,r.id)=(d.workspace_id,d.ci_run_id)
+			JOIN radishnexus.components c ON (c.workspace_id,c.id)=(r.workspace_id,r.component_id)
+			WHERE d.workspace_id=$1 AND d.environment_id=$2
+			AND ($3::text='' OR d.completed_at < $4 OR (d.completed_at=$4 AND d.id COLLATE "C" > $3))
+			ORDER BY d.completed_at DESC,d.id COLLATE "C" ASC LIMIT $5`, ws, source, after, in.AfterTime, limit)
 	case goldenpath.TraceTicketRunHistory:
 		var before *time.Time
 		if after != "" {
@@ -268,6 +287,10 @@ func scanCIRunTrace(rows pgx.Rows, kind string, canLink bool) (item goldenpath.C
 		item.Ref.Type = "deployment"
 		item.Environment = &goldenpath.TraceEntity{Ref: entityref.Ref{Type: "environment"}}
 		err = rows.Scan(&item.Ref.ID, &item.Status, &item.CompletedAt, &item.Environment.Ref.ID, &item.Environment.Name)
+	case goldenpath.TraceEnvironmentDeployments:
+		item.Ref.Type = "deployment"
+		item.Run = &entityref.Ref{Type: "ci-run"}
+		err = rows.Scan(&item.Ref.ID, &item.Status, &item.CompletedAt, &item.Run.ID)
 	case goldenpath.TraceTicketRunHistory:
 		item.Ref.Type = "event"
 		item.Actor = &entityref.Ref{Type: "user"}

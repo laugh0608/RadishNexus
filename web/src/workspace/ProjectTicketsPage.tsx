@@ -7,6 +7,7 @@ import {
   ticketTypeLabels,
 } from "../collaboration/ticket-classification-api";
 import { TicketLabelDirectory } from "./TicketLabelDirectory";
+import { TicketTitleSearch } from "./TicketTitleSearch";
 import { ticketDueDateLabel } from "../collaboration/ticket-due-date";
 import {
   ticketPriorityLabels,
@@ -280,29 +281,11 @@ function ProjectTickets({
             ))}
           </select>
         </label>
-        <form
-          role="search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if ([...titleQuery.trim()].length <= 80)
-              changeFilters({ ...filters, q: titleQuery.trim() || undefined });
-          }}
-        >
-          <label>
-            工单标题
-            <input
-              type="search"
-              value={titleQuery}
-              onChange={(event) => setTitleQuery(event.target.value)}
-            />
-          </label>
-          <button disabled={[...titleQuery.trim()].length > 80} type="submit">
-            查找工单
-          </button>
-          {[...titleQuery.trim()].length > 80 && (
-            <p role="status">标题查询最多 80 个字符。</p>
-          )}
-        </form>
+        <TicketTitleSearch
+          value={titleQuery}
+          onChange={setTitleQuery}
+          onSearch={(q) => changeFilters({ ...filters, q })}
+        />
         <button
           type="button"
           aria-expanded={showLabels}

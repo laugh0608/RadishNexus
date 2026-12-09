@@ -10,15 +10,16 @@ import (
 )
 
 const (
-	TicketCIRunLink       = "ticket.ci-run.link"
-	TicketCIRunUnlink     = "ticket.ci-run.unlink"
-	TicketCIRunLinked     = "ticket.ci-run-linked"
-	TicketCIRunUnlinked   = "ticket.ci-run-unlinked"
-	TraceComponentRuns    = "component-ci-runs"
-	TraceTicketRuns       = "ticket-ci-runs"
-	TraceTicketRunHistory = "ticket-ci-run-history"
-	TraceRunTickets       = "ci-run-tickets"
-	TraceRunDeployments   = "ci-run-deployments"
+	TicketCIRunLink             = "ticket.ci-run.link"
+	TicketCIRunUnlink           = "ticket.ci-run.unlink"
+	TicketCIRunLinked           = "ticket.ci-run-linked"
+	TicketCIRunUnlinked         = "ticket.ci-run-unlinked"
+	TraceComponentRuns          = "component-ci-runs"
+	TraceTicketRuns             = "ticket-ci-runs"
+	TraceTicketRunHistory       = "ticket-ci-run-history"
+	TraceRunTickets             = "ci-run-tickets"
+	TraceRunDeployments         = "ci-run-deployments"
+	TraceEnvironmentDeployments = "environment-deployments"
 )
 
 type TicketCIRunInput struct {
@@ -156,13 +157,15 @@ func (s *TicketCIRunService) List(ctx context.Context, p authz.Principal, kind, 
 		sourcePrefix, afterPrefix = "cir_", "tkt_"
 	case TraceRunDeployments:
 		sourcePrefix, afterPrefix = "cir_", "dpl_"
+	case TraceEnvironmentDeployments:
+		sourcePrefix, afterPrefix = "env_", "dpl_"
 	default:
 		return CIRunTracePage{}, authz.ErrInvalid
 	}
 	if err := p.ValidateUser(); err != nil {
 		return CIRunTracePage{}, err
 	}
-	timeBoundary := kind == TraceTicketRunHistory && in.AfterID != ""
+	timeBoundary := (kind == TraceTicketRunHistory || kind == TraceEnvironmentDeployments) && in.AfterID != ""
 	if !cp.ValidID(source, sourcePrefix) || in.Limit < 1 || in.Limit > MaxDiscoveryPageSize ||
 		(in.AfterID != "" && !cp.ValidID(in.AfterID, afterPrefix)) || timeBoundary == in.AfterTime.IsZero() {
 		return CIRunTracePage{}, authz.ErrInvalid

@@ -42,13 +42,15 @@
 
 | 入口 | 请求与结果 |
 | --- | --- |
-| `GET /components/{component_id}/ci-runs` | 供 Ticket 选择构建，读取受支持且可见的终态。候选摘要含运行 ref、状态、完成时间及 Component ref；展示名称使用现有角色可读取的 Component。 |
+| `GET /components/{component_id}/ci-runs` | 供组件详情浏览、Ticket 选择构建。两处都读取当前可见的终态。候选摘要含运行 ref、状态、完成时间及 Component ref；展示名称使用现有角色可读取的 Component。 |
 | `GET /tickets/{ticket_id}/ci-runs` | active 关联、运行摘要、精确 link ref 和每项 `can_unlink`，外层包含当前 `can_link`。 |
 | `POST /tickets/{ticket_id}/ci-runs` | `{ci_run_id,client_operation_id,confirmed}`。返回 `{link_id,applied:true}`。 |
 | `DELETE /tickets/{ticket_id}/ci-run-links/{link_id}` | `{client_operation_id,confirmed}`。返回 `{link_id,applied:true}`。 |
 | `GET /tickets/{ticket_id}/ci-run-link-history` | 有权查看的关联和解除历史，含事件、操作者、时间、CI Run ref、link ref 和关系状态。 |
 | `GET /ci-runs/{ci_run_id}/tickets` | 当前可读 Ticket 的 active 反向分页，摘要只含 Ticket ref、标题、状态与 Project ref。 |
 | `GET /ci-runs/{ci_run_id}/deployments` | 该运行已有且可读的 staging 终态记录，含 Deployment ref、Environment 安全摘要、状态和完成时间。沿用已有跳转地址。 |
+
+组件详情按已有的运行 ID 顺序分页展示终态和完成时间，点击运行可打开 CI Run；CI Run 详情中的组件名链接到同一 Workspace 的所属组件。浏览这两个入口只发起读取。
 
 Ticket 入口先从已有 Component 目录选择组件，再分页选择具体运行，确认时显示运行 ref、所属组件、终态和完成时间。CI Run 页的反向入口用于读取和跳回工单，写动作在 Ticket 页完成。结果未知时保留原 payload 与 operation ID。Workspace、对象或读取权限变化时清空当前结果并取消在途读取，丢弃迟到响应。单独失去写权时关闭编辑，保留当前可读内容。
 

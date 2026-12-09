@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -357,6 +358,12 @@ func seedAuthenticatedWebBrowserData(
 		)
 		if err != nil {
 			t.Fatalf("RecordStagingDeployment() error = %v", err)
+		}
+	}
+	if os.Getenv("RADISHNEXUS_BROWSER_DEPLOYMENT_HISTORY") == "1" {
+		for i := range 25 {
+			recordHistoryDeployment(t, ctx, service, principal("usr_contributor"), "cmp_auth", "env_staging",
+				fmt.Sprintf("history-%02d", i), "failed", startedAt.Add(8*time.Minute))
 		}
 	}
 	messageResult, err := service.CreateMessage(

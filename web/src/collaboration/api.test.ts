@@ -751,6 +751,42 @@ it("strictly parses all Ticket states, versions and status history", () => {
       parseCollaborationView({ data: bad }, "ticket", "tkt_work"),
     ).toThrow();
 });
+it("requires an explicit document capability for the Ticket page independently of the status limit", () => {
+  const data = {
+    current: { ...ticketCurrent, status_revision: 2147483647 },
+    relations: [
+      {
+        visibility: "readable",
+        direction: "outgoing",
+        relation_type: "implements",
+        target: {
+          ref: { type: "decision", id: "dec_source" },
+          title: "Source",
+        },
+      },
+    ],
+  };
+  const parse = (capabilities: unknown) =>
+    parseCollaborationView(
+      { data: { ...data, capabilities } },
+      "ticket",
+      "tkt_work",
+      "ticket-page",
+    );
+  for (const create_document of [true, false]) {
+    expect(
+      parse({ change_status: false, create_document }).capabilities,
+    ).toEqual({ changeStatus: false, createDocument: create_document });
+  }
+  for (const capabilities of [
+    { change_status: false },
+    { change_status: false, create_document: "true" },
+    { change_status: false, create_document: true, role: "admin" },
+  ]) {
+    expect(() => parse(capabilities)).toThrow();
+  }
+});
+
 it("sends the immutable status command and validates its original applied receipt", async () => {
   Object.defineProperty(document, "cookie", {
     configurable: true,

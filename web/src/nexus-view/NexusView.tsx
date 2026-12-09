@@ -1,4 +1,7 @@
 import { CheckoutSource } from "./CheckoutSource";
+import { environmentPagePath } from "../workspace/delivery-configuration-api";
+import { componentPagePath } from "../collaboration/ticket-component-api";
+import { validConfigurationID } from "../workspace/api";
 import type {
   CIRunNexusCurrent,
   DecisionNexusCurrent,
@@ -118,7 +121,9 @@ function CurrentCard({
     case "ci-run":
       return <CIRunCurrentCard current={current} workspaceID={workspaceID} />;
     case "deployment":
-      return <DeploymentCurrentCard current={current} />;
+      return (
+        <DeploymentCurrentCard current={current} workspaceID={workspaceID} />
+      );
     case "decision":
       return <DecisionCurrentCard current={current} />;
   }
@@ -165,6 +170,14 @@ function CIRunCurrentCard({
   current: CIRunNexusCurrent;
   workspaceID?: string;
 }) {
+  const componentID = current.component.entityRef.slice(
+    "entity://component/".length,
+  );
+  const href =
+    validConfigurationID(workspaceID, "wrk_") &&
+    validConfigurationID(componentID, "cmp_")
+      ? componentPagePath(workspaceID, componentID)
+      : null;
   return (
     <article
       className="current-card current-card--ci-run"
@@ -186,6 +199,7 @@ function CIRunCurrentCard({
             label="Component"
             title={current.component.name}
             entityRef={current.component.entityRef}
+            href={href}
           />
           <EntityStamp entityRef={current.entityRef} />
         </div>
@@ -225,9 +239,18 @@ function CIRunCurrentCard({
 
 function DeploymentCurrentCard({
   current,
+  workspaceID,
 }: {
   current: DeploymentNexusCurrent;
+  workspaceID?: string;
 }) {
+  const environment = current.environment;
+  const href = workspaceID
+    ? environmentPagePath(
+        workspaceID,
+        environment.entityRef.slice("entity://environment/".length),
+      )
+    : null;
   return (
     <article
       className="current-card current-card--deployment"
@@ -247,8 +270,9 @@ function DeploymentCurrentCard({
         <div className="nexus-context">
           <ContextStamp
             label="Environment"
-            title={current.environment.name}
-            entityRef={current.environment.entityRef}
+            title={environment.name}
+            entityRef={environment.entityRef}
+            href={href}
           />
           <ContextStamp
             label="Source CI Run"
@@ -313,15 +337,17 @@ function ContextStamp({
   label,
   title,
   entityRef,
+  href,
 }: {
   label: string;
   title: string;
   entityRef: string;
+  href?: string | null;
 }) {
   return (
     <div className="context-stamp" aria-label={label}>
       <span>{label}</span>
-      <strong>{title}</strong>
+      <strong>{href ? <a href={href}>{title}</a> : title}</strong>
       <code>{entityRef}</code>
     </div>
   );

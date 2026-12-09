@@ -518,6 +518,11 @@ describe("authenticated Web Shell", () => {
       throw new Error("expected deployment fixture");
     expect(
       screen
+        .getByRole("link", { name: current.environment.name })
+        .getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/environments/env_staging");
+    expect(
+      screen
         .getByRole("link", { name: "查看来源 CI Run" })
         .getAttribute("href"),
     ).toBe(

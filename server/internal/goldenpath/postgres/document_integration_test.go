@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -86,6 +87,74 @@ func documentTicket(t *testing.T, ctx context.Context, s *goldenpath.Service) st
 	}
 	return ticket.Ticket.ID
 }
+func TestDocumentCapabilitiesOnTicketAndDocumentGET(t *testing.T) {
+	f := contextDatabase(t)
+	f.seed(t)
+	session, member := f.invite(t, "capabilities@example.test")
+	server, _ := contextHTTPS(t, f, "")
+	base := "/api/v1/workspaces/" + f.workspace
+	ticket := "/tickets/" + f.ticket + "/nexus-view"
+	doc := "/documents/" + f.document + "/nexus-view"
+	const opt = "?capabilities=document"
+	const ticketPage = opt + "&include=due_date,execution_context,classification&relations=summary&timeline=separate"
+	read := func(path string) map[string]json.RawMessage {
+		t.Helper()
+		var v struct{ Data map[string]json.RawMessage }
+		if err := json.Unmarshal(contextHTTPRead(t, server, session, base+path, 200), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Data
+	}
+	checkCapabilities := func(path string, want map[string]any) {
+		t.Helper()
+		raw := read(path)["capabilities"]
+		var actual map[string]any
+		if err := json.Unmarshal(raw, &actual); err != nil {
+			t.Fatalf("invalid capabilities at %s: %v", path, err)
+		}
+		if !reflect.DeepEqual(actual, want) {
+			t.Fatalf("%s capabilities = %s, want %v", path, raw, want)
+		}
+	}
+	check := func(wantWrite, wantStatus bool) {
+		t.Helper()
+		checkCapabilities(ticket+ticketPage, map[string]any{"change_status": wantStatus, "create_document": wantWrite})
+		checkCapabilities(doc+opt, map[string]any{"write_document": wantWrite})
+	}
+	for _, path := range []string{ticket, doc} {
+		contextHTTPRead(t, server, session, base+path+opt, 404)
+		for _, suffix := range []string{"?capabilities=", "?capabilities=other", opt + "&capabilities=document", opt + "&unknown=x", opt + "&bad=%zz"} {
+			contextHTTPRead(t, server, f.owner, base+path+suffix, 400)
+		}
+	}
+	for _, path := range []string{"/threads/" + f.thread + "/nexus-view", "/decisions/" + f.decision + "/nexus-view", "/documents/" + f.document + "/revisions", "/documents/" + f.document + "/revisions/1", "/projects/" + f.project + "/documents", ticket + "/timeline", ticket + "/relations"} {
+		contextHTTPRead(t, server, f.owner, base+path+opt, 400)
+	}
+
+	contextSQL(t, f, "UPDATE radishnexus.projects SET visibility='workspace' WHERE id=$1", f.project)
+	check(false, false) // Workspace member without a Project role.
+	var previous *string
+	for _, role := range []string{"viewer", "contributor", "decider"} {
+		f.configure(t, f.principal, goldenpath.ConfigurationInput{Kind: "project.member.set", ScopeID: f.project, UserID: member.ID, Role: role, ExpectedMember: previous != nil, ExpectedRole: previous})
+		check(role != "viewer", role != "viewer")
+		previous = &role
+	}
+	session = f.owner // The original Project admin.
+	check(true, true)
+	checkCapabilities(ticket, map[string]any{"change_status": true})
+	checkCapabilities(ticket+opt, map[string]any{"change_status": true, "create_document": true})
+	if _, included := read(doc)["capabilities"]; included {
+		t.Fatal("legacy document response included capabilities")
+	}
+	contextSQL(t, f, "UPDATE radishnexus.tickets SET status_revision=$1 WHERE id=$2", goldenpath.MaxTicketStatusRevision, f.ticket)
+	check(true, false)
+	if _, err := f.documents.WriteDocument(f.ctx, contextInvocation(f.principal), "document.create", goldenpath.DocumentInput{TargetID: f.ticket, ClientOperationID: "at-status-limit", Title: "设计", FormatVersion: markdown.Format}); err != nil {
+		t.Fatal("creating a document at the Ticket status limit", err)
+	}
+	contextSQL(t, f, "UPDATE radishnexus.projects SET status='archived' WHERE id=$1", f.project)
+	check(false, false)
+}
+
 func TestDocumentTransactionsAndCurrentPermissions(t *testing.T) {
 	ctx, pool := documentDatabase(t)
 	store := goldenpostgres.New(pool)

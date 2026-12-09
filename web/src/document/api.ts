@@ -1,4 +1,4 @@
-import { csrfTokenFromCookie } from "../auth/api";
+import { AuthRequestError, csrfTokenFromCookie } from "../auth/api";
 
 export const format = "nexus-markdown-v1";
 export type Ref = { type: string; id: string };
@@ -47,6 +47,7 @@ export type Timeline = {
   )[];
 };
 export type DocumentView = {
+  capabilities: { write_document: boolean };
   current: Revision;
   relations: Relation[];
   timeline: Timeline[];
@@ -73,14 +74,26 @@ export type WriteInput = {
   confirmed?: true;
 };
 export type Result = { ref: Ref; applied_revision: number };
-export class DocumentError extends Error {
+export class DocumentError extends AuthRequestError {
   constructor(
     message: string,
-    readonly status?: number,
+    status?: number,
     readonly currentRevision?: number,
   ) {
-    super(message);
+    super(message, { status });
+    this.name = "DocumentError";
   }
+}
+export function documentErrorMessage(e: unknown) {
+  return e instanceof Error ? e.message : "文档服务暂不可用。";
+}
+export function documentAccessDenied(
+  e: unknown,
+): e is DocumentError & { status: 401 | 403 | 404 } {
+  return (
+    e instanceof DocumentError &&
+    (e.status === 401 || e.status === 403 || e.status === 404)
+  );
 }
 export function documentPath(workspace: string, id: string) {
   return `/workspaces/${encodeURIComponent(workspace)}/documents/${encodeURIComponent(id)}`;
@@ -287,8 +300,13 @@ function visible(value: unknown) {
 }
 function parseDocument(value: unknown): DocumentView {
   const v = record(value);
-  keys(v, ["current", "relations", "timeline"]);
+  keys(v, ["current", "relations", "timeline", "capabilities"]);
+  const capabilities = record(v.capabilities);
+  keys(capabilities, ["write_document"]);
+  if (typeof capabilities.write_document !== "boolean")
+    throw new TypeError("无效文档写权限");
   return {
+    capabilities: { write_document: capabilities.write_document },
     current: parseRevision(v.current),
     relations: list(v.relations).map((value) => {
       const r = record(value);
@@ -423,8 +441,24 @@ async function request<T>(
     });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new DocumentError("请求结果尚未确认，请保留草稿并重试原操作。");
+    throw new DocumentError(
+      body === undefined
+        ? "读取文档失败，请检查网络连接后重试。"
+        : "请求结果尚未确认，请保留草稿并重试原操作。",
+    );
   }
+  if (response.status === 401) throw new DocumentError("会话已失效。", 401);
+  if (response.status === 403 && body !== undefined) {
+    const failure = await response.json().catch(() => null);
+    throw new DocumentError(
+      failure?.error?.code === "csrf_failed"
+        ? "安全校验失败，请重新登录。"
+        : "文档操作被拒绝。",
+      403,
+    );
+  }
+  if (response.status === 403 || response.status === 404)
+    throw new DocumentError("当前无法访问或修改这个文档。", response.status);
   let payload: unknown;
   try {
     payload = await response.json();
@@ -436,11 +470,7 @@ async function request<T>(
     let message =
       response.status === 409
         ? "版本发生变化或重试输入冲突，请读取最新版本。"
-        : response.status === 401
-          ? "会话已失效。"
-          : response.status === 403 || response.status === 404
-            ? "当前无法访问或修改这个文档。"
-            : "文档请求失败，请检查输入后重试。";
+        : "文档请求失败，请检查输入后重试。";
     if (error.diagnostic) {
       const d = record(error.diagnostic);
       message = `Markdown 无法处理：${str(d.code)}（字节 ${integer(d.offset, 0)}）。`;
@@ -467,15 +497,25 @@ const after = (cursor?: string) =>
 export const documentClient = {
   read: (w: string, id: string, signal?: AbortSignal) =>
     request(
-      `${base(w)}/documents/${encodeURIComponent(id)}/nexus-view`,
-      parseDocument,
+      `${base(w)}/documents/${encodeURIComponent(id)}/nexus-view?capabilities=document`,
+      (value) => {
+        const view = parseDocument(value);
+        if (view.current.ref.id !== id)
+          throw new TypeError("当前文档与请求不符");
+        return view;
+      },
       undefined,
       signal,
     ),
   revision: (w: string, id: string, n: number, signal?: AbortSignal) =>
     request(
       `${base(w)}/documents/${encodeURIComponent(id)}/revisions/${n}`,
-      parseRevision,
+      (value) => {
+        const version = parseRevision(value);
+        if (version.ref.id !== id || version.revision !== n)
+          throw new TypeError("历史版本与请求不符");
+        return version;
+      },
       undefined,
       signal,
     ),
@@ -493,11 +533,17 @@ export const documentClient = {
       undefined,
       signal,
     ),
-  create: (w: string, ticket: string, input: WriteInput) =>
+  create: (
+    w: string,
+    ticket: string,
+    input: WriteInput,
+    signal?: AbortSignal,
+  ) =>
     request(
       `${base(w)}/tickets/${encodeURIComponent(ticket)}/documents`,
       result,
       input,
+      signal,
     ),
   save: (w: string, id: string, input: WriteInput) =>
     request(

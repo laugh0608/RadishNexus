@@ -1,14 +1,15 @@
 import { TicketClassificationFields } from "./TicketClassificationFields";
 import { ProjectThreadPicker } from "./ProjectThreadPicker";
+import { ProjectTicketPicker } from "./ProjectTicketPicker";
 import {
   emptyClassification,
   initialClassification,
 } from "./ticket-classification-api";
 import { useCallback, useState, type ReactNode } from "react";
 import { useExecutionRead } from "./useExecutionRead";
+import { usePage } from "../workspace/configuration-hooks";
 import { browserChannelMessageClient } from "../channel/api";
 import { requestStatus, type ExecutionWrite } from "./execution-write";
-import { projectTicketsClient } from "../workspace/project-tickets-api";
 import {
   executionClient,
   executionMessageLink,
@@ -38,19 +39,17 @@ function workPath(workspace: string, kind: "ticket" | "thread", id: string) {
   return `/workspaces/${encodeURIComponent(workspace)}/${kind}s/${encodeURIComponent(id)}`;
 }
 
-export function MessageWorkButton({
-  workspace,
-  channel,
-  message,
-  onSessionExpired,
-  write,
-}: {
+type MessageWorkProps = {
   workspace: string;
   channel: string;
   message: string;
   onSessionExpired: () => void;
+  onSourceUnavailable: () => void;
   write: ExecutionWrite;
-}) {
+};
+
+export function MessageWorkButton(props: MessageWorkProps) {
+  const { workspace, channel, message, write } = props;
   const [open, setOpen] = useState(() => write.pending?.target === message);
   const visible = open || write.pending?.target === message;
   return (
@@ -65,13 +64,7 @@ export function MessageWorkButton({
         {visible ? "收起此消息的工单" : "此消息的工单"}
       </button>
       {visible && (
-        <MessageWork
-          workspace={workspace}
-          channel={channel}
-          message={message}
-          onSessionExpired={onSessionExpired}
-          write={write}
-        />
+        <MessageWork key={`${workspace}/${channel}/${message}`} {...props} />
       )}
     </>
   );
@@ -82,14 +75,9 @@ function MessageWork({
   channel,
   message,
   onSessionExpired,
+  onSourceUnavailable,
   write,
-}: {
-  workspace: string;
-  channel: string;
-  message: string;
-  onSessionExpired: () => void;
-  write: ExecutionWrite;
-}) {
+}: MessageWorkProps) {
   const writeRevision = write.revision;
   const [after, setAfter] = useState<string>();
   const [reload, setReload] = useState(0);
@@ -110,17 +98,28 @@ function MessageWork({
     },
     [workspace, channel, message, after, reload, writeRevision],
   );
-  const { data, error } = useExecutionRead(load, onSessionExpired, true, () => {
-    if (write.pending?.target === message) write.clear();
-    setCreated(null);
-    setTitle("");
-    setClassification(emptyClassification);
-    setReview(false);
-  });
+  const { data, error } = useExecutionRead(
+    load,
+    onSessionExpired,
+    true,
+    (status) => {
+      if (write.pending?.target === message) write.clear();
+      setCreated(null);
+      setTitle("");
+      setClassification(emptyClassification);
+      setReview(false);
+      if (status !== 401) onSourceUnavailable();
+    },
+  );
   return (
     <section className="thread-form" aria-label="消息工单">
       {error ? (
-        <p role="status">{error}</p>
+        <>
+          <p role="status">无法读取此消息的工单。</p>
+          <button type="button" onClick={() => setReload((value) => value + 1)}>
+            重试本页工单
+          </button>
+        </>
       ) : data ? (
         <>
           {data.items.length === 0 && <p>此消息还没有可访问的工单。</p>}
@@ -227,12 +226,14 @@ export function LocatedExecutionMessage({
   thread,
   renderDiscussion,
   onSessionExpired,
+  onSourceUnavailable,
   write,
 }: {
   workspace: string;
   channel: string;
   thread?: string;
   renderDiscussion?: (messageID: string) => ReactNode;
+  onSourceUnavailable: () => void;
   write: ExecutionWrite;
   onSessionExpired: () => void;
 }) {
@@ -286,6 +287,7 @@ export function LocatedExecutionMessage({
             channel={channel}
             message={data.id}
             onSessionExpired={onSessionExpired}
+            onSourceUnavailable={onSourceUnavailable}
             write={write}
           />
         </>
@@ -296,6 +298,8 @@ export function LocatedExecutionMessage({
   );
 }
 
+type DiscussionSelection = { id: string; title: string; link?: string };
+
 export function ExecutionDiscussions({
   workspace,
   kind,
@@ -304,6 +308,7 @@ export function ExecutionDiscussions({
   onSessionExpired,
   write,
   onChanged,
+  onUnavailable,
 }: {
   workspace: string;
   kind: "thread" | "ticket";
@@ -312,52 +317,40 @@ export function ExecutionDiscussions({
   onSessionExpired: () => void;
   write: ExecutionWrite;
   onChanged: () => void;
+  onUnavailable: () => void;
 }) {
-  const writeRevision = write.revision;
-  const [after, setAfter] = useState<string>();
-  const [reload, setReload] = useState(0);
   const [choose, setChoose] = useState(false);
-  const [candidateCursor, setCandidateCursor] = useState<string>();
-  const [selected, setSelected] = useState<{
-    id: string;
-    title: string;
-    link?: string;
-  } | null>(null);
+  const [selected, setSelected] = useState<DiscussionSelection | null>(null);
   const load = useCallback(
-    (signal: AbortSignal) => {
-      void reload;
-      void writeRevision;
-      return executionClient.list(workspace, { kind, id }, after, signal);
-    },
-    [workspace, kind, id, after, reload, writeRevision],
+    (after: string | undefined, signal: AbortSignal) =>
+      executionClient.list(workspace, { kind, id }, after, signal),
+    [workspace, kind, id],
   );
-  const candidatesLoad = useCallback(
-    (signal: AbortSignal) =>
-      projectTicketsClient.tickets(workspace, project, candidateCursor, signal),
-    [workspace, project, candidateCursor],
-  );
-  const { data, error } = useExecutionRead(load, onSessionExpired, true, () => {
-    write.clear();
-    setSelected(null);
-    setChoose(false);
+  const {
+    page: data,
+    error,
+    next,
+    previous,
+    hasPrevious,
+    refresh,
+    retry,
+  } = usePage(load, onSessionExpired, {
+    refreshKey: write.revision,
+    refreshOnFocus: false,
+    onUnavailable,
   });
-  const candidates = useExecutionRead(
-    candidatesLoad,
-    onSessionExpired,
-    kind === "thread" && choose && data?.canWrite === true,
-  );
   const targetKind = kind === "thread" ? "ticket" : "thread";
-  const changeRelationPage = (cursor?: string) => {
+  const title = kind === "thread" ? "关联工单" : "执行讨论";
+  const changeRelationPage = (navigate: () => void) => {
     setSelected(null);
     setChoose(false);
-    setAfter(cursor);
+    navigate();
   };
-  const confirm = () => {
-    if (!selected) return;
+  const confirm = (target: DiscussionSelection) => {
     setSelected(null);
     setChoose(false);
     write.start(
-      selected.link
+      target.link
         ? "解除讨论关联"
         : kind === "ticket"
           ? "关联执行讨论"
@@ -366,9 +359,9 @@ export function ExecutionDiscussions({
         try {
           await executionClient.discussion(
             workspace,
-            kind === "ticket" ? id : selected.id,
-            kind === "ticket" ? selected.id : id,
-            selected.link,
+            kind === "ticket" ? id : target.id,
+            kind === "ticket" ? target.id : id,
+            target.link,
             { client_operation_id: operationID, confirmed: true },
             signal,
           );
@@ -382,22 +375,26 @@ export function ExecutionDiscussions({
           throw error;
         }
         if (signal.aborted) return;
-        setSelected(null);
-        setChoose(false);
-        setAfter(undefined);
-        setReload((value) => value + 1);
+        changeRelationPage(refresh);
         onChanged();
       },
     );
   };
   return (
-    <section
-      className="collaboration-panel"
-      aria-label={kind === "thread" ? "关联工单" : "执行讨论"}
-    >
-      <h2>{kind === "thread" ? "关联工单" : "执行讨论"}</h2>
+    <section className="collaboration-panel" aria-label={title}>
+      <h2>{title}</h2>
       {error ? (
-        <p role="status">{error}</p>
+        <>
+          <p role="status">{title}读取失败，请重新读取。</p>
+          <button type="button" onClick={() => changeRelationPage(retry)}>
+            重试本页{title}
+          </button>
+          {hasPrevious && (
+            <button type="button" onClick={() => changeRelationPage(refresh)}>
+              返回关联首页
+            </button>
+          )}
+        </>
       ) : data ? (
         <>
           {data.items.length === 0 && <p>当前没有可访问的关联。</p>}
@@ -426,16 +423,18 @@ export function ExecutionDiscussions({
               </li>
             ))}
           </ul>
+          {hasPrevious && (
+            <button type="button" onClick={() => changeRelationPage(previous)}>
+              上一页关联
+            </button>
+          )}
           {data.nextCursor && (
-            <button
-              type="button"
-              onClick={() => changeRelationPage(data.nextCursor!)}
-            >
+            <button type="button" onClick={() => changeRelationPage(next)}>
               下一页关联
             </button>
           )}
-          {after && (
-            <button type="button" onClick={() => changeRelationPage()}>
+          {hasPrevious && (
+            <button type="button" onClick={() => changeRelationPage(refresh)}>
               返回关联首页
             </button>
           )}
@@ -447,7 +446,6 @@ export function ExecutionDiscussions({
                 aria-expanded={choose}
                 onClick={() => {
                   setSelected(null);
-                  setCandidateCursor(undefined);
                   setChoose((value) => !value);
                 }}
               >
@@ -474,45 +472,14 @@ export function ExecutionDiscussions({
               }}
             />
           )}
-          {choose && candidates.error && (
-            <p role="status">{candidates.error}</p>
-          )}
-          {choose && candidates.data && (
-            <>
-              <ul>
-                {candidates.data.items.map((row) => (
-                  <li key={row.id}>
-                    <button
-                      type="button"
-                      disabled={!!write.pending}
-                      onClick={() =>
-                        setSelected({ id: row.id, title: row.title })
-                      }
-                    >
-                      {row.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {candidates.data.nextCursor && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCandidateCursor(candidates.data!.nextCursor!)
-                  }
-                >
-                  下一页项目工单
-                </button>
-              )}
-              {candidateCursor && (
-                <button
-                  type="button"
-                  onClick={() => setCandidateCursor(undefined)}
-                >
-                  返回项目工单首页
-                </button>
-              )}
-            </>
+          {kind === "thread" && choose && data.canWrite && !write.pending && (
+            <ProjectTicketPicker
+              workspace={workspace}
+              project={project}
+              onSessionExpired={onSessionExpired}
+              onUnavailable={onChanged}
+              onConfirm={confirm}
+            />
           )}
           {selected &&
             kind === "ticket" &&
@@ -525,40 +492,29 @@ export function ExecutionDiscussions({
                 ticket={id}
                 thread={selected}
                 onSessionExpired={onSessionExpired}
-                onConfirm={confirm}
+                onConfirm={() => confirm(selected)}
                 onBack={() => {
                   setSelected(null);
                   setChoose(true);
                 }}
               />
             )}
-          {selected &&
-            (kind === "thread" || selected.link) &&
+          {selected?.link &&
             !write.pending &&
-            (selected.link
-              ? data.items.some(
-                  (row) => row.linkID === selected.link && row.canUnlink,
-                )
-              : data.canWrite) && (
+            data.items.some(
+              (row) => row.linkID === selected.link && row.canUnlink,
+            ) && (
               <div>
-                <p>
-                  {selected.link ? "确认解除" : "确认关联"}“{selected.title}”？
-                </p>
-                <button type="button" onClick={confirm}>
-                  {selected.link ? "确认解除关联" : "确认关联工单"}
+                <p>确认解除“{selected.title}”？</p>
+                <button type="button" onClick={() => confirm(selected)}>
+                  确认解除关联
                 </button>
                 <button type="button" onClick={() => setSelected(null)}>
                   返回
                 </button>
               </div>
             )}
-          <button
-            type="button"
-            onClick={() => {
-              changeRelationPage();
-              setReload((value) => value + 1);
-            }}
-          >
+          <button type="button" onClick={() => changeRelationPage(refresh)}>
             刷新关联
           </button>
         </>
@@ -667,6 +623,7 @@ export function ExecutionReplies({
         channel={channel}
         thread={thread}
         onSessionExpired={onSessionExpired}
+        onSourceUnavailable={onChanged}
         write={messageWrite}
       />
       {error ? (
@@ -687,6 +644,7 @@ export function ExecutionReplies({
                   channel={channel}
                   message={message.id}
                   onSessionExpired={onSessionExpired}
+                  onSourceUnavailable={onChanged}
                   write={messageWrite}
                 />
               </li>

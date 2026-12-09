@@ -4,11 +4,16 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
+import { ciRunTraceClient } from "../nexus-view/ci-run-trace-api";
 import { EnvironmentAuthorizationEditor } from "./EnvironmentAuthorizationEditor";
-import { DeliveryConfigurationPanel } from "./DeliveryConfigurationPanel";
+import {
+  DeliveryConfigurationPanel,
+  StagingEnvironmentPage,
+} from "./DeliveryConfigurationPanel";
 import { configurationClient } from "./configuration-api";
 import type { DeliveryObject } from "./delivery-configuration-api";
 
@@ -144,6 +149,22 @@ it("cleans an archived environment grant and retains the exact observed generati
 });
 it("does not load privileged directories for ordinary members", async () => {
   const c = client();
+  const deployment = {
+    id: "dpl_first",
+    runID: "cir_first",
+    status: "failed" as const,
+    completedAt: "2026-11-29T00:00:00Z",
+  };
+  const history = vi
+    .spyOn(ciRunTraceClient, "environmentDeployments")
+    .mockResolvedValueOnce({ items: [deployment], nextCursor: "next" })
+    .mockResolvedValueOnce({
+      items: [{ ...deployment, id: "dpl_second" }],
+      nextCursor: null,
+    })
+    .mockRejectedValueOnce(
+      new AuthRequestError("当前环境不可读", { status: 404 }),
+    );
   c.read.mockResolvedValue({
     ...environment,
     canManage: false,
@@ -151,27 +172,128 @@ it("does not load privileged directories for ordinary members", async () => {
     canRevoke: false,
   });
   const members = vi.spyOn(configurationClient, "members");
-  render(
-    <DeliveryConfigurationPanel
-      workspaceID="wrk_main"
-      workspaceName="Main"
-      userID="usr_reader"
-      isOwner={false}
-      client={c}
-      onSessionExpired={vi.fn()}
-    />,
-  );
+  const reader = {
+    workspaceID: "wrk_main",
+    workspaceName: "Main",
+    userID: "usr_reader",
+    isOwner: false,
+    client: c,
+    onSessionExpired: vi.fn(),
+  };
+  const home = render(<DeliveryConfigurationPanel {...reader} />);
   fireEvent.click(screen.getByRole("button", { name: "组件、环境与代码库" }));
   fireEvent.change(screen.getByLabelText("交付配置类型"), {
     target: { value: "environment" },
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Stage · stage" }));
+  expect(
+    (await screen.findByRole("link", { name: "Stage · stage" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/workspaces/wrk_main/environments/env_stage");
+  expect(c.read).not.toHaveBeenCalled();
+  home.unmount();
+  render(<StagingEnvironmentPage {...reader} environmentID="env_stage" />);
   await screen.findByText("授权管理由当前 Workspace owner 操作。");
+  const panel = within(screen.getByRole("region", { name: "部署历史" }));
+  expect(
+    (await panel.findByRole("link", { name: "部署 dpl_first" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/workspaces/wrk_main/deployments/dpl_first");
+  expect(
+    panel
+      .getByRole("link", { name: "来源构建 cir_first" })
+      .getAttribute("href"),
+  ).toBe("/workspaces/wrk_main/ci-runs/cir_first");
+  fireEvent.click(panel.getByRole("button", { name: "下一页" }));
+  expect(panel.queryByRole("link", { name: "部署 dpl_first" })).toBeNull();
+  await panel.findByRole("link", { name: "部署 dpl_second" });
+  expect(history.mock.calls[1]?.slice(0, 3)).toEqual([
+    "wrk_main",
+    "env_stage",
+    "next",
+  ]);
+  fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  expect(panel.queryByRole("link", { name: "部署 dpl_second" })).toBeNull();
+  await screen.findByText("当前环境不可读取。");
+  expect(screen.queryByText("Stage")).toBeNull();
+  expect(history.mock.calls[2]?.[2]).toBeUndefined();
   expect(c.authorizations).not.toHaveBeenCalled();
   expect(members).not.toHaveBeenCalled();
   expect(
     screen.queryByRole("button", { name: "创建 staging Environment" }),
   ).toBeNull();
+});
+it("requires a readable staging configuration before showing history or owner controls on a direct visit", async () => {
+  const c = client();
+  const history = vi.spyOn(ciRunTraceClient, "environmentDeployments");
+  c.read
+    .mockResolvedValueOnce({
+      ...environment,
+      category: "production",
+      name: "Other Environment",
+    })
+    .mockRejectedValueOnce(new AuthRequestError("missing", { status: 404 }));
+  render(
+    <StagingEnvironmentPage
+      workspaceID="wrk_main"
+      workspaceName="Main"
+      userID="usr_owner"
+      isOwner
+      environmentID="env_wrong"
+      client={c}
+      onSessionExpired={vi.fn()}
+    />,
+  );
+  await screen.findByText("当前环境不可读取。");
+  fireEvent.click(screen.getByRole("button", { name: "重新读取环境" }));
+  await screen.findByText("当前环境不可读取。");
+  expect(c.read).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Other Environment")).toBeNull();
+  expect(history).not.toHaveBeenCalled();
+  expect(c.authorizations).not.toHaveBeenCalled();
+});
+it("preserves archived history and rechecks authorization controls on return", async () => {
+  const c = client();
+  const archived = { ...environment, status: "archived", canGrant: false };
+  c.read.mockResolvedValueOnce(archived);
+  let finish!: (value: DeliveryObject) => void;
+  c.read.mockImplementationOnce(
+    () =>
+      new Promise<DeliveryObject>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  vi.spyOn(ciRunTraceClient, "environmentDeployments").mockResolvedValue({
+    items: [],
+    nextCursor: null,
+  });
+  vi.spyOn(configurationClient, "members").mockResolvedValue({
+    items: [],
+    nextCursor: null,
+  });
+  render(
+    <StagingEnvironmentPage
+      workspaceID="wrk_main"
+      workspaceName="Main"
+      userID="usr_owner"
+      isOwner
+      environmentID="env_stage"
+      client={c}
+      onSessionExpired={vi.fn()}
+    />,
+  );
+  await screen.findByRole("region", { name: "环境授权管理" });
+  await screen.findByText("此环境暂无可读的部署记录。");
+  fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+  expect(screen.queryByRole("region", { name: "交付对象详情" })).toBeNull();
+  fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  expect(screen.queryByRole("region", { name: "环境授权管理" })).toBeNull();
+  await act(async () =>
+    finish({ ...archived, canManage: false, canRevoke: false }),
+  );
+  await screen.findByRole("region", { name: "部署历史" });
+  expect(screen.queryByRole("region", { name: "环境授权管理" })).toBeNull();
 });
 it("discards late authorization reads when the selected member is unmounted", async () => {
   const c = client();

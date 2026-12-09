@@ -468,8 +468,8 @@ func validDiscoveryAfterID(id, kind string) bool {
 	if kind == ticketTimelineKind {
 		return validScopedID(id, "evt_")
 	}
-	if kind == goldenpath.TraceTicketRunHistory {
-		_, _, err := parseCIRunHistoryBoundary(id)
+	if kind == goldenpath.TraceTicketRunHistory || kind == goldenpath.TraceEnvironmentDeployments {
+		_, _, err := parseTraceTimeBoundary(kind, id)
 		return err == nil
 	}
 	if kind == "management-responsibilities-workspace" {

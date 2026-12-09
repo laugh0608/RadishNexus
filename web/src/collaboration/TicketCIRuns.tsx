@@ -27,6 +27,10 @@ export function TicketCIRuns({
   const [history, setHistory] = useState(false);
   const write = useExecutionWrite({ onSessionExpired });
   const clear = write.clear;
+  const ticketUnavailable = useCallback(() => {
+    clear();
+    onUnavailable();
+  }, [clear, onUnavailable]);
   const [review, setReview] = useState<{
     build: BuildCandidate;
     link?: string;
@@ -35,6 +39,8 @@ export function TicketCIRuns({
   const load = useCallback(
     async (after: string | undefined, signal: AbortSignal) => {
       void revision;
+      setPicking(false);
+      setReview(null);
       try {
         const page = await ciRunTraceClient.ticketRuns(
           workspace,
@@ -42,26 +48,18 @@ export function TicketCIRuns({
           after,
           signal,
         );
-        if (!signal.aborted && !page.canLink) {
-          clear();
-          setPicking(false);
-          setReview(null);
-        }
+        if (!signal.aborted && !page.canLink) clear();
         return page;
       } catch (error) {
         if (
           !signal.aborted &&
           [401, 403, 404].includes(requestStatus(error) ?? 0)
-        ) {
-          clear();
-          setPicking(false);
-          setReview(null);
-          onUnavailable();
-        }
+        )
+          ticketUnavailable();
         throw error;
       }
     },
-    [workspace, ticket, clear, onUnavailable, revision],
+    [workspace, ticket, clear, ticketUnavailable, revision],
   );
   const runs = usePage<
     TicketRun,
@@ -75,7 +73,7 @@ export function TicketCIRuns({
     setPicking(false);
     setReview(null);
     write.start(
-      review.link ? "解除构建关联" : "关联构建",
+      `${review.link ? "解除构建关联" : "关联构建"} · ${review.build.id}`,
       async (operation, signal) => {
         await ciRunTraceClient.write(
           workspace,
@@ -90,7 +88,10 @@ export function TicketCIRuns({
   };
   const canEdit = runs.page?.canLink && !write.pending;
   return (
-    <section className="collaboration-panel" aria-label="关联构建">
+    <section
+      className="collaboration-panel ticket-build-panel"
+      aria-label="关联构建"
+    >
       <h2>关联构建</h2>
       <TraceList
         state={runs}
@@ -159,6 +160,7 @@ export function TicketCIRuns({
           workspace={workspace}
           ticket={ticket}
           onSessionExpired={onSessionExpired}
+          onUnavailable={ticketUnavailable}
         />
       )}
     </section>
@@ -186,7 +188,7 @@ function BuildPicker({
       <button type="button" onClick={() => setComponent(null)}>
         更换组件
       </button>
-      <BuildCandidates
+      <ComponentRunList
         key={component.id}
         workspace={workspace}
         component={component.id}
@@ -213,44 +215,67 @@ function BuildPicker({
   );
 }
 
-function BuildCandidates({
+export function ComponentRunList({
   workspace,
   component,
   onSessionExpired,
   onSelect,
+  onUnavailable,
 }: Omit<Scope, "ticket"> & {
   component: string;
-  onSelect: (build: BuildCandidate) => void;
+  onSelect?: (build: BuildCandidate) => void;
+  onUnavailable?: () => void;
 }) {
   const load = useCallback(
     (after: string | undefined, signal: AbortSignal) =>
       ciRunTraceClient.candidates(workspace, component, after, signal),
     [workspace, component],
   );
-  const runs = usePage(load, onSessionExpired);
+  const runs = usePage(load, onSessionExpired, {
+    onUnavailable,
+    refreshOnRestore: true,
+  });
   return (
-    <TraceList
-      state={runs}
-      empty="该组件暂无可选构建。"
-      row={(run) => (
-        <>
-          <button type="button" onClick={() => onSelect(run)}>
-            选择 {run.id}
-          </button>
-          <BuildDetails build={run} />
-        </>
+    <>
+      {!onSelect && (
+        <button type="button" onClick={runs.refresh}>
+          刷新构建列表
+        </button>
       )}
-    />
+      <TraceList
+        state={runs}
+        empty={
+          onSelect ? "该组件暂无可选构建。" : "该组件暂无可读的已完成构建。"
+        }
+        row={(run) => (
+          <>
+            {onSelect ? (
+              <button type="button" onClick={() => onSelect(run)}>
+                选择 {run.id}
+              </button>
+            ) : (
+              <a href={ciRunPagePath(workspace, run.id)!}>{run.id}</a>
+            )}
+            <BuildDetails build={run} showComponent={!!onSelect} />
+          </>
+        )}
+      />
+    </>
   );
 }
 
-function BuildHistory({ workspace, ticket, onSessionExpired }: Scope) {
+function BuildHistory({
+  workspace,
+  ticket,
+  onSessionExpired,
+  onUnavailable,
+}: Scope & { onUnavailable: () => void }) {
   const load = useCallback(
     (after: string | undefined, signal: AbortSignal) =>
       ciRunTraceClient.history(workspace, ticket, after, signal),
     [workspace, ticket],
   );
-  const history = usePage(load, onSessionExpired);
+  const history = usePage(load, onSessionExpired, { onUnavailable });
   return (
     <section aria-label="构建关联历史">
       <TraceList
@@ -264,6 +289,9 @@ function BuildHistory({ workspace, ticket, onSessionExpired }: Scope) {
               {new Date(event.at).toLocaleString()}
             </time>{" "}
             <span>{event.actor}</span>
+            <div>
+              关联 ID <code>{event.linkID}</code>
+            </div>
           </>
         )}
       />
@@ -271,10 +299,17 @@ function BuildHistory({ workspace, ticket, onSessionExpired }: Scope) {
   );
 }
 
-function BuildDetails({ build }: { build: BuildCandidate }) {
+function BuildDetails({
+  build,
+  showComponent = true,
+}: {
+  build: BuildCandidate;
+  showComponent?: boolean;
+}) {
   return (
     <p>
-      {build.component.name} · {buildStatusLabels[build.status]} ·{" "}
+      {showComponent && `${build.component.name} · `}
+      {buildStatusLabels[build.status]} ·{" "}
       <time dateTime={build.completedAt}>
         {new Date(build.completedAt).toLocaleString()}
       </time>
@@ -286,6 +321,7 @@ export function TraceList<T extends { id: string }>({
   state,
   empty,
   row,
+  retryPage,
 }: {
   state: {
     page?: { items: readonly T[]; nextCursor: string | null };
@@ -297,14 +333,22 @@ export function TraceList<T extends { id: string }>({
   };
   empty: string;
   row: (item: T) => ReactNode;
+  retryPage?: { label: string; retry: () => void };
 }) {
   if (state.error)
     return (
       <>
         <p role="status">{state.error}</p>
-        <button type="button" onClick={state.refresh}>
-          重新读取
-        </button>
+        {retryPage && (
+          <button type="button" onClick={retryPage.retry}>
+            {retryPage.label}
+          </button>
+        )}
+        {(!retryPage || state.hasPrevious) && (
+          <button type="button" onClick={state.refresh}>
+            {retryPage ? "返回本层首页" : "重新读取"}
+          </button>
+        )}
       </>
     );
   if (!state.page) return <p role="status">正在读取…</p>;

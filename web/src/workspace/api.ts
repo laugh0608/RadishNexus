@@ -133,14 +133,19 @@ export function object(
     throw contractError();
   return value as Record<string, unknown>;
 }
+export function validConfigurationID(
+  value: unknown,
+  prefix: string,
+): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 128 &&
+    value.startsWith(prefix) &&
+    /^[A-Za-z0-9_-]+$/u.test(value.slice(prefix.length))
+  );
+}
 export function requireID(value: unknown, prefix: string): string {
-  if (
-    typeof value !== "string" ||
-    value.length > 128 ||
-    !value.startsWith(prefix) ||
-    !/^[A-Za-z0-9_-]+$/u.test(value.slice(prefix.length))
-  )
-    throw contractError();
+  if (!validConfigurationID(value, prefix)) throw contractError();
   return value;
 }
 export function validCursor(value: unknown): value is string {

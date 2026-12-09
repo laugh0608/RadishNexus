@@ -23,7 +23,7 @@ import { ticketStatusLabels } from "./ticket-status";
 import { TicketComponents } from "./TicketComponents";
 import { componentPagePath } from "./ticket-component-api";
 import { projectTicketsPath } from "../workspace/project-tickets-api";
-import { CreateDocument } from "../document/DocumentPage";
+import { useTicketDocumentCreation } from "../document/useTicketDocumentCreation";
 import { documentPath } from "../document/api";
 import {
   useCallback,
@@ -45,6 +45,7 @@ import {
   type CollaborationView,
   type DecisionCurrent,
   type ThreadCurrent,
+  type VisibleEntity,
   type ProposeDecisionOutcome,
   type CreateTicketOutcome,
 } from "./api";
@@ -62,7 +63,7 @@ interface CollaborationPageProps {
 
 type PageState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; message: string; accessLost: boolean }
   | { status: "ready"; view: CollaborationView };
 
 interface PendingProposal {
@@ -90,6 +91,7 @@ function CollaborationPageContent({
   onSessionExpired,
 }: CollaborationPageProps) {
   const [reloadKey, setReloadKey] = useState(0);
+  const [relationsRevision, setRelationsRevision] = useState(0);
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [question, setQuestion] = useState("");
   const [pendingProposal, setPendingProposal] =
@@ -128,11 +130,23 @@ function CollaborationPageContent({
             return;
           }
           if (isExpiredSession(error)) {
-            setState({ status: "error", message: "登录已失效，请重新登录。" });
+            setState({
+              status: "error",
+              message: "登录已失效，请重新登录。",
+              accessLost: true,
+            });
             onSessionExpired();
             return;
           }
-          setState({ status: "error", message: collaborationError(error) });
+          const status =
+            error instanceof CollaborationRequestError
+              ? error.status
+              : undefined;
+          setState({
+            status: "error",
+            message: collaborationError(error),
+            accessLost: status === 403 || status === 404,
+          });
         },
       );
     return () => controller.abort();
@@ -143,11 +157,14 @@ function CollaborationPageContent({
     setState({ status: "loading" });
     setReloadKey((k) => k + 1);
   }, []);
-  const relationUnavailable = useCallback(
-    () =>
-      setState({ status: "error", message: "当前权限已变化，请重新读取。" }),
-    [],
-  );
+  const relationUnavailable = useCallback(() => {
+    activeRead.current?.abort();
+    setState({
+      status: "error",
+      message: "当前权限已变化，请重新读取。",
+      accessLost: true,
+    });
+  }, []);
   useEffect(() => {
     const visible = () => {
       if (document.visibilityState === "visible") relationChanged();
@@ -265,6 +282,23 @@ function CollaborationPageContent({
     onUnavailable: relationUnavailable,
     onSessionExpired,
   });
+  const documentCreation = useTicketDocumentCreation({
+    workspaceID,
+    ticketID: entityID,
+    projectID:
+      entityType === "ticket" && state.status === "ready"
+        ? state.view.current.project.id
+        : undefined,
+    canCreate:
+      state.status === "ready"
+        ? state.view.capabilities?.createDocument === true
+        : undefined,
+    accessLost: state.status === "error" && state.accessLost,
+    onRecheck: relationChanged,
+    onCreated: () => setRelationsRevision((revision) => revision + 1),
+    onUnavailable: relationUnavailable,
+    onSessionExpired,
+  });
   const ticketAssignmentActions = useTicketAssignmentActions({
     workspaceID,
     ticketID: entityID,
@@ -311,7 +345,11 @@ function CollaborationPageContent({
       setPendingProposal(null);
       setProposalResult(null);
       setTicketResult(null);
-      setState({ status: "error", message: error.userMessage });
+      setState({
+        status: "error",
+        message: error.userMessage,
+        accessLost: true,
+      });
       return true;
     }
     return false;
@@ -428,7 +466,11 @@ function CollaborationPageContent({
         entityID={entityID}
         onSessionExpired={onSessionExpired}
         onUnavailable={() =>
-          setState({ status: "error", message: "当前无法访问这个协作对象。" })
+          setState({
+            status: "error",
+            message: "当前无法访问这个协作对象。",
+            accessLost: true,
+          })
         }
       />
       {userID &&
@@ -516,6 +558,7 @@ function CollaborationPageContent({
               onSessionExpired={onSessionExpired}
               write={discussionWrite}
               onChanged={relationChanged}
+              onUnavailable={relationUnavailable}
             />
           )}
           {isThreadCurrent(current) && current.originChannel && (
@@ -579,6 +622,7 @@ function CollaborationPageContent({
             )}
             <PagedRelationList
               client={client}
+              refreshKey={relationsRevision}
               workspaceID={workspaceID}
               entityType={entityType}
               entityID={entityID}
@@ -602,6 +646,7 @@ function CollaborationPageContent({
             {entityType === "ticket" ? (
               <TicketHistory
                 client={client}
+                sourceMessage={sourceMessage}
                 workspaceID={workspaceID}
                 ticketID={entityID}
                 onSessionExpired={onSessionExpired}
@@ -690,18 +735,7 @@ function CollaborationPageContent({
                 onUnavailable={relationUnavailable}
                 onChanged={relationChanged}
               />
-              <CreateDocument
-                workspaceID={workspaceID}
-                ticketID={entityID}
-                projectID={current.project.id}
-                onSessionExpired={onSessionExpired}
-                onRevoked={() =>
-                  setState({
-                    status: "error",
-                    message: "当前权限已变化，请重新读取。",
-                  })
-                }
-              />
+              {documentCreation}
             </div>
           )}
           {actionError === null ? null : (
@@ -748,6 +782,7 @@ function CollaborationPageContent({
 
 function PagedRelationList({
   client,
+  refreshKey,
   workspaceID,
   entityType,
   entityID,
@@ -755,6 +790,7 @@ function PagedRelationList({
   onUnavailable,
 }: {
   client: CollaborationClient;
+  refreshKey: number;
   workspaceID: string;
   entityType: CollaborationEntityType;
   entityID: string;
@@ -762,26 +798,16 @@ function PagedRelationList({
   onUnavailable: () => void;
 }) {
   const load = useCallback(
-    async (after: string | undefined, signal: AbortSignal) => {
-      try {
-        return await client.loadRelations(
-          workspaceID,
-          entityType,
-          entityID,
-          after,
-          signal,
-        );
-      } catch (error) {
-        if (!signal.aborted && requestStatus(error) === 404) onUnavailable();
-        throw error;
-      }
-    },
-    [client, workspaceID, entityType, entityID, onUnavailable],
+    (after: string | undefined, signal: AbortSignal) =>
+      client.loadRelations(workspaceID, entityType, entityID, after, signal),
+    [client, workspaceID, entityType, entityID],
   );
-  const { page, error, refresh, next, previous, hasPrevious } = usePage(
+  const { page, error, refresh, retry, next, previous, hasPrevious } = usePage(
     load,
     onSessionExpired,
     {
+      refreshKey,
+      onUnavailable,
       refreshOnFocus: false,
       restartOnCursorConflict: true,
     },
@@ -791,8 +817,8 @@ function PagedRelationList({
       {error ? (
         <>
           <p role="status">关联读取失败，请重新读取。</p>
-          <button type="button" onClick={refresh}>
-            重新读取关联
+          <button type="button" onClick={retry}>
+            重试本页关联
           </button>
         </>
       ) : page ? (
@@ -939,12 +965,14 @@ function TicketHistory({
   client,
   workspaceID,
   ticketID,
+  sourceMessage,
   onSessionExpired,
   onUnavailable,
 }: {
   client: CollaborationClient;
   workspaceID: string;
   ticketID: string;
+  sourceMessage: CollaborationView["sourceMessage"];
   onSessionExpired: () => void;
   onUnavailable: () => void;
 }) {
@@ -968,7 +996,7 @@ function TicketHistory({
     },
     [client, workspaceID, ticketID, onUnavailable],
   );
-  const { page, error, next, hasPrevious, refresh, retry } = usePage(
+  const { page, error, next, previous, hasPrevious, refresh, retry } = usePage(
     load,
     onSessionExpired,
     { refreshOnFocus: false, restartOnCursorConflict: true },
@@ -985,11 +1013,20 @@ function TicketHistory({
   if (!page) return <p role="status">正在读取工单历史…</p>;
   return (
     <>
-      <TimelineList workspaceID={workspaceID} timeline={page.items} />
+      <TimelineList
+        workspaceID={workspaceID}
+        timeline={page.items}
+        sourceMessage={sourceMessage}
+      />
       {hasPrevious && (
-        <button type="button" onClick={refresh}>
-          返回最新历史
-        </button>
+        <>
+          <button type="button" onClick={previous}>
+            较新一页
+          </button>
+          <button type="button" onClick={refresh}>
+            返回最新历史
+          </button>
+        </>
       )}
       {page.nextCursor && (
         <button type="button" onClick={next}>
@@ -1003,9 +1040,11 @@ function TicketHistory({
 function TimelineList({
   workspaceID,
   timeline,
+  sourceMessage,
 }: {
   workspaceID: string;
   timeline: readonly CollaborationTimelineItem[];
+  sourceMessage?: CollaborationView["sourceMessage"];
 }) {
   if (timeline.length === 0) {
     return (
@@ -1049,17 +1088,22 @@ function TimelineList({
                           ? `${item.supersession.side === "superseded" ? "已被替代" : "替代了旧结论"}（版本 ${item.supersession.fromRevision} → ${item.supersession.toRevision}）`
                           : item.status}
           </span>
-          <SubjectSummary subjects={item.subjects} />
-          {item.subjects.map((subject) =>
-            subject.visibility === "readable" &&
-            subject.entity.ref.type === "component" ? (
-              <a
-                key={subject.entity.ref.id}
-                href={componentPagePath(workspaceID, subject.entity.ref.id)}
-              >
-                打开组件 {subject.entity.title}
-              </a>
-            ) : null,
+          {item.subjects.map((subject, index) =>
+            subject.visibility === "restricted" ? (
+              <p key={index}>受限对象 {index + 1}</p>
+            ) : (
+              <p key={subject.entity.ref.id}>
+                <ActivitySubject
+                  workspaceID={workspaceID}
+                  entity={subject.entity}
+                  sourceMessage={
+                    item.activityType === "ticket.created"
+                      ? sourceMessage
+                      : undefined
+                  }
+                />
+              </p>
+            ),
           )}
         </li>
       ))}
@@ -1067,25 +1111,34 @@ function TimelineList({
   );
 }
 
-function SubjectSummary({
-  subjects,
+function ActivitySubject({
+  workspaceID,
+  entity: { ref, title },
+  sourceMessage,
 }: {
-  subjects: CollaborationTimelineItem["subjects"];
+  workspaceID: string;
+  entity: VisibleEntity;
+  sourceMessage?: CollaborationView["sourceMessage"];
 }) {
-  if (subjects.length === 0) {
-    return null;
+  if (ref.type === "message" && sourceMessage?.messageID === ref.id) {
+    const href = executionMessageLink(workspaceID, sourceMessage);
+    if (href) return <a href={href}>打开原消息</a>;
   }
-  return (
-    <p>
-      {subjects
-        .map((subject, index) =>
-          subject.visibility === "restricted"
-            ? `受限对象 ${index + 1}`
-            : subject.entity.title,
-        )
-        .join(" · ")}
-    </p>
-  );
+  if (ref.type === "component") {
+    return (
+      <a href={componentPagePath(workspaceID, ref.id)}>打开组件 {title}</a>
+    );
+  }
+  if (ref.type === "thread" || ref.type === "decision") {
+    const href = collaborationPagePath(workspaceID, ref.type, ref.id);
+    if (href)
+      return (
+        <a href={href}>
+          打开{ref.type === "thread" ? "讨论" : "决策"} {title}
+        </a>
+      );
+  }
+  return title;
 }
 
 function CreatedObjectLink({

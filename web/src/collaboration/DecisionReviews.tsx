@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   CollaborationRequestError,
   collaborationLocation,
@@ -12,16 +6,11 @@ import {
   validReviewReason,
   type CollaborationClient,
   type DecisionCurrent,
-  type DecisionReviewPage,
   type ReviewConclusion,
   type ReviewDecisionInput,
 } from "./api";
+import { DecisionReviewHistory } from "./DecisionReviewHistory";
 import { ProjectThreadPicker } from "./ProjectThreadPicker";
-
-const conclusionLabels: Record<ReviewConclusion, string> = {
-  still_applicable: "仍适用",
-  reconsider: "需重新评估",
-};
 
 interface Options {
   workspaceID: string;
@@ -50,58 +39,6 @@ export function useDecisionReviews({
   onUnavailable,
   onSessionExpired,
 }: Options) {
-  const decisionID = current?.ref.id;
-  const [page, setPage] = useState<DecisionReviewPage | null>(null);
-  const [cursorPage, setCursorPage] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [historyCurrent, setHistoryCurrent] = useState(current);
-  const historyRead = useRef<AbortController | null>(null);
-
-  if (historyCurrent !== current) {
-    setHistoryCurrent(current);
-    setPage(null);
-    setHistoryError(null);
-    setCursorPage(false);
-  }
-
-  const loadPage = useCallback(
-    (id: string, cursor: string | null, controller: AbortController) => {
-      void client
-        .loadDecisionReviews(workspaceID, id, cursor, controller.signal)
-        .then(
-          (data) => {
-            if (!controller.signal.aborted) setPage(data);
-          },
-          (error: unknown) => {
-            if (controller.signal.aborted) return;
-            if (
-              error instanceof CollaborationRequestError &&
-              error.status === 401
-            ) {
-              onUnavailable();
-              onSessionExpired();
-            } else if (
-              error instanceof CollaborationRequestError &&
-              error.status === 404
-            ) {
-              onUnavailable();
-            } else {
-              setHistoryError("无法读取复核历史，请重新读取。");
-            }
-          },
-        );
-    },
-    [client, onSessionExpired, onUnavailable, workspaceID],
-  );
-
-  useEffect(() => {
-    if (!decisionID) return;
-    const controller = new AbortController();
-    historyRead.current = controller;
-    loadPage(decisionID, null, controller);
-    return () => historyRead.current?.abort();
-  }, [current, decisionID, loadPage]);
-
   const [open, setOpen] = useState(false);
   const [conclusion, setConclusion] = useState<ReviewConclusion | "">("");
   const [reason, setReason] = useState("");
@@ -293,100 +230,16 @@ export function useDecisionReviews({
     }
   }
 
-  const readPage = (cursor: string | null) => {
-    if (!decisionID) return;
-    historyRead.current?.abort();
-    const controller = new AbortController();
-    historyRead.current = controller;
-    setPage(null);
-    setHistoryError(null);
-    setCursorPage(cursor !== null);
-    loadPage(decisionID, cursor, controller);
-  };
-
   return {
-    history: (
-      <section
-        className="collaboration-panel"
-        aria-labelledby="decision-reviews"
-      >
-        <h2 id="decision-reviews">复核历史</h2>
-        {historyError ? (
-          <>
-            <p role="alert">{historyError}</p>
-            <button type="button" onClick={() => readPage(null)}>
-              重新读取复核历史
-            </button>
-          </>
-        ) : page === null ? (
-          <p role="status">正在读取复核历史…</p>
-        ) : page.items.length === 0 ? (
-          <p>暂无可读复核记录。</p>
-        ) : (
-          <ol className="collaboration-timeline-list">
-            {page.items.map((record) => (
-              <li key={record.eventID}>
-                <strong>
-                  {conclusionLabels[record.conclusion]} · 版本{" "}
-                  {record.decisionRevision}
-                </strong>
-                <p>{record.reason}</p>
-                <p>
-                  <code>{record.actor.id}</code>
-                  {" · "}
-                  <time dateTime={record.occurredAt}>
-                    {new Date(record.occurredAt).toLocaleString()}
-                  </time>
-                  {record.imported ? " · 导入历史" : ""}
-                </p>
-                <ul>
-                  {record.originalEvidence.map((ref) => (
-                    <li key={ref.id}>
-                      <a
-                        href={
-                          collaborationPagePath(
-                            workspaceID,
-                            "thread",
-                            ref.id,
-                          ) ?? undefined
-                        }
-                      >
-                        原讨论
-                      </a>
-                    </li>
-                  ))}
-                  {record.additionalEvidence && (
-                    <li>
-                      <a
-                        href={
-                          collaborationPagePath(
-                            workspaceID,
-                            "thread",
-                            record.additionalEvidence.id,
-                          ) ?? undefined
-                        }
-                      >
-                        补充讨论
-                      </a>
-                    </li>
-                  )}
-                </ul>
-              </li>
-            ))}
-          </ol>
-        )}
-        {page?.nextAfter && (
-          <button type="button" onClick={() => readPage(page.nextAfter)}>
-            查看更早的复核
-          </button>
-        )}
-        {cursorPage && page && (
-          <button type="button" onClick={() => readPage(null)}>
-            返回最新复核
-          </button>
-        )}
-      </section>
-    ),
+    history: current ? (
+      <DecisionReviewHistory
+        workspaceID={workspaceID}
+        decisionID={current.ref.id}
+        client={client}
+        onUnavailable={onUnavailable}
+        onSessionExpired={onSessionExpired}
+      />
+    ) : null,
     action: (
       <>
         {error && (

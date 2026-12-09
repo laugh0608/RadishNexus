@@ -183,6 +183,7 @@ export interface CollaborationView<
   capabilities?:
     | {
         changeStatus: boolean;
+        createDocument?: boolean;
         accept?: never;
         reject?: never;
         createTicket?: never;
@@ -200,6 +201,7 @@ export interface CollaborationView<
         review: boolean;
         retryTicketCreation: boolean;
         changeStatus?: never;
+        createDocument?: never;
       };
   relations: readonly CollaborationRelation[];
   timeline: readonly CollaborationTimelineItem[];
@@ -504,7 +506,7 @@ async function loadView(
   if (mode !== "full") parameters.push("relations=summary");
   if (mode === "ticket-page") {
     if (entityType !== "ticket") throw new TypeError("Expected Ticket");
-    parameters.push("timeline=separate");
+    parameters.push("timeline=separate", "capabilities=document");
   }
   const suffix = parameters.length ? `?${parameters.join("&")}` : "";
   const response = await collaborationFetch(
@@ -1183,9 +1185,11 @@ export function parseCollaborationView(
   if (expectedType === "ticket") {
     const cap = exactRecord(data.capabilities, "response.data.capabilities", [
       "change_status",
+      ...(mode === "ticket-page" ? ["create_document"] : []),
     ]);
     if (
       typeof cap.change_status !== "boolean" ||
+      (mode === "ticket-page" && typeof cap.create_document !== "boolean") ||
       (cap.change_status &&
         "statusRevision" in current &&
         current.statusRevision === maxTicketStatusRevision)
@@ -1195,7 +1199,12 @@ export function parseCollaborationView(
       current,
       relations,
       timeline,
-      capabilities: { changeStatus: cap.change_status },
+      capabilities: {
+        changeStatus: cap.change_status,
+        ...(typeof cap.create_document === "boolean"
+          ? { createDocument: cap.create_document }
+          : {}),
+      },
       ...(hasSource ? { sourceMessage } : {}),
     };
   }
