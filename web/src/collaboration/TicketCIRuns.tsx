@@ -237,13 +237,14 @@ export function ComponentRunList({
   });
   return (
     <>
-      {!onSelect && (
+      {!onSelect && !runs.error && (
         <button type="button" onClick={runs.refresh}>
           刷新构建列表
         </button>
       )}
       <TraceList
         state={runs}
+        retryPage={{ label: "重试本页构建", retry: runs.retry }}
         empty={
           onSelect ? "该组件暂无可选构建。" : "该组件暂无可读的已完成构建。"
         }
