@@ -4,7 +4,12 @@ import { RepositoryCIRuns } from "./RepositoryCIRuns";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AuthRequestError } from "../auth/api";
 import { useAction, usePage, useDetailRefresh } from "./configuration-hooks";
-import { Field, Feedback, PageControls } from "./configuration-ui";
+import {
+  Field,
+  Feedback,
+  PageControls,
+  PageReadError,
+} from "./configuration-ui";
 import type { DeliveryObject } from "./delivery-configuration-api";
 import {
   repositoryConfigurationClient,
@@ -315,9 +320,14 @@ function RepositoryComponents(
   return (
     <section aria-label="使用此仓库的组件">
       <h5>使用此仓库的组件</h5>
-      <PageControls page={page} />
+      {!page.error && <PageControls page={page} />}
       {page.error ? (
-        <p role="alert">{page.error}</p>
+        <PageReadError
+          message={page.error}
+          retryLabel="重试本页关联组件"
+          onRetry={page.retry}
+          onReturnToFirstPage={page.hasPrevious ? page.refresh : undefined}
+        />
       ) : !page.page ? (
         <p role="status">正在读取关联…</p>
       ) : page.page.items.length === 0 ? (
@@ -338,25 +348,25 @@ function RepositoryComponents(
           ))}
         </ul>
       )}
-      {removing &&
-      props.isOwner &&
-      !page.error &&
-      currentLink?.canUnlink !== false ? (
-        <div hidden={!page.page}>
-          <UnlinkRepository
-            {...props}
-            key={removing.linkID}
-            componentID={removing.target.id}
-            componentName={removing.target.name}
-            repositoryName={repository.name}
-            linkID={removing.linkID}
-            onCancel={() => setRemoving(null)}
-            onChanged={() => {
-              setRemoving(null);
-              page.refresh();
-            }}
-          />
-        </div>
+      {removing && props.isOwner ? (
+        <UnlinkRepository
+          {...props}
+          key={removing.linkID}
+          componentID={removing.target.id}
+          componentName={removing.target.name}
+          repositoryName={repository.name}
+          linkID={removing.linkID}
+          canConfirm={
+            currentLink?.canUnlink === true &&
+            currentLink.linkID === removing.linkID
+          }
+          canRetry={!!page.page && currentLink?.canUnlink !== false}
+          onCancel={() => setRemoving(null)}
+          onChanged={() => {
+            setRemoving(null);
+            page.refresh();
+          }}
+        />
       ) : null}
     </section>
   );
@@ -552,6 +562,8 @@ function UnlinkRepository(
     componentName: string;
     repositoryName: string;
     linkID: string;
+    canConfirm?: boolean;
+    canRetry?: boolean;
     onChanged: () => void;
     onCancel: () => void;
     onUnavailable: () => void;
@@ -559,6 +571,9 @@ function UnlinkRepository(
 ) {
   const [confirmed, setConfirmed] = useState(false);
   const action = useAction(props.onSessionExpired, props.onUnavailable);
+  // A new confirmation needs the current link. An uncertain retry keeps its original link ID.
+  const canSubmit = action.uncertain ? props.canRetry : props.canConfirm;
+  if (canSubmit === false) return null;
   return (
     <form
       aria-label={`解除 ${props.repositoryName} 关联`}

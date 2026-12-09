@@ -33,6 +33,34 @@ export function PageControls({
     </div>
   );
 }
+export function PageReadError({
+  message,
+  retryLabel,
+  onRetry,
+  onReturnToFirstPage,
+}: {
+  message: string;
+  retryLabel: string;
+  onRetry: () => void;
+  onReturnToFirstPage?: () => void;
+}) {
+  return (
+    <>
+      <p role="alert">{message}</p>
+      <div className="configuration-actions">
+        <button type="button" onClick={onRetry}>
+          {retryLabel}
+        </button>
+        {onReturnToFirstPage && (
+          <button type="button" onClick={onReturnToFirstPage}>
+            返回本层首页
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function Feedback({
   busy,
   message,

@@ -364,6 +364,170 @@ it("retries the same repository build page with matching revisions and clears re
   ]);
 });
 
+it("recovers the related component page without moving the source build list and clears denied access", async () => {
+  const c = client();
+  const firstRow = {
+    id: component.id,
+    linkID: "lnk_first",
+    target: component,
+    canUnlink: false,
+  };
+  const secondRow = {
+    id: "cmp_second",
+    linkID: "lnk_second",
+    target: { ...component, id: "cmp_second", name: "Second", key: "second" },
+    canUnlink: false,
+  };
+  const first = { items: [firstRow], nextCursor: "component-next" };
+  const temporary = new AuthRequestError("组件列表暂时无法读取", {
+    status: 503,
+  });
+  c.repositoryComponents
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockResolvedValueOnce({ items: [secondRow], nextCursor: null })
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockRejectedValueOnce(new AuthRequestError("无权读取", { status: 404 }));
+  const sourceRun = {
+    id: "cir_first",
+    status: "succeeded" as const,
+    completedAt: "2026-11-29T00:00:00Z",
+    revision: { algorithm: "sha1" as const, oid: "a".repeat(40) },
+  };
+  const runs = vi
+    .spyOn(sourceRuns, "loadRepositoryCIRuns")
+    .mockResolvedValueOnce({ items: [sourceRun], nextCursor: "build-next" })
+    .mockResolvedValueOnce({
+      items: [{ ...sourceRun, id: "cir_second" }],
+      nextCursor: null,
+    });
+  render(
+    <RepositoryPage
+      {...context(c)}
+      isOwner={false}
+      repositoryID={repository.id}
+    />,
+  );
+  const panel = within(
+    await screen.findByRole("region", { name: "使用此仓库的组件" }),
+  );
+  const builds = within(screen.getByRole("region", { name: "来源构建" }));
+  await builds.findByRole("link", { name: "查看构建 cir_first" });
+  fireEvent.click(builds.getByRole("button", { name: "下一页" }));
+  await builds.findByRole("link", { name: "查看构建 cir_second" });
+  const failSecondPage = async () => {
+    fireEvent.click(panel.getByRole("button", { name: "下一页" }));
+    await panel.findByText("组件列表暂时无法读取");
+  };
+  const retry = async () =>
+    fireEvent.click(
+      await panel.findByRole("button", { name: "重试本页关联组件" }),
+    );
+  await failSecondPage();
+  expect(
+    builds.getByRole("link", { name: "查看构建 cir_second" }),
+  ).toBeTruthy();
+  await retry();
+  expect(
+    (await panel.findByRole("link", { name: "Second · second" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/workspaces/wrk_main/components/cmp_second");
+  expect(runs.mock.calls.map(([, , after]) => after)).toEqual([
+    undefined,
+    "build-next",
+  ]);
+  fireEvent.click(panel.getByRole("button", { name: "上一页" }));
+  await panel.findByRole("link", { name: "Service · service" });
+  await failSecondPage();
+  fireEvent.click(panel.getByRole("button", { name: "返回本层首页" }));
+  await panel.findByRole("link", { name: "Service · service" });
+
+  await failSecondPage();
+  await retry();
+  await screen.findByText("当前代码库不可读取，请检查工作区与访问权限。");
+  expect(screen.queryByRole("region", { name: "使用此仓库的组件" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "来源构建" })).toBeNull();
+  expect(c.repositoryComponents.mock.calls.map(([, , after]) => after)).toEqual(
+    [
+      undefined,
+      "component-next",
+      "component-next",
+      undefined,
+      "component-next",
+      undefined,
+      "component-next",
+      "component-next",
+    ],
+  );
+  expect(c.unlink).not.toHaveBeenCalled();
+});
+
+it("preserves the exact submitted unlink through a failed read and requires fresh confirmation for a new link", async () => {
+  const c = client();
+  const row = {
+    id: component.id,
+    linkID: "lnk_first",
+    target: component,
+    canUnlink: true,
+  };
+  c.repositoryComponents.mockResolvedValue({ items: [row], nextCursor: null });
+  c.unlink.mockRejectedValueOnce(new AuthRequestError("解除结果未知"));
+  vi.spyOn(sourceRuns, "loadRepositoryCIRuns").mockResolvedValue({
+    items: [],
+    nextCursor: null,
+  });
+  render(<RepositoryPage {...context(c)} repositoryID={repository.id} />);
+  const panel = within(
+    await screen.findByRole("region", { name: "使用此仓库的组件" }),
+  );
+  const openUnlink = async () =>
+    fireEvent.click(await panel.findByRole("button", { name: "解除关联" }));
+  await openUnlink();
+  fireEvent.click(panel.getByLabelText("确认解除这一条关联"));
+  fireEvent.click(panel.getByRole("button", { name: "确认解除" }));
+  await panel.findByText("解除结果未知");
+
+  const refreshWithReplacement = async (linkID: string) => {
+    c.repositoryComponents
+      .mockRejectedValueOnce(
+        new AuthRequestError("组件列表暂时无法读取", { status: 503 }),
+      )
+      .mockResolvedValue({ items: [{ ...row, linkID }], nextCursor: null });
+    fireEvent.click(panel.getByRole("button", { name: "刷新" }));
+    await panel.findByText("组件列表暂时无法读取");
+    expect(panel.queryByRole("form")).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "重试本页关联组件" }));
+    await panel.findByRole("link", { name: "Service · service" });
+  };
+  await refreshWithReplacement("lnk_second");
+  expect(c.unlink).toHaveBeenCalledOnce();
+  fireEvent.click(await panel.findByRole("button", { name: "重试原解除请求" }));
+  await waitFor(() =>
+    expect(panel.queryByRole("button", { name: "重试原解除请求" })).toBeNull(),
+  );
+  await panel.findByRole("link", { name: "Service · service" });
+  expect(c.unlink.mock.calls[1]).toEqual(c.unlink.mock.calls[0]);
+  expect(c.unlink.mock.calls[1]![2]).toBe("lnk_first");
+
+  await openUnlink();
+  fireEvent.click(panel.getByLabelText("确认解除这一条关联"));
+  await refreshWithReplacement("lnk_third");
+  expect(panel.queryByRole("button", { name: "确认解除" })).toBeNull();
+  expect(c.unlink).toHaveBeenCalledTimes(2);
+  await openUnlink();
+  expect(
+    panel.getByRole<HTMLButtonElement>("button", { name: "确认解除" }).disabled,
+  ).toBe(true);
+  fireEvent.click(panel.getByLabelText("确认解除这一条关联"));
+  fireEvent.click(panel.getByRole("button", { name: "确认解除" }));
+  await waitFor(() => expect(c.unlink).toHaveBeenCalledTimes(3));
+  expect(c.unlink.mock.calls[2]![2]).toBe("lnk_third");
+});
+
 it("rechecks both lists on detail refresh and retries only the original unlink", async () => {
   const c = client(),
     props = context(c);
