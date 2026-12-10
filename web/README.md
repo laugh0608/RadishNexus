@@ -40,7 +40,7 @@ npm run dev
 - 登录使用私有邮箱与密码，展示名独立；凭据只保留在受控表单和当前同源请求体，不写入 URL、浏览器 storage 或自建 Cookie。Session token 只由服务端 `HttpOnly` Cookie 承载；登出从可读 CSRF Cookie 构造正式请求。
 - `/account` 展示服务端返回的登录方式，提供 owner 创建邀请与当前用户接受邀请；未登录用户可在首页兑换邀请并创建本地账户。邀请码不写入 URL 或 Web Storage，不自动授予 Project 角色或受限 Channel 成员资格。Radish 登录按 capability 隐藏，真实 provider 当前未装配；精确身份合同见 [ADR-0023](../docs/adr/0023-local-account-and-radish-oidc-login.md)。
 - Workspace 选择来自 Session context，但不写入 Session 或授予权限；canonical 业务请求仍按路径 Workspace 重新验证 current membership。
-- 首页可浏览 Project 和 Channel。进入 Project 后可查找工单、按状态筛选决策或翻阅文档列表，进入频道后可分页浏览可读讨论。已有 staging 部署可从环境历史或相应 CI Run 打开。次级 ID 工具支持 `dpl_`、`cir_`、`chn_`、`thr_`、`dec_` 和 `tkt_`。
+- 首页可浏览 Project 和 Channel。两个列表均可重试失败页，后续页也可返回各自的首页。频道列表恢复期间保留选中的项目，项目失权时清除选择并重读可读项目目录。进入 Project 后可查找工单、按状态筛选决策或翻阅文档列表，进入频道后可分页浏览可读讨论。已有 staging 部署可从环境历史或相应 CI Run 打开。次级 ID 工具支持 `dpl_`、`cir_`、`chn_`、`thr_`、`dec_` 和 `tkt_`。[项目与频道分页恢复验收](../docs/status/reviews/2026-12-10-workspace-discovery-page-retry.md)
 - canonical Deployment 页面只调用同源 `/api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view`，使用 `credentials: same-origin`、`cache: no-store`、显式公开 DTO 和运行时校验；未知形状不会被当成成功页面。
 - canonical Channel 页面用原生 EventSource 调用 ADR-0020 的同源 SSE，并继续用 ADR-0018 的三个短请求读写：先等待 `ready`，再读取 canonical history；history 期间的 `message.created` 先缓冲，完成后按 Message ID 去重合并。发送失败时为未修改正文保留同一 `client_operation_id`，`200` 精确重试不会追加重复 Message。
 - 频道历史中可以从原消息「查看讨论」，刷新或重新进入后按当前权限取回标题和详情链接。未创建和当前不可读显示同一空态。频道回复上的「打开所属讨论」直接进入这条回复所在的 Thread；「查看此回复发起的讨论」按需查找以它为来源的另一个 Thread。浏览器从前进后退缓存恢复频道时会重新读取可见历史。[ADR-0060](../docs/adr/0060-message-started-thread-lookup.md)

@@ -13,10 +13,11 @@ import { AuthRequestError } from "../auth/api";
 import { channelPagePath } from "../channel/api";
 import type { DiscoveryClient, DiscoveryItem, DiscoveryPage } from "./api";
 import { ConfigurationLauncher } from "./ConfigurationPanel";
+import { PageReadError } from "./configuration-ui";
 
 type PageState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; message: string; unavailable: boolean }
   | { status: "ready"; page: DiscoveryPage };
 
 export function ProjectBrowser({
@@ -218,6 +219,7 @@ function DiscoveryList({
   const [revision, setRevision] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);
   const cursor = cursors[cursors.length - 1];
+  const listName = label === "项目" ? "项目" : "频道";
   useEffect(() => {
     const controller = new AbortController();
     activeRequest.current = controller;
@@ -231,16 +233,15 @@ function DiscoveryList({
           onSessionExpired();
           return;
         }
-        if (
-          error instanceof AuthRequestError &&
-          error.status === 404 &&
-          onUnavailable
-        ) {
+        const unavailable =
+          error instanceof AuthRequestError && error.status === 404;
+        if (unavailable && onUnavailable) {
           onUnavailable();
           return;
         }
         setState({
           status: "error",
+          unavailable,
           message:
             error instanceof AuthRequestError
               ? error.userMessage
@@ -257,24 +258,27 @@ function DiscoveryList({
     setCursors(next);
     setRevision((value) => value + 1);
   };
+  const firstPage = () => changePage([undefined]);
   return (
     <section className="discovery-list" aria-label={label}>
       <h3>{label}</h3>
       {state.status === "loading" ? (
         <p role="status">正在加载{label}…</p>
       ) : state.status === "error" ? (
-        <div>
-          <p role="alert">{state.message}</p>
-          <button type="button" onClick={() => changePage([undefined])}>
-            重新加载{label}
-          </button>
-        </div>
+        <PageReadError
+          message={state.message}
+          retryLabel={
+            state.unavailable ? `重新加载${listName}` : `重试本页${listName}`
+          }
+          onRetry={state.unavailable ? firstPage : () => changePage(cursors)}
+          onReturnToFirstPage={
+            !state.unavailable && cursors.length > 1 ? firstPage : undefined
+          }
+        />
       ) : (
         <>
           {state.page.items.length === 0 ? (
-            <p className="discovery-empty">
-              当前没有可访问的{label === "项目" ? "项目" : "频道"}。
-            </p>
+            <p className="discovery-empty">当前没有可访问的{listName}。</p>
           ) : (
             <ul>
               {state.page.items.map((item) => (
@@ -288,7 +292,7 @@ function DiscoveryList({
               disabled={cursors.length === 1}
               onClick={() => changePage(cursors.slice(0, -1))}
             >
-              上一页{label === "项目" ? "项目" : "频道"}
+              上一页{listName}
             </button>
             <span>第 {cursors.length} 页</span>
             <button
@@ -299,7 +303,7 @@ function DiscoveryList({
                   changePage([...cursors, state.page.nextCursor]);
               }}
             >
-              下一页{label === "项目" ? "项目" : "频道"}
+              下一页{listName}
             </button>
           </div>
         </>

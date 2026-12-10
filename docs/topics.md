@@ -15,6 +15,7 @@
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
 | [本地身份与未来 OIDC：ADR-0023](adr/0023-local-account-and-radish-oidc-login.md) | M1；本地与真实 provider / Radish 联调分别验收 | 全部产品入口 |
+| [工作台项目与频道发现：ADR-0025](adr/0025-project-and-channel-discovery.md) | M1，按当前权限分页发现项目与频道，两层分别恢复失败页。[分页恢复与撤权验收](status/reviews/2026-12-10-workspace-discovery-page-retry.md) | 工作台、频道入口 |
 | [基础配置：ADR-0026](adr/0026-foundation-configuration-and-membership.md)、[首次初始化：ADR-0027](adr/0027-first-visit-administrator-setup.md) | M0.5 / M1；各合同的初始化、权限与失败恢复矩阵 | 工作台、部署 |
 | [账户恢复：ADR-0041](adr/0041-controlled-local-account-recovery.md)、[owner 交接：ADR-0042](adr/0042-workspace-owner-handoff.md) | 原 CLI / 管理切片与审计 / receipt；[恢复证据](status/reviews/2026-10-18-controlled-account-recovery.md)、[交接证据](status/reviews/2026-10-18-workspace-owner-handoff.md) | 运维、历史访问 |
 | [成员生命周期与管理交接：ADR-0045](adr/0045-membership-lifecycle-and-management-handoff.md) | G01–G22 沿原合同及[实际记录](status/reviews/2026-10-24-membership-lifecycle.md) | Ticket 资格、私密对象与上下文导入 |

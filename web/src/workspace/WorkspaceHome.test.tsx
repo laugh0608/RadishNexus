@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AuthRequestError, type SessionContext } from "../auth/api";
@@ -197,27 +198,163 @@ describe("Workspace discovery", () => {
     await screen.findByText("当前没有可访问的项目。");
   });
 
-  it("refreshes parent discovery if the selected project becomes inaccessible", async () => {
+  it.each([
+    {
+      action: "重试本页项目",
+      after: "project-next",
+      title: "第二页项目",
+      pageNumber: 2,
+    },
+    {
+      action: "返回本层首页",
+      after: undefined,
+      title: project.title,
+      pageNumber: 1,
+    },
+  ])(
+    "recovers the project directory with $action",
+    async ({ action, after, title, pageNumber }) => {
+      const first = page([project], "project-next");
+      const projects = vi
+        .fn()
+        .mockResolvedValueOnce(first)
+        .mockRejectedValueOnce(
+          new AuthRequestError("暂时读取失败", { status: 503 }),
+        )
+        .mockResolvedValueOnce(
+          after ? page([{ ...project, id: "prj_second", title }]) : first,
+        );
+      const api = client({ projects });
+      render(
+        <WorkspaceHome
+          session={session}
+          client={api}
+          navigate={vi.fn()}
+          onSessionExpired={vi.fn()}
+        />,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: project.title }),
+      );
+      await screen.findByText(channel.title);
+      const directory = within(screen.getByRole("region", { name: "项目" }));
+      fireEvent.click(directory.getByRole("button", { name: "下一页项目" }));
+      const recover = await directory.findByRole("button", { name: action });
+      expect(screen.queryByText(channel.title)).toBeNull();
+      expect(directory.queryByText(project.title)).toBeNull();
+      fireEvent.click(recover);
+
+      await directory.findByRole("button", { name: title });
+      expect(directory.getByText(`第 ${pageNumber} 页`)).toBeDefined();
+      expect(projects.mock.calls.map(([, cursor]) => cursor)).toEqual([
+        undefined,
+        "project-next",
+        after,
+      ]);
+      expect(api.channels).toHaveBeenCalledOnce();
+      expect(screen.queryByRole("link", { name: "查看项目工单" })).toBeNull();
+    },
+  );
+
+  it.each([
+    {
+      action: "重试本页频道",
+      after: "channel-next",
+      title: "第二页频道",
+      pageNumber: 2,
+    },
+    {
+      action: "返回本层首页",
+      after: undefined,
+      title: channel.title,
+      pageNumber: 1,
+    },
+  ])(
+    "recovers the channel directory with $action and retains the project",
+    async ({ action, after, title, pageNumber }) => {
+      const first = page([channel], "channel-next");
+      const channels = vi
+        .fn()
+        .mockResolvedValueOnce(first)
+        .mockRejectedValueOnce(
+          new AuthRequestError("暂时读取失败", { status: 503 }),
+        )
+        .mockResolvedValueOnce(
+          after ? page([{ ...channel, id: "chn_second", title }]) : first,
+        );
+      const api = client({ channels });
+      render(
+        <WorkspaceHome
+          session={session}
+          client={api}
+          navigate={vi.fn()}
+          onSessionExpired={vi.fn()}
+        />,
+      );
+      const selected = await screen.findByRole("button", {
+        name: project.title,
+      });
+      fireEvent.click(selected);
+      const directory = within(
+        screen.getByRole("region", { name: `${project.title}的频道` }),
+      );
+      await directory.findByText(channel.title);
+      fireEvent.click(directory.getByRole("button", { name: "下一页频道" }));
+      const recover = await directory.findByRole("button", { name: action });
+      expect(directory.queryByText(channel.title)).toBeNull();
+      expect(selected.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(recover);
+
+      await directory.findByText(title);
+      expect(directory.getByText(`第 ${pageNumber} 页`)).toBeDefined();
+      expect(
+        channels.mock.calls.map(([, projectID, cursor]) => [projectID, cursor]),
+      ).toEqual([
+        [project.id, undefined],
+        [project.id, "channel-next"],
+        [project.id, after],
+      ]);
+      expect(api.projects).toHaveBeenCalledOnce();
+      expect(selected.getAttribute("aria-pressed")).toBe("true");
+    },
+  );
+
+  it("refreshes parent discovery if channel retry finds that project access was revoked", async () => {
     const projects = vi
       .fn()
       .mockResolvedValueOnce(page([project]))
-      .mockResolvedValue(page([]));
+      .mockResolvedValue(
+        page([{ ...project, id: "prj_other", title: "仍可访问的项目" }]),
+      );
+    const channels = vi
+      .fn()
+      .mockResolvedValueOnce(page([channel], "channel-next"))
+      .mockRejectedValueOnce(
+        new AuthRequestError("暂时读取失败", { status: 503 }),
+      )
+      .mockRejectedValueOnce(new AuthRequestError("不可访问", { status: 404 }));
     render(
       <WorkspaceHome
         session={session}
-        client={client({
-          projects,
-          channels: async () => {
-            throw new AuthRequestError("不可访问", { status: 404 });
-          },
-        })}
+        client={client({ projects, channels })}
         navigate={vi.fn()}
         onSessionExpired={vi.fn()}
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
-    await screen.findByText("当前没有可访问的项目。");
+    await screen.findByText(channel.title);
+    fireEvent.click(screen.getByRole("button", { name: "下一页频道" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试本页频道" }),
+    );
+    await screen.findByRole("button", { name: "仍可访问的项目" });
+    expect(channels.mock.calls.at(-1)?.[2]).toBe("channel-next");
+    expect(projects.mock.calls.at(-1)?.[1]).toBeUndefined();
     expect(screen.queryByText("研发项目")).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: `${project.title}的频道` }),
+    ).toBeNull();
+    expect(screen.queryByRole("link", { name: "查看项目工单" })).toBeNull();
   });
 
   it("returns expired sessions to authentication", async () => {
