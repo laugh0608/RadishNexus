@@ -37,7 +37,7 @@
 | [Project 决策发现：ADR-0040](adr/0040-project-decision-discovery.md) | 原只读切片及[验收记录](status/reviews/2026-10-18-project-decision-discovery.md) | Project 导航、工单来源 |
 | [项目决策状态筛选](adr/0063-project-decision-status-filter.md) | 四种状态跨页查找、旧游标兼容，读取失败后可保留筛选重试原页。[筛选验证](status/reviews/2026-11-23-project-decision-status-filter.md) · [分页恢复与撤权验收](status/reviews/2026-12-10-project-decision-page-retry.md) | Project 决策发现 |
 | [Decision 生命周期与最小拒绝：ADR-0048](adr/0048-decision-lifecycle-and-rejection.md) | 首片拒绝合同与 R01～R10，[实际证据](status/reviews/2026-11-02-decision-rejection.md)分别记录验证层次 | 已建 Ticket、Document、Activity 与上下文包兼容 |
-| [Decision 最小替代：ADR-0049](adr/0049-decision-supersession.md) | 单链替代、双方版本、原操作重试、执行历史与 v5 迁移已实施。选择旧结论时可只看已确认项。[分层证据](status/reviews/2026-11-02-decision-supersession.md) · [候选筛选与并发验证](status/reviews/2026-11-23-supersession-candidate-filter.md) | 当前权限、Ticket / Document 来源、双对象 Activity 与上下文包 |
+| [Decision 最小替代：ADR-0049](adr/0049-decision-supersession.md) | 单链替代、双方版本、原操作重试、执行历史与 v5 迁移已实施。选择旧结论时可筛选已确认项，失败后可保留筛选重试或返回首页。[分层证据](status/reviews/2026-11-02-decision-supersession.md) · [候选筛选与并发验证](status/reviews/2026-11-23-supersession-candidate-filter.md) · [分页恢复与撤权](status/reviews/2026-12-10-supersession-candidate-page-retry.md) | 当前权限、Ticket / Document 来源、双对象 Activity 与上下文包 |
 | [Decision 最小人工复核：ADR-0050](adr/0050-decision-manual-review.md) | Go、PostgreSQL 与正式 Web 已验收。补充讨论可从同项目频道选择或粘贴链接，频道和讨论候选可分别重试失败页。[分层验证与待验收范围](status/reviews/2026-11-08-decision-manual-review.md) · [补充证据选择与撤权验证](status/reviews/2026-11-23-decision-review-evidence-picker.md) · [候选分页恢复](status/reviews/2026-12-09-project-thread-picker-page-retry.md) | 当前证据权限、Decision 版本、Activity 与上下文包 |
 
 完整聊天、通知、复杂搜索等仍按路线图范围推进。Decision 生命周期先明确触发、理由、历史与兼容，再通过正式决策；本次归属整理不授予实现权。

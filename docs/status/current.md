@@ -16,6 +16,8 @@
 
 工作台的项目文档列表可重试失败页，后续页也可直接返回列表首页。恢复时按当前读权读取标题和版本，可从可读文档回查来源工单。项目失权时清除文档链接和分页入口。[项目文档列表恢复验收](reviews/2026-12-10-project-document-page-retry.md)
 
+Decision 替代候选读取失败时可保留「只看已确认」重试原页或返回首页。重新选择时核对旧结论的当前状态，项目失权时清除决策详情、候选与确认内容。[替代候选分页恢复验收](reviews/2026-12-10-supersession-candidate-page-retry.md)
+
 2026-12-09，组件、代码库、工单及 staging 环境详情的相关列表可各自重试失败页。工单可从关联构建确认返回原候选页，按当前权限改选并重新确认。执行讨论与决策复核共用的选择器分开恢复频道和讨论页，频道失权后返回可读频道目录。
 
 登记外部 staging 结果时，来源构建失权会清除详情和表单。首次提交被拒后按当前权限重读目标，来源仍可读时保留结果和时间供重新确认。若保存结果未知，可显式重试原请求并取回同一笔已登记的 Deployment。 [当日提交与验收](reviews/2026-12-09-daily-closeout.md)
@@ -72,7 +74,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-下一批从已确认 Decision 进入「选择旧结论」，补齐替代候选后续页失败时返回当前筛选首页的入口。复核「只看已确认」下的原页重试、恢复后按当前状态重新选择，以及项目失权时清除候选和确认内容。[替代候选入口](../../web/src/collaboration/DecisionSupersession.tsx) · [替代与确认合同](../adr/0049-decision-supersession.md) · [候选筛选验收](reviews/2026-11-23-supersession-candidate-filter.md)
+下一批从 Ticket 详情的「关联对象」补齐后续页失败时直接返回关联首页的入口。复核原页重试和首页读回是否按当前权限返回关联，验证恢复后可打开可读来源，以及工单失权时清除详情和关联。该列表也供 Thread 和 Decision 使用，回归覆盖这两个入口。[关联列表](../../web/src/collaboration/CollaborationPage.tsx) · [关系分页合同](../adr/0058-nexus-view-relation-pagination.md) · [已有关系分页验收](reviews/2026-11-15-nexus-view-relation-pagination.md)
 
 <a id="resume-conditions"></a>
 
