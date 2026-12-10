@@ -733,6 +733,77 @@ describe("document history pagination", () => {
     );
   });
 
+  it("returns straight to the latest history from a failed older page and preserves the draft", async () => {
+    const client = mockClient();
+    client.read = vi.fn().mockResolvedValue(view(3));
+    client.history = vi
+      .fn()
+      .mockResolvedValueOnce(page(3, "older_2"))
+      .mockResolvedValueOnce(page(2, "older_1"))
+      .mockRejectedValueOnce(new DocumentError("读取中断", 503))
+      .mockResolvedValueOnce(page(4, "latest_3"));
+    client.revision = vi.fn().mockResolvedValue(view(2).current);
+    await open(client);
+    await screen.findByText("第 1 页");
+    await edit();
+    fireEvent.click(button("更早版本"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "版本 2 · 标题 2" }),
+    );
+    await screen.findByRole("region", { name: "历史版本" });
+    fireEvent.click(button("更早版本"));
+    await screen.findByText("读取中断");
+    expect(screen.queryByRole("region", { name: "历史版本" })).toBeNull();
+    fireEvent.click(button("返回最新历史"));
+
+    await screen.findByRole("button", { name: "版本 4 · 标题 4" });
+    expect(screen.getByText("第 1 页")).toBeDefined();
+    expect(screen.getByDisplayValue("本地草稿😀")).toBeDefined();
+    expect(screen.queryByText("读取中断")).toBeNull();
+    expect(vi.mocked(client.history).mock.calls.map((call) => call[2])).toEqual(
+      [undefined, "older_2", "older_1", undefined],
+    );
+    expect(client.read).toHaveBeenCalledOnce();
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it("clears current content and the source Ticket when returning to latest history is denied", async () => {
+    const client = mockClient();
+    const data = view(3);
+    data.relations = [
+      {
+        visibility: "readable",
+        direction: "incoming",
+        relation_type: "relates-to",
+        target: {
+          ref: { type: "ticket", id: "tkt_source" },
+          title: "关联来源工单",
+        },
+      },
+    ];
+    vi.mocked(client.read).mockResolvedValue(data);
+    vi.mocked(client.history)
+      .mockResolvedValueOnce(page(3, "older_2"))
+      .mockRejectedValueOnce(new DocumentError("读取中断", 503))
+      .mockRejectedValueOnce(new DocumentError("失去读权", 404));
+    await open(client);
+    await screen.findByRole("link", { name: "关联来源工单" });
+    fireEvent.click(await screen.findByRole("button", { name: "更早版本" }));
+    await screen.findByText("读取中断");
+    fireEvent.click(button("返回最新历史"));
+
+    await screen.findByRole("heading", { name: "文档不可用" });
+    expect(client.history).toHaveBeenLastCalledWith(
+      "wrk_test",
+      "doc_test",
+      undefined,
+    );
+    expect(screen.queryByText("正文 3")).toBeNull();
+    expect(screen.queryByRole("link", { name: "关联来源工单" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "项目文档" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "版本历史" })).toBeNull();
+  });
+
   it.each([401, 403, 404])(
     "clears document and history on a denied page retry (%i)",
     async (status) => {
