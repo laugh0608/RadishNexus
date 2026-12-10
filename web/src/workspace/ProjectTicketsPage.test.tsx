@@ -6,8 +6,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
+import { ticketClassificationClient } from "../collaboration/ticket-classification-api";
 import { ProjectTicketsPage } from "./ProjectTicketsPage";
 import type { ProjectTicketsClient } from "./project-tickets-api";
 
@@ -54,6 +55,82 @@ function pending<T>() {
 }
 
 describe("Project Tickets page", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("recovers archived-label filters and closes the chooser if retry reveals Project revocation", async () => {
+    const active = {
+      id: "lbl_a",
+      name: "首页标签",
+      status: "active" as const,
+      revision: 1,
+    };
+    const archived = {
+      id: "lbl_b",
+      name: "历史标签",
+      status: "archived" as const,
+      revision: 2,
+    };
+    const failure = new AuthRequestError("标签读取中断", { status: 503 });
+    const labels = vi
+      .spyOn(ticketClassificationClient, "labels")
+      .mockResolvedValueOnce({
+        items: [active],
+        nextCursor: "older",
+        canManage: false,
+      })
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({
+        items: [archived],
+        nextCursor: "later",
+        canManage: false,
+      })
+      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(
+        new AuthRequestError("项目不可访问", { status: 404 }),
+      );
+    const api = client();
+    render(<ProjectTicketsPage {...props} client={api} />);
+    await screen.findByText("First work");
+    fireEvent.click(screen.getByRole("button", { name: "按标签筛选" }));
+    fireEvent.click(await screen.findByRole("button", { name: "下一页标签" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试本页标签" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "历史标签（已归档）" }),
+    );
+    await waitFor(() =>
+      expect(api.tickets).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        undefined,
+        expect.any(AbortSignal),
+        { labels: archived.id },
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "下一页标签" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "返回本层首页" }),
+    );
+
+    await screen.findByText("该项目已不可访问，请返回工作台。");
+    expect(screen.queryByText(project.name)).toBeNull();
+    expect(screen.queryByRole("link", { name: "First work" })).toBeNull();
+    expect(
+      screen.queryByRole("group", { name: "按标签筛选（全部匹配）" }),
+    ).toBeNull();
+    expect(screen.queryByText("已选 1 个标签")).toBeNull();
+    expect(
+      labels.mock.calls.map(([, , status, cursor]) => [status, cursor]),
+    ).toEqual([
+      ["all", undefined],
+      ["all", "older"],
+      ["all", "older"],
+      ["all", "later"],
+      ["all", undefined],
+    ]);
+  });
+
   it("reads each board column with its own cursor and keeps shared filters when switching views", async () => {
     const api = client();
     vi.mocked(api.tickets).mockImplementation(

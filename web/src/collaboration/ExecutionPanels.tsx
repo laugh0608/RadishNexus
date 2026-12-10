@@ -202,6 +202,7 @@ function MessageWork({
                   workspace={workspace}
                   channel={channel}
                   onSessionExpired={onSessionExpired}
+                  onUnavailable={onSourceUnavailable}
                   value={classification}
                   onChange={setClassification}
                 />

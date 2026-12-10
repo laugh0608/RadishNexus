@@ -84,10 +84,10 @@ export function ChannelPage({
   >("connecting");
   const historyRead = useRef<AbortController | null>(null);
   const loseChannelAccess = useRef<(() => void) | undefined>(undefined);
-  function reloadChannel() {
+  const reloadChannel = useCallback(() => {
     dispatch({ type: "connect" });
     setReloadKey((key) => key + 1);
-  }
+  }, []);
   const onChannelUnavailable = useCallback(
     () => loseChannelAccess.current?.(),
     [],

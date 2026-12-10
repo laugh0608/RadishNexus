@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { configurationClient } from "../workspace/configuration-api";
 import { usePage } from "../workspace/configuration-hooks";
+import { PageReadError } from "../workspace/configuration-ui";
 import {
   parseTicketType,
   ticketClassificationClient,
@@ -15,6 +16,7 @@ export type LabelScope = {
   project?: string;
   channel?: string;
   onSessionExpired: () => void;
+  onUnavailable: () => void;
 };
 
 export function ClassificationText({
@@ -41,6 +43,7 @@ export function LabelPicker({
   project,
   channel,
   onSessionExpired,
+  onUnavailable,
   selected,
   onChange,
   includeArchived = false,
@@ -73,7 +76,7 @@ export function LabelPicker({
     },
     [workspace, project, channel, includeArchived],
   );
-  const page = usePage(load, onSessionExpired);
+  const page = usePage(load, onSessionExpired, { onUnavailable });
   return (
     <fieldset>
       <legend>
@@ -81,12 +84,12 @@ export function LabelPicker({
       </legend>
       {selected.length > 0 && <span>已选 {selected.length} 个标签</span>}
       {page.error ? (
-        <>
-          <p role="status">{page.error}</p>
-          <button type="button" onClick={page.refresh}>
-            重读标签
-          </button>
-        </>
+        <PageReadError
+          message={page.error}
+          retryLabel="重试本页标签"
+          onRetry={page.retry}
+          onReturnToFirstPage={page.hasPrevious ? page.refresh : undefined}
+        />
       ) : page.page ? (
         <>
           {page.page.items.length === 0 && <p>当前没有可选标签。</p>}

@@ -317,7 +317,8 @@ function ProjectTickets({
           <LabelPicker
             workspace={workspaceID}
             project={projectID}
-            onSessionExpired={onSessionExpired}
+            onSessionExpired={sessionExpired}
+            onUnavailable={unavailable}
             includeArchived
             selected={filters.labels?.split(",") ?? []}
             onChange={(ids) =>

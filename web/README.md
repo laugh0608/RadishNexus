@@ -252,6 +252,8 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 消息和 Decision 建单可选择类型与项目标签。工单详情提供分类编辑与历史，项目工单列表和看板共用类型、标签、标题和既有筛选。「我的工单」展示当前分类。Project admin 管理标签目录；归档标签继续显示在已有工单上，也可用来筛选。 [ADR-0055](../docs/adr/0055-ticket-classification-and-project-search.md)
 
+标签选择器读取失败后可重试本页，续页也可直接返回标签首页，两项操作均保留已选标签。建单与编辑的新标签候选只包含活跃项，筛选同时提供归档项。项目失权时清除候选及所在页面的不可读内容。[标签选择器恢复验收](../docs/status/reviews/2026-12-10-ticket-label-picker-page-retry.md)
+
 ### 工单与构建的可追溯关联
 
 工单详情从 Component 选择具体 Jenkins 终态构建，支持明确关联、解除及分页查看历史。在“关联构建”里翻页会取消待确认的选择。要解除关联，须在当前页选中构建并点击“确认解除构建”。若已提交而未收到回执，重试按钮显示原动作和完整 CI Run ID。翻页后仍可核对目标，再显式重试。读取工单或其构建关联历史时若失去工单读权，页面会清除工单详情及历史，关闭重试入口。[ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md) · [构建解除确认验收](../docs/status/reviews/2026-12-06-ticket-build-unlink-page-change.md) · [构建重试目标验收](../docs/status/reviews/2026-12-06-ticket-build-retry-target.md)

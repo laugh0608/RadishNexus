@@ -47,6 +47,7 @@ Project 列表和看板共用工单查询，按状态、负责人和优先级查
 - Project 工单列表和「我的工单」通过 `include=classification` 增加必填 `classification:{ticket_type,labels}`。各标签摘要包括稳定引用、当前名称和 active／archived 状态。与截止日期一起读时使用 `include=due_date,classification`。旧读请求继续使用原形状。状态看板按现有四列调用同一 Project 工单列表。「我的工单」维持按本人责任及当前可读 Project 查找待处理工单。
 - Ticket Nexus View 通过 `classification` include 项显示分类历史。组合值按 `due_date,execution_context,classification` 的顺序取所需子集。原两项可继续单独或组合使用。独立分类详情入口提供当前值和写权限。
 - Web 两条建单路径共用分类输入；Ticket 详情中确认类型和标签变化。只读界面展示当前类型和标签。查询条件变化清空各列游标并从首页读取，Workspace 或权限变化时清空旧结果并取消在途请求。写响应未知时沿用原操作标识和输入。
+- 标签选择器读取失败时可重试本页，续页也可返回标签首页。两项操作保留当前已选项并按当前目录状态读取。项目失权时关闭选择器，并由所在页面清除不可读内容。[标签选择器恢复验收](../status/reviews/2026-12-10-ticket-label-picker-page-retry.md)
 
 ### 项目内查询
 
