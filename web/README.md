@@ -22,7 +22,7 @@ npm run dev
 
 该检查覆盖 Prettier、Oxlint、Vitest + jsdom 状态测试、严格 TypeScript、Vite production build，以及 lockfile 来源、integrity、许可证和 lifecycle script 基线。`npm ci` 默认受 `.npmrc` 约束，不执行依赖 lifecycle scripts。
 
-频道、讨论 / 决策 / 工单和文档详情通过会话和工作区检查后再加载各自的页面模块。资源加载失败时，工作台内会显示错误和「重新加载页面」入口，重新读取当前地址。
+工作台通过会话和工作区检查后，按路由加载频道详情、协作详情（讨论、决策、工单）和文档详情。详情模块加载或渲染失败时，工作台保留导航并显示「重新加载页面」。该入口重新加载当前地址并再次检查会话和工作区。[详情加载验收](../docs/status/reviews/2026-12-10-project-ticket-page-retry.md#vite-构建与详情加载)
 
 需要人工复核完整 browser → HTTPS → Session → PostgreSQL 链路时，从仓库根显式运行：
 
@@ -34,7 +34,7 @@ npm run dev
 
 ## 当前边界
 
-- Web 只消费已经按当前主体过滤的 `NexusViewData`，不接收角色或权限集合，也不在浏览器中重新判断对象可读性。
+- Go 服务按当前主体过滤 `NexusViewData` 和列表响应。Web 按返回的条目和能力展示入口，服务端在每次请求时重新判定读写权限。
 - `restricted` 条目在类型上不携带 EntityRef、对象类型、关系类型、标题、来源或时间；`hidden` 条目不进入客户端数据。
 - 根路径先通过 `GET /api/v1/auth/session` bootstrap；只有稳定 `unauthenticated` 错误进入登录表单，网络、服务和响应契约错误必须显式失败并允许重试。
 - 登录使用私有邮箱与密码，展示名独立；凭据只保留在受控表单和当前同源请求体，不写入 URL、浏览器 storage 或自建 Cookie。Session token 只由服务端 `HttpOnly` Cookie 承载；登出从可读 CSRF Cookie 构造正式请求。

@@ -156,6 +156,8 @@ Golden Path 只有同时满足以下条件才算通过：
 
 工单与具体 CI Run 的人工关联、从原讨论追到已有 staging 记录，以及从构建返回所属项目工单，已有合成账号通过正式 Web 入口的技术证据。完整 Golden Path 仍需串起真实 Jenkins 终态、checkout 来源与实际发生的外部 staging 部署。真实团队持续使用另按使用出口验收。[Web 追溯验收](status/reviews/2026-12-06-thread-delivery-page-retry.md) · [交付链恢复顺序](status/current.md#交付链保留完成线与恢复顺序)
 
+分页恢复也已有合成账号的分段证据。成员可在保留当前筛选时恢复项目工单列表，从工单回查来源决策和原讨论，也可从项目文档列表恢复后打开文档并回查来源工单。各入口按恢复时的权限重读。[项目工单验收](status/reviews/2026-12-10-project-ticket-page-retry.md) · [项目文档验收](status/reviews/2026-12-10-project-document-page-retry.md)
+
 ## 原型结果的决策用途
 
 Golden Path 完成后再冻结：

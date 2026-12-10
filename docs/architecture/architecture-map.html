@@ -171,8 +171,8 @@
 </details></footer>
 <script type="application/json" id="map-data">
 {
-  "reviewed": "2026-12-09",
-  "baseline": "ce68223",
+  "reviewed": "2026-12-10",
+  "baseline": "ceebec1",
   "statuses": {
     "切片已验": "所述功能或实验已有指向具体环境、场景与结果的技术验证。",
     "已接通": "正式实现已有入口，验证范围沿节点所列合同或实现说明查阅。",
@@ -183,7 +183,7 @@
     "规划": "路线图、架构方向或条件候选，实施和交付尚待后续。"
   },
   "nodes": [
-    {"id": "nexus", "parent": null, "title": "RadishNexus", "status": "部分交付", "stage": "M0.5 / M1", "note": "自部署研发协作平台。成员已能从频道讨论追到决策、工单、构建和已有 staging 部署。当前继续开发 Web 功能，完整交付链与独立使用仍各有验收条件。", "upstream": [], "sources": {"12 月 9 日提交与技术验收": "../status/reviews/2026-12-09-daily-closeout.md", "RadishNexus 当前状态": "../status/current.md", "接下来的事项": "../status/current.md#接下来的事项", "RadishNexus 总体架构": "overview.md", "产品定义": "../product-definition.md"}},
+    {"id": "nexus", "parent": null, "title": "RadishNexus", "status": "部分交付", "stage": "M0.5 / M1", "note": "自部署研发协作平台。成员已能从频道讨论追到决策、工单、构建和已有 staging 部署。主要 Web 发现列表与协作详情已补齐各自的分页恢复入口。完整交付链与独立使用仍各有验收条件。", "upstream": [], "sources": {"12 月 10 日提交与技术验收": "../status/reviews/2026-12-10-daily-closeout.md", "12 月 9 日提交与技术验收": "../status/reviews/2026-12-09-daily-closeout.md", "RadishNexus 当前状态": "../status/current.md", "接下来的事项": "../status/current.md#接下来的事项", "RadishNexus 总体架构": "overview.md", "产品定义": "../product-definition.md"}},
     {"id": "product", "parent": "nexus", "title": "内建协作", "status": "部分交付", "stage": "M0.5–M5", "note": "四条主线共用账户、对象权限和来源记录，覆盖讨论、决策、执行与知识沉淀。", "upstream": [], "sources": {"能力专题地图": "../topics.md", "RadishNexus 领域模型": "../domain-model.md"}},
     {"id": "systems", "parent": "nexus", "title": "集成与运行", "status": "部分交付", "stage": "M0–M7", "note": "外部交付事实从受控入口进入 Go 模块化单体。平台负责同源 Web、数据持久化、恢复和实例交付。", "upstream": [], "sources": {"RadishNexus 总体架构": "overview.md", "能力专题地图": "../topics.md"}},
     {"id": "outcomes", "parent": "nexus", "title": "跨模块验收", "status": "部分交付", "stage": "M0.5 / M1", "note": "分别查看有限 Web 候选、完整 Golden Path 和独立使用的完成条件。", "upstream": [], "sources": {"RadishNexus Golden Path": "../golden-path.md", "RadishNexus 当前状态": "../status/current.md"}},
@@ -277,7 +277,7 @@
     {"id": "monolith", "parent": "runtime", "title": "Go 模块化单体", "status": "已接通", "stage": "M0.5 / M1", "note": "server/cmd/radishnexus 装配服务。internal/goldenpath 集中实现纵向用例与 PostgreSQL 事务，internal/platform 提供共享边界。", "upstream": ["postgres"], "sources": {"RadishNexus 总体架构": "overview.md", "RadishNexus Go Server": "../../server/README.md"}},
     {"id": "http", "parent": "runtime", "title": "HTTP transport 与命令", "status": "已接通", "stage": "M0.5 / M1", "note": "platform/httptransport 处理 Session、Origin、CSRF 和响应。写请求进入用例事务，支持的命令通过 receipt 精确重试。", "upstream": ["monolith", "login"], "sources": {"ADR-0013：公共认证 Transport 与可信代理边界": "../adr/0013-public-authentication-transport.md", "ADR-0019：Session 作用域下的 Thread、Decision 与 Ticket 协作 Transport": "../adr/0019-session-scoped-thread-decision-ticket-transport.md", "RadishNexus Go Server": "../../server/README.md"}},
     {"id": "postgres", "parent": "runtime", "title": "PostgreSQL 事务存储", "status": "已接通", "stage": "M0 / M1", "note": "核心实体、关系、事件与命令记录进入 PostgreSQL。Go 使用 pgx 与手写 SQL，迁移通过独立命令执行。", "upstream": [], "sources": {"ADR-0003：Go 服务端基础栈与数据访问": "../adr/0003-go-service-foundation.md", "ADR-0005：Forward-only PostgreSQL migration runner": "../adr/0005-forward-only-postgresql-migrations.md"}},
-    {"id": "shell", "parent": "runtime", "title": "React + TypeScript 工作台", "status": "切片已验", "stage": "M0.5 / M1", "note": "web/ 提供同源登录、导航与详情，Go 交付 production build 和 API。频道、协作与文档详情按路由加载，资源加载失败后可重新读取原地址。", "upstream": ["http"], "sources": {"Web 按路由分包验收": "../status/reviews/2026-12-10-project-ticket-page-retry.md#vite-构建与详情加载", "ADR-0015：同源 Authenticated Web Shell 与显式静态资源装配": "../adr/0015-same-origin-authenticated-web-shell.md", "2026-09-26 工作台与 Document 视觉落地": "../status/reviews/2026-09-26-workbench-ui.md", "RadishNexus Web": "../../web/README.md"}},
+    {"id": "shell", "parent": "runtime", "title": "React + TypeScript 工作台", "status": "切片已验", "stage": "M0.5 / M1", "note": "Go 同源交付工作台和 API。会话与工作区检查通过后，频道、协作和文档详情按路由加载。详情模块加载或渲染失败时保留工作台导航，可重新加载原地址。", "upstream": ["http"], "sources": {"Web 按路由分包验收": "../status/reviews/2026-12-10-project-ticket-page-retry.md#vite-构建与详情加载", "ADR-0015：同源 Authenticated Web Shell 与显式静态资源装配": "../adr/0015-same-origin-authenticated-web-shell.md", "2026-09-26 工作台与 Document 视觉落地": "../status/reviews/2026-09-26-workbench-ui.md", "RadishNexus Web": "../../web/README.md"}},
     {"id": "audit", "parent": "runtime", "title": "安全 Audit 与数据保留", "status": "部分交付", "stage": "M0.5 / M1", "note": "配置、身份恢复与交接已有窄审计。面向运营的查询、保留、受控脱敏和数据生命周期仍待定义。", "upstream": ["postgres"], "sources": {"核心实体、授权与事件契约": "core-contracts.md", "RadishNexus 当前状态": "../status/current.md"}},
     {"id": "files", "parent": "runtime", "title": "文件与对象存储", "status": "规划", "stage": "M1 / M2", "note": "附件、图片、文档资源与可选构建制品进入实施时评估 S3 兼容存储；当前首片使用 PostgreSQL。", "upstream": ["access"], "sources": {"RadishNexus 总体架构": "overview.md", "RadishNexus 产品路线图": "../roadmap.md"}},
     {"id": "future-runtime", "parent": "runtime", "title": "双向实时、协调与检索", "status": "规划", "stage": "M2 / M5 候选", "note": "WebSocket 按 presence、typing 或协作需求冻结；Redis、消息中间件和独立检索集群取决于实测规模。", "upstream": ["sse"], "sources": {"RadishNexus 总体架构": "overview.md", "RadishNexus 产品路线图": "../roadmap.md"}},

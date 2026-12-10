@@ -15,7 +15,7 @@
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
 | [本地身份与未来 OIDC：ADR-0023](adr/0023-local-account-and-radish-oidc-login.md) | M1；本地与真实 provider / Radish 联调分别验收 | 全部产品入口 |
-| [工作台项目与频道发现：ADR-0025](adr/0025-project-and-channel-discovery.md) | M1，按当前权限分页发现项目与频道，两层分别恢复失败页。[分页恢复与撤权验收](status/reviews/2026-12-10-workspace-discovery-page-retry.md) | 工作台、频道入口 |
+| [工作台项目与频道发现：ADR-0025](adr/0025-project-and-channel-discovery.md) | M1，按当前权限分页发现项目与频道，两层均可单独重试失败页或返回首页。[分页恢复与撤权验收](status/reviews/2026-12-10-workspace-discovery-page-retry.md) | 工作台、频道入口 |
 | [基础配置：ADR-0026](adr/0026-foundation-configuration-and-membership.md)、[首次初始化：ADR-0027](adr/0027-first-visit-administrator-setup.md) | M0.5 / M1；各合同的初始化、权限与失败恢复矩阵 | 工作台、部署 |
 | [账户恢复：ADR-0041](adr/0041-controlled-local-account-recovery.md)、[owner 交接：ADR-0042](adr/0042-workspace-owner-handoff.md) | 原 CLI / 管理切片与审计 / receipt；[恢复证据](status/reviews/2026-10-18-controlled-account-recovery.md)、[交接证据](status/reviews/2026-10-18-workspace-owner-handoff.md) | 运维、历史访问 |
 | [成员生命周期与管理交接：ADR-0045](adr/0045-membership-lifecycle-and-management-handoff.md) | G01–G22 沿原合同及[实际记录](status/reviews/2026-10-24-membership-lifecycle.md) | Ticket 资格、私密对象与上下文导入 |
@@ -32,10 +32,10 @@
 | --- | --- | --- |
 | [讨论到决策 / 工单的传输：ADR-0019](adr/0019-session-scoped-thread-decision-ticket-transport.md) | M0.5 / M2；原允许路径、Session 与权限矩阵；Ticket 创建是跨主线交接 | 身份、工单 |
 | [从频道原消息找回讨论：ADR-0060](adr/0060-message-started-thread-lookup.md) | 频道历史与原消息定位卡片按需读取当前可打开的 Thread | 频道权限、讨论来源 |
-| [频道内的可读讨论列表：ADR-0061](adr/0061-channel-thread-discovery.md) | 从频道分页发现并打开源消息与目标均可读的讨论，读取失败后可重试原页。[分页恢复与撤权验收](status/reviews/2026-12-10-channel-thread-page-retry.md) | 成员读权、私密回复、翻页撤权 |
+| [频道内的可读讨论列表：ADR-0061](adr/0061-channel-thread-discovery.md) | 从频道分页发现并打开源消息与目标均可读的讨论，读取失败后可重试原页或返回列表首页。[分页恢复与撤权验收](status/reviews/2026-12-10-channel-thread-page-retry.md) | 成员读权、私密回复、翻页撤权 |
 | [从讨论返回原消息：ADR-0062](adr/0062-thread-source-message-navigation.md) | 从可读来源定位顶层消息或所属讨论中的回复；来源撤权后保留独立可读的子讨论 | 消息定位、来源受限 |
 | [Project 决策发现：ADR-0040](adr/0040-project-decision-discovery.md) | 原只读切片及[验收记录](status/reviews/2026-10-18-project-decision-discovery.md) | Project 导航、工单来源 |
-| [项目决策状态筛选](adr/0063-project-decision-status-filter.md) | 四种状态跨页查找、旧游标兼容，读取失败后可保留筛选重试原页。[筛选验证](status/reviews/2026-11-23-project-decision-status-filter.md) · [分页恢复与撤权验收](status/reviews/2026-12-10-project-decision-page-retry.md) | Project 决策发现 |
+| [项目决策状态筛选](adr/0063-project-decision-status-filter.md) | 四种状态跨页查找、旧游标兼容，读取失败后可保留筛选重试原页或返回该筛选的首页。[筛选验证](status/reviews/2026-11-23-project-decision-status-filter.md) · [分页恢复与撤权验收](status/reviews/2026-12-10-project-decision-page-retry.md) | Project 决策发现 |
 | [Decision 生命周期与最小拒绝：ADR-0048](adr/0048-decision-lifecycle-and-rejection.md) | 首片拒绝合同与 R01～R10，[实际证据](status/reviews/2026-11-02-decision-rejection.md)分别记录验证层次 | 已建 Ticket、Document、Activity 与上下文包兼容 |
 | [Decision 最小替代：ADR-0049](adr/0049-decision-supersession.md) | 单链替代、双方版本、原操作重试、执行历史与 v5 迁移已实施。选择旧结论时可筛选已确认项，失败后可保留筛选重试或返回首页。[分层证据](status/reviews/2026-11-02-decision-supersession.md) · [候选筛选与并发验证](status/reviews/2026-11-23-supersession-candidate-filter.md) · [分页恢复与撤权](status/reviews/2026-12-10-supersession-candidate-page-retry.md) | 当前权限、Ticket / Document 来源、双对象 Activity 与上下文包 |
 | [Decision 最小人工复核：ADR-0050](adr/0050-decision-manual-review.md) | Go、PostgreSQL 与正式 Web 已验收。补充讨论可从同项目频道选择或粘贴链接，频道和讨论候选可分别重试失败页。[分层验证与待验收范围](status/reviews/2026-11-08-decision-manual-review.md) · [补充证据选择与撤权验证](status/reviews/2026-11-23-decision-review-evidence-picker.md) · [候选分页恢复](status/reviews/2026-12-09-project-thread-picker-page-retry.md) | 当前证据权限、Decision 版本、Activity 与上下文包 |
@@ -52,9 +52,9 @@
 | --- | --- | --- |
 | [Activity 与入向关系：ADR-0022](adr/0022-transactional-activity-and-incoming-relations.md) | M0.5 横切；[正常命令与双向发现证据](status/reviews/2026-09-10-activity-relations.md) | 全部对象、身份 |
 | [Repository / Component：ADR-0033](adr/0033-repository-mapping-and-component-relations.md)、[Ticket / Component：ADR-0034](adr/0034-ticket-component-relations.md) | M4。两类关系可双向分页，失败后按原游标复查当前可读关系，已提交的写操作按当前写权重试原请求。[目录、组件与代码库导航](status/reviews/2026-11-29-repository-navigation.md) · [双向恢复验收](status/reviews/2026-12-09-daily-closeout.md#提交回顾) | 交付集成 |
-| [工单发现：ADR-0038](adr/0038-project-ticket-discovery.md)、[状态流转：ADR-0039](adr/0039-ticket-status-transitions.md) | 原只读 / 写入切片；[状态验收](status/reviews/2026-10-13-ticket-status-transitions.md) | Project 导航、Decision |
-| [Workspace 我的工单：ADR-0052](adr/0052-workspace-my-tickets.md) | 当前 Workspace 内按本人责任和当前可读权限分页发现待处理工单，支持按原游标重试失败页。[分页恢复与撤权验收](status/reviews/2026-12-10-my-tickets-page-retry.md) | 工作台、Project 权限 |
-| [项目工单状态看板](../web/README.md#project-工单浏览) | M4 工单视图，沿用 Project 工单列表接口和四状态，各列可单独重试失败页。[看板验收](status/reviews/2026-11-08-project-ticket-board.md) · [列分页恢复与撤权验收](status/reviews/2026-12-10-ticket-board-column-page-retry.md) | 项目导航、Ticket 详情 |
+| [工单发现：ADR-0038](adr/0038-project-ticket-discovery.md)、[状态流转：ADR-0039](adr/0039-ticket-status-transitions.md) | 原只读 / 写入切片。项目列表在保留筛选时可重试失败页或返回首页。[分页恢复](status/reviews/2026-12-10-project-ticket-page-retry.md) · [状态验收](status/reviews/2026-10-13-ticket-status-transitions.md) | Project 导航、Decision |
+| [Workspace 我的工单：ADR-0052](adr/0052-workspace-my-tickets.md) | 当前 Workspace 内按本人责任和当前可读权限分页发现待处理工单，支持按原游标重试失败页或返回首页。[分页恢复与撤权验收](status/reviews/2026-12-10-my-tickets-page-retry.md) | 工作台、Project 权限 |
+| [项目工单状态看板](../web/README.md#project-工单浏览) | M4 工单视图，沿用 Project 工单列表接口和四状态，各列可单独重试失败页或返回该列首页，其他列保留页码和阅读位置。[看板验收](status/reviews/2026-11-08-project-ticket-board.md) · [列分页恢复与撤权验收](status/reviews/2026-12-10-ticket-board-column-page-retry.md) | 项目导航、Ticket 详情 |
 | [负责人：ADR-0046](adr/0046-ticket-assignee.md)、[优先级与筛选：ADR-0047](adr/0047-ticket-priority-and-filtering.md) | 原任务与退出矩阵见[负责人记录](status/reviews/2026-10-28-ticket-assignee.md)和[优先级记录](status/reviews/2026-10-28-ticket-priority.md)。[负责人候选续页恢复与降权](status/reviews/2026-12-10-ticket-assignee-candidate-retry.md) | 成员生命周期、迁移包版本 |
 | [工单截止日期：ADR-0053](adr/0053-ticket-due-date.md) | M4 可选日历日期、独立版本与变更历史 | Ticket 详情、工单发现、备份与 v7 迁移包 |
 | [消息转工单与执行讨论：ADR-0054](adr/0054-message-to-ticket-and-execution-discussion.md) | M4 消息来源、执行讨论与 v8 上下文取回。成员可从工单选择同项目讨论并重试候选原页，也可从讨论按标题查找项目工单并恢复查询中的失败页。两端都能分页复查已有关联。[从工单选择讨论](status/reviews/2026-11-23-ticket-discussion-picker.md) · [从讨论查找工单](status/reviews/2026-12-06-thread-ticket-title-search.md) · [双向分页验收](status/reviews/2026-12-06-execution-relation-pages.md) · [讨论候选分页恢复](status/reviews/2026-12-09-project-thread-picker-page-retry.md) · [工单候选分页恢复](status/reviews/2026-12-10-thread-ticket-picker-page-retry.md) | Channel、Thread、Ticket、上下文取回 |
