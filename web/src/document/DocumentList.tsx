@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { useDetailRefresh, usePage } from "../workspace/configuration-hooks";
+import { PageReadError } from "../workspace/configuration-ui";
 import { documentClient, documentPath, type DocumentClient } from "./api";
 
 interface Props {
@@ -46,17 +47,25 @@ function DocumentListResults({
     },
     [client, workspaceID, projectID],
   );
-  const { page, error, retry, previous, next, hasPrevious, pageNumber } =
-    usePage(load, onSessionExpired, { refreshOnFocus: false, onUnavailable });
+  const {
+    page,
+    error,
+    refresh,
+    retry,
+    previous,
+    next,
+    hasPrevious,
+    pageNumber,
+  } = usePage(load, onSessionExpired, { refreshOnFocus: false, onUnavailable });
   return (
     <>
       {error ? (
-        <>
-          <p role="alert">{error}</p>
-          <button type="button" onClick={retry}>
-            重试本页
-          </button>
-        </>
+        <PageReadError
+          message={error}
+          retryLabel="重试本页"
+          onRetry={retry}
+          onReturnToFirstPage={hasPrevious ? refresh : undefined}
+        />
       ) : !page ? (
         <p role="status">正在加载文档…</p>
       ) : page.items.length === 0 ? (

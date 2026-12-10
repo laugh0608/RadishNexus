@@ -146,7 +146,9 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 ## 最小 Markdown Document
 
-`document/api.ts` 消费 [ADR-0028](../docs/adr/0028-minimal-markdown-document.md) 的八个操作并严格校验响应。Ticket 提供创建入口，明确提示新文档对 Project 可读成员可见；首页 Project 与文档页面提供 Project 文档列表。列表支持前后翻页，只保留当前浏览的游标路径。返回上一页会重读标题和版本；临时失败可重试本页，点击“刷新文档列表”从首页读取。`DocumentPage.tsx` 使用普通 textarea 编辑服务端权威 Markdown，预览复用服务端 parser；`MarkdownView.tsx` 只将封闭节点映射为固定 React 元素，不注入 HTML、不使用第二套 parser，也不渲染图片或嵌入。
+`document/api.ts` 消费 [ADR-0028](../docs/adr/0028-minimal-markdown-document.md) 的八个操作并严格校验响应。Ticket 提供创建入口，明确提示新文档对 Project 可读成员可见。工作台选中的 Project 与文档详情均提供项目文档列表入口。列表支持前后翻页，读取失败可重试本页，后续页也可直接「返回本层首页」。两项操作均按当前读权重读标题和版本。项目失权时清除文档链接和分页入口。[项目文档列表恢复验收](../docs/status/reviews/2026-12-10-project-document-page-retry.md)
+
+`DocumentPage.tsx` 使用普通 textarea 编辑服务端权威 Markdown，预览复用服务端 parser；`MarkdownView.tsx` 只将封闭节点映射为固定 React 元素，不注入 HTML、不使用第二套 parser，也不渲染图片或嵌入。
 
 草稿只在当前页面内存；显式保存携带基线 revision，冲突保留草稿并展示最新正文，用户确认重新应用后才可生成新操作。网络 / 5xx 不确定结果冻结原输入并保留 operation ID 以精确重试；不会自动以最新基线重放。在“版本历史”中使用“更早版本”和“较新版本”逐页读取，点击“版本历史”回到最新一页。翻页会清除旧的版本对比。读取中断可重试本页，后续页也可直接“返回最新历史”。两个操作只读取历史列表，保留尚未提交的编辑草稿。选中某一版本后，页面同时展示历史版与当前版，确认两个版本号后追加恢复版本。脏草稿离开、刷新及退出均有提示，没有 Enter 保存快捷键。读取失败显式提示，权限失效时清除正文、草稿、预览、历史、来源链接和待重试输入；焦点恢复和主动刷新会重新验证，未接入权限推送或轮询。[历史分页恢复验收](../docs/status/reviews/2026-12-10-document-history-page-recovery.md)
 
