@@ -52,7 +52,7 @@
 | [Activity 与入向关系：ADR-0022](adr/0022-transactional-activity-and-incoming-relations.md) | M0.5 横切；[正常命令与双向发现证据](status/reviews/2026-09-10-activity-relations.md) | 全部对象、身份 |
 | [Repository / Component：ADR-0033](adr/0033-repository-mapping-and-component-relations.md)、[Ticket / Component：ADR-0034](adr/0034-ticket-component-relations.md) | M4。两类关系可双向分页，失败后按原游标复查当前可读关系，已提交的写操作按当前写权重试原请求。[目录、组件与代码库导航](status/reviews/2026-11-29-repository-navigation.md) · [双向恢复验收](status/reviews/2026-12-09-daily-closeout.md#提交回顾) | 交付集成 |
 | [工单发现：ADR-0038](adr/0038-project-ticket-discovery.md)、[状态流转：ADR-0039](adr/0039-ticket-status-transitions.md) | 原只读 / 写入切片；[状态验收](status/reviews/2026-10-13-ticket-status-transitions.md) | Project 导航、Decision |
-| [Workspace 我的工单：ADR-0052](adr/0052-workspace-my-tickets.md) | 当前 Workspace 内按本人责任和当前可读权限分页发现待处理工单 | 工作台、Project 权限 |
+| [Workspace 我的工单：ADR-0052](adr/0052-workspace-my-tickets.md) | 当前 Workspace 内按本人责任和当前可读权限分页发现待处理工单，支持按原游标重试失败页。[分页恢复与撤权验收](status/reviews/2026-12-10-my-tickets-page-retry.md) | 工作台、Project 权限 |
 | [项目工单状态看板](../web/README.md#project-工单浏览) | M4 工单视图，沿用 Project 工单列表接口和四状态，各列可单独重试失败页。[看板验收](status/reviews/2026-11-08-project-ticket-board.md) · [列分页恢复与撤权验收](status/reviews/2026-12-10-ticket-board-column-page-retry.md) | 项目导航、Ticket 详情 |
 | [负责人：ADR-0046](adr/0046-ticket-assignee.md)、[优先级与筛选：ADR-0047](adr/0047-ticket-priority-and-filtering.md) | 原任务与退出矩阵；[负责人记录](status/reviews/2026-10-28-ticket-assignee.md)、[优先级记录](status/reviews/2026-10-28-ticket-priority.md)及后续有界观察 | 成员生命周期、迁移包版本 |
 | [工单截止日期：ADR-0053](adr/0053-ticket-due-date.md) | M4 可选日历日期、独立版本与变更历史 | Ticket 详情、工单发现、备份与 v7 迁移包 |
