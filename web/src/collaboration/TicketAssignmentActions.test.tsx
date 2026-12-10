@@ -190,6 +190,130 @@ describe("Ticket assignment actions", () => {
     await screen.findByText(/当前不能变更负责人/);
     expect(api.candidates).not.toHaveBeenCalled();
   });
+  it("retries a failed candidate page with the same cursor and clears the error after it loads", async () => {
+    const api = client();
+    const nextPage = {
+      id: "usr_z",
+      displayName: "后续候选",
+      lifecycleRevision: "2",
+    };
+    const list = vi.mocked(api.candidates);
+    list
+      .mockResolvedValueOnce({ ...candidates, nextCursor: "next" })
+      .mockRejectedValueOnce(
+        new AuthRequestError("unavailable", { status: 503 }),
+      )
+      .mockResolvedValueOnce({ ...candidates, items: [nextPage] });
+    render(<Harness client={api} />);
+    await screen.findByRole("option", { name: "成员甲" });
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "usr_me" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "加载更多候选成员" }));
+    await screen.findByText(/候选成员加载失败/);
+    expect(screen.getByRole("combobox")).toHaveProperty("value", "usr_me");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试加载候选成员" }),
+    );
+
+    await screen.findByRole("option", { name: nextPage.displayName });
+    expect(screen.queryByText(/候选成员加载失败/)).toBeNull();
+    expect(screen.getByRole("combobox")).toHaveProperty("value", "usr_me");
+    expect(list.mock.calls.map((args) => args[2])).toEqual([
+      undefined,
+      "next",
+      "next",
+    ]);
+    expect(api.read).toHaveBeenCalledOnce();
+    expect(api.set).not.toHaveBeenCalled();
+  });
+
+  it("starts again at the first candidate page when a retry sees a new membership revision", async () => {
+    const api = client();
+    const currentPage = {
+      ...candidates,
+      projectRevision: "8",
+      items: [{ id: "usr_z", displayName: "当前候选", lifecycleRevision: "1" }],
+    };
+    const list = vi.mocked(api.candidates);
+    vi.mocked(api.read)
+      .mockResolvedValueOnce(assignment)
+      .mockResolvedValueOnce({ ...assignment, projectRevision: "8" });
+    list
+      .mockResolvedValueOnce({ ...candidates, nextCursor: "next" })
+      .mockRejectedValueOnce(
+        new AuthRequestError("unavailable", { status: 503 }),
+      )
+      .mockResolvedValueOnce(currentPage)
+      .mockResolvedValueOnce(currentPage);
+    render(<Harness client={api} />);
+    await screen.findByRole("option", { name: "成员甲" });
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "usr_me" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "加载更多候选成员" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试加载候选成员" }),
+    );
+
+    await screen.findByRole("option", { name: "当前候选" });
+    expect(screen.getByText("候选成员已变化，请重新选择。")).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "成员甲" })).toBeNull();
+    expect(screen.getByRole("combobox")).toHaveProperty("value", "");
+    expect(screen.queryByRole("button", { name: "确认负责人" })).toBeNull();
+    expect(list.mock.calls.map((args) => args[2])).toEqual([
+      undefined,
+      "next",
+      "next",
+      undefined,
+    ]);
+    expect(api.set).not.toHaveBeenCalled();
+  });
+
+  it("keeps the readable assignee and removes the chooser after a denied candidate retry", async () => {
+    const api = client();
+    const list = vi.mocked(api.candidates);
+    const assigned = {
+      ...assignment,
+      assignee: {
+        id: "usr_owner",
+        displayName: "当前负责人",
+        eligible: true,
+        imported: false,
+      },
+    };
+    vi.mocked(api.read)
+      .mockResolvedValueOnce(assigned)
+      .mockResolvedValue({ ...assigned, canAssign: false });
+    list
+      .mockResolvedValueOnce({ ...candidates, nextCursor: "next" })
+      .mockRejectedValueOnce(
+        new AuthRequestError("unavailable", { status: 503 }),
+      )
+      .mockRejectedValueOnce(
+        new AuthRequestError("forbidden", { status: 403 }),
+      );
+    const onRefresh = vi.fn();
+    const view = render(<Harness client={api} onRefresh={onRefresh} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "加载更多候选成员" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试加载候选成员" }),
+    );
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledOnce());
+    view.rerender(
+      <Harness client={api} versionKey="role-changed" onRefresh={onRefresh} />,
+    );
+
+    await screen.findByText(/当前不能变更负责人/);
+    expect(screen.getByText("当前：当前负责人")).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "确认负责人" })).toBeNull();
+    expect(screen.queryByText(/候选成员加载失败/)).toBeNull();
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(api.set).not.toHaveBeenCalled();
+  });
   it("keeps cross-page identical names distinguishable in selection and confirmation", async () => {
     const api = client();
     const a = { id: "usr_a", displayName: "同名成员", lifecycleRevision: "1" };

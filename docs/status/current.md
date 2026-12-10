@@ -22,6 +22,8 @@ Decision 替代候选读取失败时可保留「只看已确认」重试原页�
 
 工单 Activity 的较早页读取失败时，可重试原页或直接返回最新历史。恢复按当前读权显示事件和来源，工单失权时清除详情和历史。[工单 Activity 失败页恢复验收](reviews/2026-12-10-ticket-activity-page-retry.md)
 
+工单负责人候选续页失败时可重试该页，成功后清除错误提示。成员资格变化时从首页重读并重新选择，失去分配权限后仍可查看当前负责人。[负责人候选续页恢复验收](reviews/2026-12-10-ticket-assignee-candidate-retry.md)
+
 2026-12-09，组件、代码库、工单及 staging 环境详情的相关列表可各自重试失败页。工单可从关联构建确认返回原候选页，按当前权限改选并重新确认。执行讨论与决策复核共用的选择器分开恢复频道和讨论页，频道失权后返回可读频道目录。
 
 登记外部 staging 结果时，来源构建失权会清除详情和表单。首次提交被拒后按当前权限重读目标，来源仍可读时保留结果和时间供重新确认。若保存结果未知，可显式重试原请求并取回同一笔已登记的 Deployment。 [当日提交与验收](reviews/2026-12-09-daily-closeout.md)
@@ -78,7 +80,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-下一批处理工单负责人「加载更多候选成员」的续页失败恢复。验证原游标重试成功后清除失败提示，成员资格变化时重读候选并重新选择，以及分配权限撤销时清除候选和确认并保留可读负责人。[负责人入口](../../web/src/collaboration/TicketAssignmentActions.tsx) · [负责人合同](../adr/0046-ticket-assignee.md) · [负责人实施与验收](reviews/2026-10-28-ticket-assignee.md)
+下一批补齐工单项目标签选择器的续页失败恢复。验证重试原页或返回标签首页时保留当前已选项，按当前状态区分工单编辑的活跃标签与筛选可用的归档标签，并检查项目失权后的候选清理。[共享标签选择器](../../web/src/collaboration/TicketClassificationFields.tsx) · [工单分类合同](../adr/0055-ticket-classification-and-project-search.md)
 
 <a id="resume-conditions"></a>
 
