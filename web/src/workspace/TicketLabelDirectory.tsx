@@ -6,6 +6,7 @@ import {
   type LabelEntry,
 } from "../collaboration/ticket-classification-api";
 import { usePage } from "./configuration-hooks";
+import { PageReadError } from "./configuration-ui";
 import { AuthRequestError } from "../auth/api";
 
 type Change =
@@ -108,12 +109,14 @@ export function TicketLabelDirectory({
           )}
         </>
       ) : directory.error ? (
-        <>
-          <p role="status">{directory.error}</p>
-          <button type="button" onClick={directory.refresh}>
-            重读目录
-          </button>
-        </>
+        <PageReadError
+          message={directory.error}
+          retryLabel="重试本页目录"
+          onRetry={directory.retry}
+          onReturnToFirstPage={
+            directory.hasPrevious ? directory.refresh : undefined
+          }
+        />
       ) : (
         <p role="status">正在读取标签目录…</p>
       )}
