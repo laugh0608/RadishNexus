@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AuthRequestError } from "../auth/api";
 import { collaborationPagePath } from "../collaboration/api";
 import { usePage } from "../workspace/configuration-hooks";
-import { PageControls } from "../workspace/configuration-ui";
+import { PageControls, PageReadError } from "../workspace/configuration-ui";
 import { listChannelThreads } from "./channel-threads-api";
 
 interface Props {
@@ -27,7 +27,10 @@ export function ChannelThreads(props: Props) {
     };
   }, []);
   return (
-    <section className="configuration-panel" aria-label="频道讨论">
+    <section
+      className="configuration-panel channel-discussions"
+      aria-label="频道讨论"
+    >
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
         频道讨论
       </button>
@@ -59,11 +62,19 @@ function ThreadList({
     [workspaceID, channelID, onUnavailable],
   );
   const page = usePage(load, onSessionExpired);
+  if (page.error) {
+    return (
+      <PageReadError
+        message={`无法读取频道讨论。${page.error}`}
+        retryLabel="重试本页"
+        onRetry={page.retry}
+        onReturnToFirstPage={page.hasPrevious ? page.refresh : undefined}
+      />
+    );
+  }
   return (
     <>
-      {page.error ? (
-        <p role="alert">无法读取频道讨论，请刷新重试。</p>
-      ) : !page.page ? (
+      {!page.page ? (
         <p role="status">正在读取频道讨论…</p>
       ) : page.page.items.length === 0 ? (
         <p>本页没有可读讨论。</p>

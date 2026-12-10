@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
@@ -14,6 +15,7 @@ import {
   type ChannelMessage,
   type ChannelMessageClient,
 } from "./api";
+import * as channelThreads from "./channel-threads-api";
 import type {
   ChannelRealtimeClient,
   ChannelRealtimeConnection,
@@ -74,6 +76,69 @@ describe("ChannelPage", () => {
       "Newer authoritative body.",
     ]);
   });
+
+  it.each([
+    { action: "重试本页", after: "thread_cursor" },
+    { action: "返回本层首页", after: undefined },
+  ])(
+    "recovers the discussion list with $action while preserving message history and draft",
+    async ({ action, after }) => {
+      const client = testClient({
+        listMessages: vi
+          .fn()
+          .mockResolvedValueOnce({
+            messages: [newerMessage],
+            olderCursor: "older_cursor",
+          })
+          .mockResolvedValueOnce({
+            messages: [olderMessage],
+            olderCursor: null,
+          }),
+      });
+      const list = vi
+        .spyOn(channelThreads, "listChannelThreads")
+        .mockResolvedValueOnce({
+          items: [{ id: "thr_first", title: "首页讨论" }],
+          nextCursor: "thread_cursor",
+        })
+        .mockRejectedValueOnce(new AuthRequestError("temporary failure"))
+        .mockResolvedValueOnce({
+          items: [{ id: "thr_visible", title: "当前可读讨论" }],
+          nextCursor: null,
+        });
+      try {
+        renderChannel(client);
+        fireEvent.click(
+          await screen.findByRole("button", { name: "读取更早消息" }),
+        );
+        const earlierMessage = await screen.findByText(olderMessage.body);
+        fireEvent.change(screen.getByLabelText("正文"), {
+          target: { value: "未发送草稿" },
+        });
+        const panel = within(screen.getByRole("region", { name: "频道讨论" }));
+        fireEvent.click(panel.getByRole("button", { name: "频道讨论" }));
+        await panel.findByRole("link", { name: "首页讨论" });
+        fireEvent.click(panel.getByRole("button", { name: "下一页" }));
+
+        const recover = await panel.findByRole("button", { name: action });
+        expect(panel.queryByRole("link")).toBeNull();
+        fireEvent.click(recover);
+
+        await panel.findByRole("link", { name: "当前可读讨论" });
+        expect(list.mock.calls.map((call) => call[2])).toEqual([
+          undefined,
+          "thread_cursor",
+          after,
+        ]);
+        expect(screen.getByText(olderMessage.body)).toBe(earlierMessage);
+        expect(screen.getByDisplayValue("未发送草稿")).toBeDefined();
+        expect(client.listMessages).toHaveBeenCalledTimes(2);
+        expect(client.createMessage).not.toHaveBeenCalled();
+      } finally {
+        list.mockRestore();
+      }
+    },
+  );
 
   it("rechecks the channel when retrying a reply's ticket list loses access to that reply", async () => {
     const reply = { ...newerMessage, threadID: "thr_private" };

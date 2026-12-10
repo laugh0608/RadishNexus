@@ -42,7 +42,7 @@ npm run dev
 - canonical Deployment 页面只调用同源 `/api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view`，使用 `credentials: same-origin`、`cache: no-store`、显式公开 DTO 和运行时校验；未知形状不会被当成成功页面。
 - canonical Channel 页面用原生 EventSource 调用 ADR-0020 的同源 SSE，并继续用 ADR-0018 的三个短请求读写：先等待 `ready`，再读取 canonical history；history 期间的 `message.created` 先缓冲，完成后按 Message ID 去重合并。发送失败时为未修改正文保留同一 `client_operation_id`，`200` 精确重试不会追加重复 Message。
 - 频道历史中可以从原消息「查看讨论」，刷新或重新进入后按当前权限取回标题和详情链接。未创建和当前不可读显示同一空态。频道回复上的「打开所属讨论」直接进入这条回复所在的 Thread；「查看此回复发起的讨论」按需查找以它为来源的另一个 Thread。浏览器从前进后退缓存恢复频道时会重新读取可见历史。[ADR-0060](../docs/adr/0060-message-started-thread-lookup.md)
-- 打开频道内的「频道讨论」可按页浏览可读标题并进入讨论。前进、回退和刷新均重新检查源消息与目标讨论的读权。[ADR-0061](../docs/adr/0061-channel-thread-discovery.md)
+- 打开频道内的「频道讨论」可按页浏览可读标题并进入讨论。读取失败时可重试本页，后续页也可返回列表首页。讨论列表的恢复只重读讨论，保留消息历史的阅读位置与未发送草稿。每次读取都按当前权限检查源消息与目标讨论。[ADR-0061](../docs/adr/0061-channel-thread-discovery.md)
 - Thread 详情的「打开原消息」按来源关系定位频道消息；若原消息是回复，打开其所属讨论并定位到该回复。来源失权后，仍有权限的成员可继续阅读子讨论。[ADR-0062](../docs/adr/0062-thread-source-message-navigation.md)
 - 浏览器自动重连沿用原生 `Last-Event-ID`；`resync-required` 关闭旧流、建立新边界并全量重读，断线错误链只允许一次 Session + canonical history 诊断，不做持续轮询。`access-revoked` 或诊断所得 `404` 会清空正文、草稿和 Thread 结果，Session `401` 回到登录态；事件顺序、cursor、空控制数据或 DTO 漂移均 fail closed。
 - 频道历史或频道讨论列表返回 `404` 时，页面清除旧内容并提示频道不可访问。在单条回复上查询它发起的讨论时，来源失权的 `404` 会触发频道历史重读，移除失权回复及其链接。Thread 创建只发送 Source Message ref、标题和可见性。

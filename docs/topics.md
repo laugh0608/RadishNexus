@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | [讨论到决策 / 工单的传输：ADR-0019](adr/0019-session-scoped-thread-decision-ticket-transport.md) | M0.5 / M2；原允许路径、Session 与权限矩阵；Ticket 创建是跨主线交接 | 身份、工单 |
 | [从频道原消息找回讨论：ADR-0060](adr/0060-message-started-thread-lookup.md) | 频道历史与原消息定位卡片按需读取当前可打开的 Thread | 频道权限、讨论来源 |
-| [频道内的可读讨论列表：ADR-0061](adr/0061-channel-thread-discovery.md) | 从频道分页发现并打开源消息与目标均可读的讨论 | 成员读权、私密回复、翻页撤权 |
+| [频道内的可读讨论列表：ADR-0061](adr/0061-channel-thread-discovery.md) | 从频道分页发现并打开源消息与目标均可读的讨论，读取失败后可重试原页。[分页恢复与撤权验收](status/reviews/2026-12-10-channel-thread-page-retry.md) | 成员读权、私密回复、翻页撤权 |
 | [从讨论返回原消息：ADR-0062](adr/0062-thread-source-message-navigation.md) | 从可读来源定位顶层消息或所属讨论中的回复；来源撤权后保留独立可读的子讨论 | 消息定位、来源受限 |
 | [Project 决策发现：ADR-0040](adr/0040-project-decision-discovery.md) | 原只读切片及[验收记录](status/reviews/2026-10-18-project-decision-discovery.md) | Project 导航、工单来源 |
 | [项目决策状态筛选](adr/0063-project-decision-status-filter.md) | 四种状态跨页查找、旧游标兼容与[合成账号验证](status/reviews/2026-11-23-project-decision-status-filter.md) | Project 决策发现 |
