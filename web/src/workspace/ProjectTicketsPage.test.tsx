@@ -136,14 +136,107 @@ describe("Project Tickets page", () => {
     );
   });
 
-  it("clears the entire board when one column loses access and discards other pending results", async () => {
+  it.each([
+    { action: "重试本页待开始工单", after: "open-next", title: "Open second" },
+    { action: "返回本层首页", after: undefined, title: "First work" },
+  ])(
+    "recovers only the failed board column with $action",
+    async ({ action, after, title }) => {
+      const api = client();
+      let failOpen = true;
+      const tickets = vi.mocked(api.tickets);
+      tickets.mockImplementation(
+        async (_workspace, _project, cursor, _signal, filters) => {
+          const status = filters?.status;
+          if (status === "open") {
+            if (!cursor) return { ...page, nextCursor: "open-next" };
+            if (failOpen) {
+              failOpen = false;
+              throw new AuthRequestError("temporary", { status: 503 });
+            }
+            return {
+              items: [
+                {
+                  ...page.items[0]!,
+                  id: "tkt_open_second",
+                  title: "Open second",
+                },
+              ],
+              nextCursor: null,
+            };
+          }
+          if (status === "in-progress") {
+            return {
+              items: [
+                {
+                  ...page.items[0]!,
+                  id: cursor ? "tkt_progress_second" : "tkt_progress_first",
+                  title: cursor ? "Progress second" : "Progress first",
+                  status: "in-progress",
+                },
+              ],
+              nextCursor: cursor ? null : "progress-next",
+            };
+          }
+          return status ? { items: [], nextCursor: null } : page;
+        },
+      );
+      render(<ProjectTicketsPage {...props} client={api} />);
+      await screen.findByText("First work");
+      fireEvent.change(screen.getByRole("combobox", { name: "负责人" }), {
+        target: { value: "unassigned" },
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "类型" }), {
+        target: { value: "task" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "状态看板" }));
+      const open = within(
+        await screen.findByRole("region", { name: "待开始" }),
+      );
+      const progress = within(screen.getByRole("region", { name: "处理中" }));
+      await progress.findByRole("link", { name: "Progress first" });
+      fireEvent.click(progress.getByRole("button", { name: "下一页" }));
+      const otherColumnItem = await progress.findByRole("link", {
+        name: "Progress second",
+      });
+      await open.findByRole("link", { name: "First work" });
+      fireEvent.click(open.getByRole("button", { name: "下一页" }));
+      const recover = await open.findByRole("button", { name: action });
+      expect(open.queryByRole("link")).toBeNull();
+      const readsBefore = tickets.mock.calls.length;
+      const projectReadsBefore = vi.mocked(api.project).mock.calls.length;
+      fireEvent.click(recover);
+
+      await open.findByRole("link", { name: title });
+      expect(progress.getByRole("link", { name: "Progress second" })).toBe(
+        otherColumnItem,
+      );
+      expect(tickets).toHaveBeenCalledTimes(readsBefore + 1);
+      expect(api.project).toHaveBeenCalledTimes(projectReadsBefore);
+      expect(tickets).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        after,
+        expect.any(AbortSignal),
+        { status: "open", assignee: "unassigned", type: "task" },
+      );
+    },
+  );
+
+  it("clears the entire board when retrying one column loses access and discards other pending results", async () => {
     const api = client();
     const late = pending<typeof page>();
+    let failOpen = true;
     vi.mocked(api.tickets).mockImplementation(
       async (_workspace, _project, after, _signal, filters) => {
         if (filters?.status === "done") return late.promise;
-        if (filters?.status === "open" && after)
+        if (filters?.status === "open" && after) {
+          if (failOpen) {
+            failOpen = false;
+            throw new AuthRequestError("temporary", { status: 503 });
+          }
           throw new AuthRequestError("revoked", { status: 404 });
+        }
         return filters?.status && filters.status !== "open"
           ? { items: [], nextCursor: null }
           : page;
@@ -154,6 +247,9 @@ describe("Project Tickets page", () => {
     fireEvent.click(screen.getByRole("button", { name: "状态看板" }));
     const open = within(await screen.findByRole("region", { name: "待开始" }));
     fireEvent.click(await open.findByRole("button", { name: "下一页" }));
+    fireEvent.click(
+      await open.findByRole("button", { name: "重试本页待开始工单" }),
+    );
     expect((await screen.findByRole("alert")).textContent).toContain(
       "该项目已不可访问",
     );

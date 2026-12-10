@@ -18,7 +18,15 @@ import {
   ticketStatusLabels,
   type TicketStatus,
 } from "../collaboration/ticket-status";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Component,
+  createRef,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { AuthRequestError } from "../auth/api";
 import { collaborationPagePath } from "../collaboration/api";
 import {
@@ -461,36 +469,23 @@ function TicketBoardColumn({
 }) {
   const label = ticketStatusLabels[status];
   const load = useCallback(
-    async (after: string | undefined, signal: AbortSignal) => {
-      try {
-        return await client.tickets(workspaceID, projectID, after, signal, {
-          ...filters,
-          status,
-        });
-      } catch (error) {
-        if (
-          !signal.aborted &&
-          error instanceof AuthRequestError &&
-          (error.status === 403 || error.status === 404)
-        ) {
-          onUnavailable();
-        }
-        throw error;
-      }
-    },
-    [filters, client, onUnavailable, projectID, status, workspaceID],
+    (after: string | undefined, signal: AbortSignal) =>
+      client.tickets(workspaceID, projectID, after, signal, {
+        ...filters,
+        status,
+      }),
+    [filters, client, projectID, status, workspaceID],
   );
-  const column = usePage(load, onSessionExpired);
+  const column = usePage(load, onSessionExpired, { onUnavailable });
   return (
-    <section className="ticket-board-column" aria-label={label}>
-      <h3>{label}</h3>
+    <TicketBoardColumnSection label={label}>
       {column.error !== undefined ? (
-        <>
-          <p role="alert">无法读取{label}工单，请重试。</p>
-          <button type="button" onClick={column.refresh}>
-            重新读取
-          </button>
-        </>
+        <PageReadError
+          message={`无法读取${label}工单，请重试。`}
+          retryLabel={`重试本页${label}工单`}
+          onRetry={column.retry}
+          onReturnToFirstPage={column.hasPrevious ? column.refresh : undefined}
+        />
       ) : column.page ? (
         <>
           <TicketRows
@@ -518,6 +513,56 @@ function TicketBoardColumn({
       ) : (
         <p role="status">正在读取{label}工单…</p>
       )}
-    </section>
+    </TicketBoardColumnSection>
   );
+}
+
+type BoardScrollSnapshot = { anchor: Element; top: number };
+
+class TicketBoardColumnSection extends Component<{
+  label: string;
+  children: ReactNode;
+}> {
+  private readonly section = createRef<HTMLElement>();
+
+  getSnapshotBeforeUpdate(): BoardScrollSnapshot | null {
+    const column = this.section.current;
+    const readingLine = window.innerHeight / 2;
+    if (!column || column.getBoundingClientRect().bottom > readingLine)
+      return null;
+
+    // Preserve the column being read when a stacked column above it changes height.
+    for (
+      let anchor = column.nextElementSibling;
+      anchor;
+      anchor = anchor.nextElementSibling
+    ) {
+      const { top, bottom } = anchor.getBoundingClientRect();
+      if (top <= readingLine && bottom > readingLine) return { anchor, top };
+    }
+    return null;
+  }
+
+  componentDidUpdate(
+    _previousProps: Readonly<typeof this.props>,
+    _previousState: Readonly<typeof this.state>,
+    snapshot: BoardScrollSnapshot | null,
+  ) {
+    if (!snapshot?.anchor.isConnected) return;
+    const shift = snapshot.anchor.getBoundingClientRect().top - snapshot.top;
+    if (shift !== 0) window.scrollBy({ top: shift, behavior: "instant" });
+  }
+
+  render() {
+    return (
+      <section
+        ref={this.section}
+        className="ticket-board-column"
+        aria-label={this.props.label}
+      >
+        <h3>{this.props.label}</h3>
+        {this.props.children}
+      </section>
+    );
+  }
 }
