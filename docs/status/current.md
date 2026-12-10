@@ -18,6 +18,8 @@
 
 Decision 替代候选读取失败时可保留「只看已确认」重试原页或返回首页。重新选择时核对旧结论的当前状态，项目失权时清除决策详情、候选与确认内容。[替代候选分页恢复验收](reviews/2026-12-10-supersession-candidate-page-retry.md)
 
+工单、讨论和决策共用的「关联对象」支持重试失败页和直接返回关联首页。恢复按当前读权读取关系，当前对象失权时清除详情和关联。[关联对象分页恢复验收](reviews/2026-12-10-nexus-relation-page-retry.md)
+
 2026-12-09，组件、代码库、工单及 staging 环境详情的相关列表可各自重试失败页。工单可从关联构建确认返回原候选页，按当前权限改选并重新确认。执行讨论与决策复核共用的选择器分开恢复频道和讨论页，频道失权后返回可读频道目录。
 
 登记外部 staging 结果时，来源构建失权会清除详情和表单。首次提交被拒后按当前权限重读目标，来源仍可读时保留结果和时间供重新确认。若保存结果未知，可显式重试原请求并取回同一笔已登记的 Deployment。 [当日提交与验收](reviews/2026-12-09-daily-closeout.md)
@@ -74,7 +76,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-下一批从 Ticket 详情的「关联对象」补齐后续页失败时直接返回关联首页的入口。复核原页重试和首页读回是否按当前权限返回关联，验证恢复后可打开可读来源，以及工单失权时清除详情和关联。该列表也供 Thread 和 Decision 使用，回归覆盖这两个入口。[关联列表](../../web/src/collaboration/CollaborationPage.tsx) · [关系分页合同](../adr/0058-nexus-view-relation-pagination.md) · [已有关系分页验收](reviews/2026-11-15-nexus-view-relation-pagination.md)
+下一批补齐工单 Activity 从失败的较早页直接返回最新历史的入口。复核原游标重试、最新事件读回、可读来源导航，以及工单失权时清除详情与历史。[工单历史入口](../../web/src/collaboration/CollaborationPage.tsx) · [Activity 分页合同](../adr/0059-ticket-activity-pagination.md) · [工单历史翻页验收](reviews/2026-12-06-ticket-history-navigation.md)
 
 <a id="resume-conditions"></a>
 

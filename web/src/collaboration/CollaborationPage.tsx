@@ -1,4 +1,5 @@
 import { usePage } from "../workspace/configuration-hooks";
+import { PageReadError } from "../workspace/configuration-ui";
 import { ThreadDelivery } from "./ThreadDelivery";
 import { TicketCIRuns } from "./TicketCIRuns";
 import { TicketClassificationPanel } from "./TicketClassificationPanel";
@@ -815,12 +816,12 @@ function PagedRelationList({
   return (
     <section aria-label="关联对象">
       {error ? (
-        <>
-          <p role="status">关联读取失败，请重新读取。</p>
-          <button type="button" onClick={retry}>
-            重试本页关联
-          </button>
-        </>
+        <PageReadError
+          message="关联读取失败，请重新读取。"
+          retryLabel="重试本页关联"
+          onRetry={retry}
+          onReturnToFirstPage={hasPrevious ? refresh : undefined}
+        />
       ) : page ? (
         <>
           <button type="button" onClick={refresh}>

@@ -274,7 +274,7 @@ Thread 的“执行与交付”列出当前可读的工单及其来源。展开�
 
 ### 协作 Nexus View 关系分页
 
-Thread、Decision 和 Ticket 的“来源与后续结果”保留原始来源及直接替代关系。派生 Decision、实施 Ticket 或工单关联的文档和组件各从当前页读取。切页保留详情和可用操作，游标失效自动从第一页核对。 [ADR-0058](../docs/adr/0058-nexus-view-relation-pagination.md)
+Thread、Decision 和 Ticket 的「来源与后续结果」保留原始来源及直接替代关系。派生 Decision、实施 Ticket 或工单关联的文档和组件各从当前页读取。关联后续页读取失败时可重试原页或直接返回首页，游标失效时自动从第一页核对。普通读取失败保留详情和可用操作，当前对象失权时清除详情和关联。[ADR-0058](../docs/adr/0058-nexus-view-relation-pagination.md) · [分页恢复与来源回查](../docs/status/reviews/2026-12-10-nexus-relation-page-retry.md)
 
 ### 工单 Activity 历史分页
 
