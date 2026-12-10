@@ -1002,34 +1002,35 @@ function TicketHistory({
     onSessionExpired,
     { refreshOnFocus: false, restartOnCursorConflict: true },
   );
-  if (error)
-    return (
-      <>
-        <p role="status">工单历史读取失败。</p>
-        <button type="button" onClick={retry}>
-          重新读取历史
-        </button>
-      </>
-    );
-  if (!page) return <p role="status">正在读取工单历史…</p>;
   return (
     <>
-      <TimelineList
-        workspaceID={workspaceID}
-        timeline={page.items}
-        sourceMessage={sourceMessage}
-      />
-      {hasPrevious && (
+      {error ? (
         <>
-          <button type="button" onClick={previous}>
-            较新一页
-          </button>
-          <button type="button" onClick={refresh}>
-            返回最新历史
+          <p role="status">工单历史读取失败。</p>
+          <button type="button" onClick={retry}>
+            重新读取历史
           </button>
         </>
+      ) : page ? (
+        <TimelineList
+          workspaceID={workspaceID}
+          timeline={page.items}
+          sourceMessage={sourceMessage}
+        />
+      ) : (
+        <p role="status">正在读取工单历史…</p>
       )}
-      {page.nextCursor && (
+      {page && hasPrevious && (
+        <button type="button" onClick={previous}>
+          较新一页
+        </button>
+      )}
+      {(page || error) && hasPrevious && (
+        <button type="button" onClick={refresh}>
+          返回最新历史
+        </button>
+      )}
+      {page?.nextCursor && (
         <button type="button" onClick={next}>
           查看更早的历史
         </button>

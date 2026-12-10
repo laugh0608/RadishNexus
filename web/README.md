@@ -278,4 +278,4 @@ Thread、Decision 和 Ticket 的「来源与后续结果」保留原始来源及
 
 ### 工单 Activity 历史分页
 
-Ticket 详情的 Activity 区默认显示最新 25 条可读事件。用“查看更早的历史”和“较新一页”逐页往返，也可从任一历史页直接“返回最新历史”。每次都按当前读权重新请求目标页。读取失败可重试该页，游标失效时从首页重读一次。切换工单或失权会清除旧结果。[ADR-0059](../docs/adr/0059-ticket-activity-pagination.md)
+Ticket 详情的 Activity 区默认显示最新 25 条可读事件。「查看更早的历史」和「较新一页」用于逐页往返。较早页可直接「返回最新历史」，读取失败时也提供这个入口和原页重试。每次都按当前读权重新请求目标页。游标失效时从首页重读一次，切换工单或失权会清除旧结果。[ADR-0059](../docs/adr/0059-ticket-activity-pagination.md) · [失败页恢复验收](../docs/status/reviews/2026-12-10-ticket-activity-page-retry.md)
