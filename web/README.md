@@ -22,6 +22,8 @@ npm run dev
 
 该检查覆盖 Prettier、Oxlint、Vitest + jsdom 状态测试、严格 TypeScript、Vite production build，以及 lockfile 来源、integrity、许可证和 lifecycle script 基线。`npm ci` 默认受 `.npmrc` 约束，不执行依赖 lifecycle scripts。
 
+频道、讨论 / 决策 / 工单和文档详情通过会话和工作区检查后再加载各自的页面模块。资源加载失败时，工作台内会显示错误和「重新加载页面」入口，重新读取当前地址。
+
 需要人工复核完整 browser → HTTPS → Session → PostgreSQL 链路时，从仓库根显式运行：
 
 ```bash
@@ -72,13 +74,15 @@ npm run dev
 
 项目名称 / 归档状态复用现有 configuration 读取，与只读工单列表按同一请求代次加载；任一失败、撤权或 Session 失效都清空旧标题与条目，取消和迟到响应不能恢复旧内容。分页 cursor 栈仅在页面内存，刷新、焦点 / 可见性恢复和浏览器后退重读首页。按 ADR-0039 严格接受四状态并统一显示中文标签；空态不推断隐藏对象；列表不提供状态修改和可变排序。筛选现由 ADR-0047 扩展为状态 / 负责人 / 优先级三组单选 AND 条件，默认全部，切换条件清空旧页并回首页。同页刷新 / 恢复保留条件，重挂载或整页重载恢复默认。桌面、手机长标题、键盘与撤权恢复证据见[实施记录](../docs/status/reviews/2026-10-13-project-ticket-discovery.md)。
 
+组合筛选后的列表读取失败，可重试本页或返回当前筛选的首页。两项操作都重新读取项目和工单。项目失权时清除标题与工单链接，恢复访问后从当前筛选的首页读取。[分页恢复与来源回查验收](../docs/status/reviews/2026-12-10-project-ticket-page-retry.md)
+
 项目工单页也可切换到「状态看板」。四列分别用既有状态筛选读取和分页，共用负责人及优先级条件。点击标题进入现有 Ticket 详情处理。切换视图或刷新会从首页重新读取，归档项目可浏览历史工单。
 
 ## Project 决策只读发现
 
 `workspace/ProjectDecisionsPage.tsx` 与 `project-decisions-api.ts` 实现 [ADR-0040](../docs/adr/0040-project-decision-discovery.md)。首页 Project 的“查看项目决策”进入 `/workspaces/{workspace_id}/projects/{project_id}/decisions`；列表按 ADR-0048 / 0049 显示问题原文及“待确认 / 已确认 / 已拒绝 / 已被替代”，打开既有 canonical Decision 详情，详情按自身 Project 返回列表首页。支持直接地址、刷新和退出后重新登录恢复。
 
-列表默认展示全部，选择一种状态后从该状态的第一页开始，前后翻页均保留选项。「刷新决策列表」重读当前筛选的第一页，从详情重新进入列表恢复全部状态。客户端同时校验 ref、状态、问题文本、顺序及分页结构，问题按纯文本显示。接受、拒绝与来源读取沿用详情入口。[ADR-0063](../docs/adr/0063-project-decision-status-filter.md)
+列表默认展示全部，选择一种状态后从该状态的第一页开始，前后翻页均保留选项。临时读取失败时可重试当前筛选的原页，也可从后续页返回该筛选的首页。项目不可访问时清除标题和决策链接，恢复访问后从当前筛选的首页重读。「刷新决策列表」重读当前筛选的第一页，从详情重新进入列表恢复全部状态。客户端同时校验 ref、状态、问题文本、顺序及分页结构，问题按纯文本显示。接受、拒绝与来源读取沿用详情入口。[ADR-0063](../docs/adr/0063-project-decision-status-filter.md)
 
 Project 名称 / 归档状态与列表共用请求代次，任一失败清空二者。游标栈仅存于页面内存。focus / 可见性恢复、popstate 和 BFCache pageshow 重读首页，pagehide 清理旧内容。401 返回登录，404 清除项目名。桌面、手机、键盘、证据隔离和撤权场景见[原列表验证](../docs/status/reviews/2026-10-18-project-decision-discovery.md)与[状态筛选验证](../docs/status/reviews/2026-11-23-project-decision-status-filter.md)。
 

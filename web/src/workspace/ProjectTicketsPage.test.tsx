@@ -243,6 +243,67 @@ describe("Project Tickets page", () => {
     fireEvent.click(screen.getByRole("button", { name: "重新读取工单" }));
     await screen.findByText("First work");
   });
+  it.each([
+    { action: "重试本页工单", after: "next_page", pageNumber: 2 },
+    { action: "返回本层首页", after: undefined, pageNumber: 1 },
+  ])(
+    "keeps combined filters when recovering with $action",
+    async ({ action, after, pageNumber }) => {
+      const api = client();
+      render(<ProjectTicketsPage {...props} client={api} />);
+      await screen.findByText("First work");
+      fireEvent.change(screen.getByRole("combobox", { name: "状态" }), {
+        target: { value: "active" },
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "负责人" }), {
+        target: { value: "unassigned" },
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "类型" }), {
+        target: { value: "task" },
+      });
+      fireEvent.change(screen.getByRole("searchbox", { name: "工单标题" }), {
+        target: { value: "work" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "查找工单" }));
+      await screen.findByRole("link", { name: "First work" });
+
+      const tickets = vi.mocked(api.tickets);
+      tickets.mockRejectedValueOnce(
+        new AuthRequestError("temporary", { status: 503 }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+      const recover = await screen.findByRole("button", { name: action });
+      expect(screen.queryByText(project.name)).toBeNull();
+      expect(screen.queryByRole("link", { name: "First work" })).toBeNull();
+
+      const filters = {
+        status: "active",
+        assignee: "unassigned",
+        type: "task",
+        q: "work",
+      };
+      expect(tickets.mock.calls.at(-1)?.[2]).toBe("next_page");
+      expect(tickets.mock.calls.at(-1)?.[4]).toEqual(filters);
+      fireEvent.click(recover);
+
+      await screen.findByRole("link", { name: "First work" });
+      expect(screen.getByText(`第 ${pageNumber} 页`)).toBeDefined();
+      expect(screen.getByDisplayValue("work")).toBeDefined();
+      const signal = tickets.mock.calls.at(-1)?.[3];
+      expect(api.project).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        signal,
+      );
+      expect(tickets).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        after,
+        signal,
+        filters,
+      );
+    },
+  );
   it("clears both reads when Project context fails and ignores late list results", async () => {
     const api = client();
     const late = pending<typeof page>();

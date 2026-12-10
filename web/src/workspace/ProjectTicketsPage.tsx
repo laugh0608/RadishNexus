@@ -28,6 +28,7 @@ import {
   type TicketFilters,
 } from "./project-tickets-api";
 import { usePage } from "./configuration-hooks";
+import { PageReadError } from "./configuration-ui";
 
 interface Props {
   workspaceID: string;
@@ -38,7 +39,8 @@ interface Props {
 
 type PageState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error" }
+  | { status: "unavailable" }
   | {
       status: "ready";
       project: Awaited<ReturnType<ProjectTicketsClient["project"]>>;
@@ -69,6 +71,7 @@ function ProjectTickets({
   const [view, setView] = useState<"list" | "board">("list");
   const [revision, setRevision] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);
+  const readFailed = state.status === "error" || state.status === "unavailable";
   const cursor = cursors[cursors.length - 1];
   const changePage = useCallback((next: (string | undefined)[]) => {
     activeRequest.current?.abort();
@@ -90,9 +93,12 @@ function ProjectTickets({
     activeRequest.current?.abort();
     setShowLabels(false);
     setShowDirectory(false);
-    setState({ status: "error", message: "该项目已不可访问，请返回工作台。" });
+    setState({ status: "unavailable" });
   }, []);
   const sessionExpired = useCallback(() => {
+    activeRequest.current?.abort();
+    setShowLabels(false);
+    setShowDirectory(false);
     setState({ status: "loading" });
     onSessionExpired();
   }, [onSessionExpired]);
@@ -120,16 +126,18 @@ function ProjectTickets({
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
+        const status =
+          error instanceof AuthRequestError ? error.status : undefined;
+        if (status === 404) {
+          unavailable();
+          return;
+        }
         controller.abort();
-        setState({
-          status: "error",
-          message:
-            error instanceof AuthRequestError && error.status === 404
-              ? "该项目已不可访问，请返回工作台。"
-              : "无法读取项目工单，请重试。",
-        });
-        if (error instanceof AuthRequestError && error.status === 401)
-          onSessionExpired();
+        if (status === 401) {
+          sessionExpired();
+          return;
+        }
+        setState({ status: "error" });
       },
     );
     return () => controller.abort();
@@ -137,9 +145,10 @@ function ProjectTickets({
     client,
     cursor,
     filters,
-    onSessionExpired,
     projectID,
     revision,
+    sessionExpired,
+    unavailable,
     view,
     workspaceID,
   ]);
@@ -189,9 +198,11 @@ function ProjectTickets({
           状态看板
         </button>
       </div>
-      <button type="button" onClick={refresh}>
-        刷新当前筛选
-      </button>
+      {readFailed ? null : (
+        <button type="button" onClick={refresh}>
+          刷新当前筛选
+        </button>
+      )}
       <fieldset className="ticket-filters">
         <legend>筛选项目工单</legend>
         {view === "list" ? (
@@ -289,12 +300,12 @@ function ProjectTickets({
         <button
           type="button"
           aria-expanded={showLabels}
-          disabled={state.status === "error"}
+          disabled={readFailed}
           onClick={() => setShowLabels((value) => !value)}
         >
           按标签筛选
         </button>
-        {showLabels && state.status !== "error" && (
+        {showLabels && !readFailed && (
           <LabelPicker
             workspace={workspaceID}
             project={projectID}
@@ -323,13 +334,19 @@ function ProjectTickets({
       </p>
       {state.status === "loading" ? (
         <p role="status">正在读取项目工单…</p>
+      ) : state.status === "unavailable" ? (
+        <PageReadError
+          message="该项目已不可访问，请返回工作台。"
+          retryLabel="重新读取工单"
+          onRetry={refresh}
+        />
       ) : state.status === "error" ? (
-        <div>
-          <p role="alert">{state.message}</p>
-          <button type="button" onClick={refresh}>
-            重新读取工单
-          </button>
-        </div>
+        <PageReadError
+          message="无法读取项目工单，请重试。"
+          retryLabel={view === "list" ? "重试本页工单" : "重新读取工单"}
+          onRetry={() => changePage(cursors)}
+          onReturnToFirstPage={cursors.length > 1 ? refresh : undefined}
+        />
       ) : (
         <>
           <h2>{state.project.name}</h2>
