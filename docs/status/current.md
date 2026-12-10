@@ -28,6 +28,8 @@ Decision 替代候选读取失败时可保留「只看已确认」重试原页�
 
 项目标签管理目录可重试失败页或返回目录首页，按当前权限重读名称及归档状态。临时读取失败时仍可核验结果未知的原写入，管理降权后保留可读目录。[标签管理目录恢复验收](reviews/2026-12-10-ticket-label-directory-page-retry.md)
 
+讨论内「关联项目工单」失败时可保留标题查询重试原页或返回首页。恢复前核对讨论的关联能力，恢复后需重新选择并确认。讨论或项目失权时清除候选和确认入口。[讨论内工单候选恢复验收](reviews/2026-12-10-thread-ticket-picker-page-retry.md)
+
 2026-12-09，组件、代码库、工单及 staging 环境详情的相关列表可各自重试失败页。工单可从关联构建确认返回原候选页，按当前权限改选并重新确认。执行讨论与决策复核共用的选择器分开恢复频道和讨论页，频道失权后返回可读频道目录。
 
 登记外部 staging 结果时，来源构建失权会清除详情和表单。首次提交被拒后按当前权限重读目标，来源仍可读时保留结果和时间供重新确认。若保存结果未知，可显式重试原请求并取回同一笔已登记的 Deployment。 [当日提交与验收](reviews/2026-12-09-daily-closeout.md)
@@ -84,7 +86,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 ### 接下来的事项
 
-下一批补齐讨论内「关联项目工单」的查找失败恢复。验证按当前标题查询重试原页或返回该查询的首页，恢复后重新选择并确认关联，以及项目或讨论失权时清除候选和待确认内容。[讨论内工单选择器](../../web/src/collaboration/ProjectTicketPicker.tsx) · [标题查找验收](reviews/2026-12-06-thread-ticket-title-search.md) · [执行讨论合同](../adr/0054-message-to-ticket-and-execution-discussion.md)
+下一批补齐「此消息的工单」续页失败时直接返回首页的入口。复核原页重试、返回首页后打开可读工单、临时读取失败期间的建单草稿，以及消息失权时清除来源工单和草稿。[消息工单入口](../../web/src/collaboration/ExecutionPanels.tsx) · [消息来源工单重试验收](reviews/2026-12-06-message-ticket-retry.md) · [执行讨论合同](../adr/0054-message-to-ticket-and-execution-discussion.md)
 
 <a id="resume-conditions"></a>
 

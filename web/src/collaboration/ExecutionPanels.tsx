@@ -477,8 +477,12 @@ export function ExecutionDiscussions({
             <ProjectTicketPicker
               workspace={workspace}
               project={project}
+              thread={id}
               onSessionExpired={onSessionExpired}
-              onUnavailable={onChanged}
+              onUnavailable={() => {
+                setChoose(false);
+                onChanged();
+              }}
               onConfirm={confirm}
             />
           )}
