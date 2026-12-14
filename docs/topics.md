@@ -135,7 +135,7 @@
 | 整合责任 | 正式来源 |
 | --- | --- |
 | 产品价值、演示路径与持续使用观察 | [Golden Path 目的与验收](golden-path.md#验收标准) |
-| 有限 Web 协作批次的范围、技术与使用出口 | [有限检查点](golden-path.md#finite-web-closeout)；复用上述合同，完整 Golden Path 门槛保持 |
+| 有限 Web 协作批次的范围、技术与使用出口 | [有限检查点](golden-path.md#finite-web-closeout) · [重进后从文档回查原讨论及失权验收](status/reviews/2026-12-14-document-source-reentry.md)。完整 Golden Path 门槛保持 |
 | 阶段范围和完整退出 | [M0–M7 路线图](roadmap.md) |
 | 当前成熟度、阻塞与下一切片 | [当前状态](status/current.md) |
 | 已发生的实现与验证 | 各子专题对应 status/reviews；历史状态不提供新授权 |

@@ -51,6 +51,7 @@
 - [架构与进度图](architecture/architecture-map.html)可在本地浏览器离线打开，按模块查找归属、上下游、阶段和验收依据。[同步规则](governance/documentation-governance.md#architecture-map)
 - [当前状态](status/current.md)：能力成熟度、已确认缺口、近期顺序和停止线。
 - [Web 协作闭环有限检查点](golden-path.md#finite-web-closeout)：本批范围、技术出口和独立使用判断，与完整 Golden Path 分开验收。
+- [2026-12-14 重新登录后从项目文档追溯原讨论](status/reviews/2026-12-14-document-source-reentry.md)记录两名合成成员从讨论到结单、重进回查和来源失权的手机与桌面验证。
 - 2026-12-14 设计文档协作验收覆盖[工单交接与版本回查](status/reviews/2026-12-14-ticket-document-handoff.md)、[保存回执丢失后的精确重试](status/reviews/2026-12-14-document-save-receipt.md)、[并发恢复](status/reviews/2026-12-14-document-restore-conflict.md)和[恢复回执与正文读回](status/reviews/2026-12-14-document-restore-receipt.md)。
 - [2026-12-14 消息工单与双角色交接验收](status/reviews/2026-12-14-message-recovery-and-handoff.md)记录分页恢复收尾、指派重试、来源隔离和结单回查。
 - [2026-12-10 提交回顾与文档收尾](status/reviews/2026-12-10-daily-closeout.md)汇总 Web 分页与权限恢复、详情分包、架构图复核和下一步。
