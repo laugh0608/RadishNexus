@@ -1,6 +1,6 @@
 # RadishNexus Web
 
-工作台的「我的工单」按当前 Workspace 列出分配给自己的待处理工单，显示项目、状态和优先级，并进入既有 Ticket 详情。临时读取失败时可重试当前页，后续页也可返回首页。列表按当前负责人和项目读权过滤，仍可读取其他项目的工单。[ADR-0052](../docs/adr/0052-workspace-my-tickets.md) · [分页恢复验收](../docs/status/reviews/2026-12-10-my-tickets-page-retry.md)
+工作台的「我的工单」列出当前 Workspace 内本人负责、项目活跃且可读的 `open` 和 `in-progress` 工单。可重试失败页或从后续页返回首页。开始处理后工单仍在列表，改派给其他人或结单后重读会将其移出。降为只读且仍是负责人时，成员可回查工单，详情标明「当前不可执行」。[ADR-0052](../docs/adr/0052-workspace-my-tickets.md) · [分页恢复验收](../docs/status/reviews/2026-12-10-my-tickets-page-retry.md) · [双角色交接](../docs/status/reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
 
 `web/` 是 RadishNexus 第一正式产品形态的 React + TypeScript 入口。当前根路径已经建立最小 authenticated Web Shell，消费正式 login / session / logout transport，允许从当前 Session context 选择 Workspace、分页浏览可读 Project 并打开可读 Channel；Deployment、CI Run、Thread、Decision 与 Ticket 的已知 ID 工具保留在次级入口。Deployment / CI Run 页面安全读取 Nexus View，成功 CI Run 可显式记录外部 staging 部署结果；Ticket 可创建 Markdown Document、人工关联软件组件，并通过稳定组件详情反查可读事项；首页还提供 Repository 映射及组件关联。Project 提供工单、决策与文档列表，Document 页面提供编辑与历史恢复；Channel 页面通过类型化 adapter 分页读取 Message、幂等发送并从 Message 发起 Thread；Thread → Proposed Decision → 人工 Accepted Decision → Ticket 继续使用权限过滤后的 canonical Nexus View 和幂等短请求。原 Decision、CI Run 与 Deployment 代表原型移动到显式 `/prototype/nexus-view`，不参与真实失败 fallback。
 
@@ -106,11 +106,13 @@ Go / Web / CLI / schema 024 / Activity 12 / v5 包配套升级；桌面、390px�
 
 ## Decision 最小人工复核
 
-在 accepted Decision 详情打开「记录人工复核」，可从同项目的可读频道分页选择补充讨论，也可粘贴同源 Thread 链接。两种入口都重读讨论详情后才允许确认，原讨论在选择器中标明。补充讨论撤权后，再次核对会清空草稿并重读复核历史，保存时服务端也会复查权限。保存结果未知时可以重试原请求。[ADR-0050](../docs/adr/0050-decision-manual-review.md) · [选择器验证](../docs/status/reviews/2026-11-23-decision-review-evidence-picker.md)
+在 accepted Decision 详情打开「记录人工复核」，可从同项目的可读频道分页选择补充讨论，也可粘贴同源 Thread 链接。两种入口都重读讨论详情后才允许确认，原讨论在选择器中标明且不能重复选择。保存时服务端复查权限。[ADR-0050](../docs/adr/0050-decision-manual-review.md) · [选择器验证](../docs/status/reviews/2026-11-23-decision-review-evidence-picker.md)
 
 从项目频道选择补充讨论时，频道和讨论列表均可重试各自的失败页。草稿可在临时读取失败期间保留，选择补充讨论后仍需核对当前读权并确认保存。 [频道与讨论选择器验收](../docs/status/reviews/2026-12-09-project-thread-picker-page-retry.md)
 
-在 Activity 旁的“复核历史”可逐页往返，也可直接返回最新复核。翻页时按当前证据读权重读，暂时读取失败可重试本页。已被替代的 Decision 仍可追溯当前可读的旧复核。[历史导航与撤权验收](../docs/status/reviews/2026-12-06-decision-review-history.md)
+在 Activity 旁的「复核历史」可逐页往返、重试本页或直接返回最新复核。决策被替代后，复核继续归属旧决策，保留当时的版本。重读时，只要缺少一条所需讨论的读权，依赖该讨论的整条复核就会隐藏。其他可读记录仍可查看。[历史分页验收](../docs/status/reviews/2026-12-06-decision-review-history.md) · [替代后的证据权限](../docs/status/reviews/2026-12-14-decision-review-history.md#按当前证据权限重读)
+
+复核结果未确认时，原页面保留提交内容和操作标识。即使另一名成员已替代该决策，仍有权的提交者也可点「重试原复核」核验原记录。切回页面时，补充讨论读权核对完成前不能重试。若已失权，页面清除待重试操作。若核对后才失权，服务端拒绝重试，页面重读并清除受限历史。恢复读权后可重新查看历史，不会自动提交。[双角色重试验收](../docs/status/reviews/2026-12-14-decision-review-receipt.md#双角色重试)
 
 ## Ticket 状态操作
 
@@ -152,9 +154,9 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 `DocumentPage.tsx` 使用普通 textarea 编辑服务端权威 Markdown，预览复用服务端 parser；`MarkdownView.tsx` 只将封闭节点映射为固定 React 元素，不注入 HTML、不使用第二套 parser，也不渲染图片或嵌入。
 
-草稿只在当前页面内存。显式保存携带基线 revision，冲突时保留草稿并展示最新正文，用户确认重新应用后才可生成新操作。未保存时离开、刷新及退出均有提示，没有 Enter 保存快捷键。
+草稿只在当前页面内存。显式保存携带基线 revision，发生版本冲突后，有写权的成员可保留草稿，在重读的正文旁手动合并并确认重新应用，再发起新的保存。未保存时离开、刷新及退出均有提示，没有 Enter 保存快捷键。
 
-网络中断或 5xx 导致保存结果未知时，编辑区显示“保存待确认”。只要写权仍有效，切回页面时即使先后读到与原稿相同的版本和其他成员的新版本，标题、正文和基线也保持原样。页面不会据此提示冲突或自动重发。“重试原操作”复用原输入和 operation ID。恢复回执丢失时，重试也沿用原来的基线、恢复来源和确认标记。[保存回执验收](../docs/status/reviews/2026-12-14-document-save-receipt.md#双角色复验)
+网络中断或 5xx 导致保存结果未知时，编辑区显示“保存待确认”。编辑框冻结提交时的标题、正文和基线。只要仍有写权，即使切回页面读到其他成员的新版本，原稿也保持不变。页面不会据此提示冲突或自动重发。“重试原操作”复用原输入和 operation ID。恢复回执丢失时，重试也沿用原来的基线、恢复来源和确认标记。[保存回执验收](../docs/status/reviews/2026-12-14-document-save-receipt.md#双角色复验)
 
 保存或恢复已确认后，回执显示该次操作生成的版本。若最新详情读取失败，页面将留存的正文标为“上次读取”，暂停编辑和恢复。可点“读取最新版本”或切回页面重读，无需重发写入。读回的版本号须达到回执版本和本页已读取正文版本中较大的一个，再按最新写权限开放操作。[恢复回执与正文读回验收](../docs/status/reviews/2026-12-14-document-restore-receipt.md#双角色复验)
 

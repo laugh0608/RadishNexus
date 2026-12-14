@@ -38,7 +38,7 @@
 | [项目决策状态筛选](adr/0063-project-decision-status-filter.md) | 四种状态跨页查找、旧游标兼容，读取失败后可保留筛选重试原页或返回该筛选的首页。[筛选验证](status/reviews/2026-11-23-project-decision-status-filter.md) · [分页恢复与撤权验收](status/reviews/2026-12-10-project-decision-page-retry.md) | Project 决策发现 |
 | [Decision 生命周期与最小拒绝：ADR-0048](adr/0048-decision-lifecycle-and-rejection.md) | 首片拒绝合同与 R01～R10，[实际证据](status/reviews/2026-11-02-decision-rejection.md)分别记录验证层次 | 已建 Ticket、Document、Activity 与上下文包兼容 |
 | [Decision 最小替代：ADR-0049](adr/0049-decision-supersession.md) | 单链替代、双方版本、原操作重试、执行历史与 v5 迁移已实施。选择旧结论时可筛选已确认项，失败后可保留筛选重试或返回首页。[分层证据](status/reviews/2026-11-02-decision-supersession.md) · [候选筛选与并发验证](status/reviews/2026-11-23-supersession-candidate-filter.md) · [分页恢复与撤权](status/reviews/2026-12-10-supersession-candidate-page-retry.md) | [结单后从文档回查原决策和当前结论](status/reviews/2026-12-14-decision-execution-history.md) · 当前权限、双对象 Activity 与上下文包 |
-| [Decision 最小人工复核：ADR-0050](adr/0050-decision-manual-review.md) | Go、PostgreSQL 与正式 Web 已验收。补充讨论可从同项目频道选择或粘贴链接，频道和讨论候选可分别重试失败页。[分层验证与待验收范围](status/reviews/2026-11-08-decision-manual-review.md) · [补充证据选择与撤权验证](status/reviews/2026-11-23-decision-review-evidence-picker.md) · [候选分页恢复](status/reviews/2026-12-09-project-thread-picker-page-retry.md) | [替代后的复核版本与证据权限](status/reviews/2026-12-14-decision-review-history.md) · [原复核精确重试与撤权](status/reviews/2026-12-14-decision-review-receipt.md) · Activity 与上下文包 |
+| [Decision 最小人工复核：ADR-0050](adr/0050-decision-manual-review.md) | 复核保留当时的决策版本，按当前证据读权逐条显示。可从同项目频道选择补充讨论或粘贴链接。决策被替代后，原复核仍可按当前权限精确重试。[分层验证与待验收范围](status/reviews/2026-11-08-decision-manual-review.md) · [补充证据选择与撤权验证](status/reviews/2026-11-23-decision-review-evidence-picker.md) · [候选分页恢复](status/reviews/2026-12-09-project-thread-picker-page-retry.md) | [替代后的复核版本与证据权限](status/reviews/2026-12-14-decision-review-history.md) · [原复核精确重试与撤权](status/reviews/2026-12-14-decision-review-receipt.md) · Activity 与上下文包 |
 
 完整聊天、通知、复杂搜索等仍按路线图范围推进。Decision 生命周期先明确触发、理由、历史与兼容，再通过正式决策；本次归属整理不授予实现权。
 
@@ -63,7 +63,7 @@
 | [Activity 与入向关系：ADR-0022](adr/0022-transactional-activity-and-incoming-relations.md) | M0.5 横切；[正常命令与双向发现证据](status/reviews/2026-09-10-activity-relations.md) | 全部对象、身份 |
 | [Repository / Component：ADR-0033](adr/0033-repository-mapping-and-component-relations.md)、[Ticket / Component：ADR-0034](adr/0034-ticket-component-relations.md) | M4。两类关系可双向分页，失败后按原游标复查当前可读关系，已提交的写操作按当前写权重试原请求。[目录、组件与代码库导航](status/reviews/2026-11-29-repository-navigation.md) · [双向恢复验收](status/reviews/2026-12-09-daily-closeout.md#提交回顾) | 交付集成 |
 | [工单发现：ADR-0038](adr/0038-project-ticket-discovery.md)、[状态流转：ADR-0039](adr/0039-ticket-status-transitions.md) | 原只读 / 写入切片。项目列表在保留筛选时可重试失败页或返回首页。[分页恢复](status/reviews/2026-12-10-project-ticket-page-retry.md) · [状态验收](status/reviews/2026-10-13-ticket-status-transitions.md) | Project 导航、Decision |
-| [Workspace 我的工单：ADR-0052](adr/0052-workspace-my-tickets.md) | 当前 Workspace 内按本人责任和当前可读权限分页发现待处理工单，支持按原游标重试失败页或返回首页。[分页恢复与撤权验收](status/reviews/2026-12-10-my-tickets-page-retry.md) | 工作台、Project 权限 |
+| [Workspace 我的工单：ADR-0052](adr/0052-workspace-my-tickets.md) | 列出本人负责、项目活跃且仍可读的待处理工单。改派或结单后重读，原待办退出列表。可重试失败页或返回首页。[分页恢复与撤权验收](status/reviews/2026-12-10-my-tickets-page-retry.md) · [双角色交接与降权](status/reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接) | 工作台、Project 权限 |
 | [项目工单状态看板](../web/README.md#project-工单浏览) | M4 工单视图，沿用 Project 工单列表接口和四状态，各列可单独重试失败页或返回该列首页，其他列保留页码和阅读位置。[看板验收](status/reviews/2026-11-08-project-ticket-board.md) · [列分页恢复与撤权验收](status/reviews/2026-12-10-ticket-board-column-page-retry.md) | 项目导航、Ticket 详情 |
 | [负责人：ADR-0046](adr/0046-ticket-assignee.md)、[优先级与筛选：ADR-0047](adr/0047-ticket-priority-and-filtering.md) | 原任务与退出矩阵见[负责人记录](status/reviews/2026-10-28-ticket-assignee.md)和[优先级记录](status/reviews/2026-10-28-ticket-priority.md)。[负责人候选续页恢复与降权](status/reviews/2026-12-10-ticket-assignee-candidate-retry.md) | 成员生命周期、迁移包版本 |
 | [工单截止日期：ADR-0053](adr/0053-ticket-due-date.md) | M4 可选日历日期、独立版本与变更历史 | Ticket 详情、工单发现、备份与 v7 迁移包 |
@@ -89,7 +89,7 @@
 
 工单交接后，成员沿工单关系进入文档。版本历史和最近活动在对比时重读正文及写权限，保存冲突保留草稿供手动合并。保存结果未知时保留原输入和基线，精确重试分别核对原操作版本与当前正文。[双角色版本回查与冲突验收](status/reviews/2026-12-14-ticket-document-handoff.md#双角色交接) · [保存回执丢失与精确重试](status/reviews/2026-12-14-document-save-receipt.md#双角色复验)
 
-恢复遇到版本冲突时保留所选历史版，读到新正文后再由成员确认。精确重试保留原恢复来源，历史和活动均可回查。保存或恢复已确认但详情读取失败时，页面标明旧正文，读到已确认版本或更新版本后按写权开放编辑和恢复。[并发恢复](status/reviews/2026-12-14-document-restore-conflict.md#双角色复验) · [恢复回执与正文读回](status/reviews/2026-12-14-document-restore-receipt.md#双角色复验)
+恢复遇到版本冲突时保留所选历史版，读到新正文后再由成员确认。精确重试保留原恢复来源，历史和活动均可回查。保存或恢复已确认但最新正文未读回时，页面标明上次读取的版本。读回版本不得低于回执版本，也不得低于本页读过的最高正文版本，达标后再按当前写权开放编辑和恢复。[并发恢复](status/reviews/2026-12-14-document-restore-conflict.md#双角色复验) · [恢复回执与正文读回](status/reviews/2026-12-14-document-restore-receipt.md#双角色复验)
 
 服务端权威 Markdown、显式保存、revision 冲突与恢复保持。自动化和隔离浏览器、原生中文 IME、普通成员独立持续使用分别验收；不由最小 Document 通过推定 CRDT 或离线协作完成。
 

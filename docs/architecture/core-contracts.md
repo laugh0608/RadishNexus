@@ -139,11 +139,13 @@ Project 与「我的工单」列表只在 `include=due_date` 时返回必填可�
 
 [ADR-0054](../adr/0054-message-to-ticket-and-execution-discussion.md) 增加 `Ticket --started-from--> Message` 和 `Ticket --relates-to--> Thread`。原 Decision 来源采用 `ticket.created` schema 1，Message 来源采用 schema 2。创建、关联和解除各有独立 receipt，写入关联、事件、Outbox 和 Activity 同事务提交。两端权限决定关联读取和讨论历史可见性。migration 027、Activity 15 和 v8 单 Project 包配套交付。 [上下文迁移手册](../../deploy/context-package.md#消息转工单与执行讨论)
 
+Ticket 详情的 `source_message` 有三种返回形式。字段省略表示工单来自已接受的 Decision，有值时可沿消息定位信息回查，显式 `null` 表示来源受限。受限时 Web 只提示当前无权查看来源，隐藏来源类型与跳转入口。[服务端响应](../../server/internal/platform/httptransport/collaboration.go) · [来源摘要验收](../status/reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
+
 ## Decision 最小拒绝
 
 [ADR-0048](../adr/0048-decision-lifecycle-and-rejection.md)增加唯一 decision.reject 命令与 migration 023，复用现有 rejection_reason；接受 / 拒绝先按当前账户、Workspace、Project 与全部 evidence 重新授权，再以同一 Decision 排他锁和 proposed 状态裁决。该切片无内容修改、重开或回转，旧接受 body / canonical digest / receipt 不变；提案精确重试返回同一 Decision 的真实当前状态。决定时间在锁内取数据库时间并严格递增，原状态、receipt、schema 1 decision.rejected、Outbox 与 Activity 11 原子提交。
 
-ADR-0048 引入 nullable rejection_reason、三状态和 v4 拒绝历史；拒绝事件只含 status，无 subject，只投影到 Decision，理由按 Decision 当前权限读取。当前完整读取与迁移增量以下节 ADR-0049 为准；复核继续独立设计。
+ADR-0048 引入 nullable rejection_reason、三状态和 v4 拒绝历史；拒绝事件只含 status，无 subject，只投影到 Decision，理由按 Decision 当前权限读取。后续的[替代](#decision-最小替代)增加第四种状态，[人工复核](#decision-最小人工复核)独立追加评估历史。
 
 ## Decision 最小替代
 
@@ -151,14 +153,16 @@ ADR-0048 引入 nullable rejection_reason、三状态和 v4 拒绝历史；拒�
 
 proposed / accepted / rejected 初始版本分别为 1 / 2 / 2；参与替代后 accepted 为 3，superseded 为 3 或 4。原接受字段与 decided_at 不改，updated_at 由替代历史解释。理由权威存于 EntityLink 严格 metadata，双方可读才展示；不进入事件。旧状态、双方版本、link / metadata、receipt、单条 schema 1 decision.superseded、Outbox 与双方 Activity 12 原子提交。事件 primary 为旧 Decision，显式投影双方各自版本和另一端 subject，不向其它邻居传播。
 
-完整 DTO 增必填 decision_revision 和第四状态；Nexus View 六能力为 accept / reject / create_ticket / supersede / retry_decision / retry_ticket_creation。首次资格与原未知请求重试权限独立；每次写入仍检查当前权限。原接受 body / digest 不变，精确重试可返回当前 superseded；Ticket 创建先核验原 receipt，新 operation 才要求 accepted。已有执行对象不换来源，新创建 / 替代的事实时间在 Decision 锁内确定。
+ADR-0049 增加必填的 `decision_revision` 和第四种状态 `superseded`。结合 ADR-0050，当前 [DecisionCapabilities](../../server/internal/goldenpath/query.go) 包含 `accept`、`reject`、`create_ticket`、`supersede`、`review`、`retry_decision` 和 `retry_ticket_creation`。首次操作资格和原请求重试权限分别判断。原接受请求重试可返回当前的 `superseded` 状态。建单在核对当前贡献权限后检查原回执，只有新请求才要求来源仍为 `accepted`。已有工单保留原来源，建单与替代的事实时间在决策锁内确定。
 
 ADR-0049 的 v5 包保留版本、关系理由、双对象历史和创建时有效的 Ticket 来源，严格读取旧 v1～v4，原 digest 不变；历史导入不伪造原生 receipt 或 Outbox。Go / Web / CLI / schema 024 / Activity 12 配套停写升级，旧 023 备份只能使用匹配工件恢复空目标后再显式迁移。验证与限制见[实施记录](../status/reviews/2026-11-02-decision-supersession.md)。
 
 
 ## Decision 最小人工复核
 
-`decision.review` 在原 Decision 锁内绑定 accepted 版本和全部当前可读证据，并原子提交 receipt、不可变 `decision.reviewed`、Outbox 与 Activity 13。复核追加历史，原状态、版本与 `updated_at` 维持原值。精确重试以当前权限核验原事件，替代后仍可取回已提交的原事实。复核详情通过独立权限过滤分页读取，普通 Timeline 继续承载原有历史。v6 在事件重放中验证复核时点和证据闭包，导入保留原时间和历史身份。 [ADR-0050](../adr/0050-decision-manual-review.md)
+`decision.review` 在原 Decision 锁内绑定 accepted 版本和全部当前可读证据，并原子提交 receipt、不可变 `decision.reviewed`、Outbox 与 Activity 13。复核追加历史，原状态、版本与 `updated_at` 维持原值。复核详情通过独立权限过滤分页读取，普通 Timeline 继续承载原有历史。v6 在事件重放中验证复核时点和证据闭包，导入保留原时间和历史身份。 [ADR-0050](../adr/0050-decision-manual-review.md)
+
+`review` 允许针对当前已接受结论发起复核。决策被替代后，`review` 为 `false`。当 `retry_decision` 仍为 `true` 时，原提交者可请求核验原复核。写入和精确重试都要核对当前决策权、原讨论及请求携带的补充讨论读权，核对通过才读取回执。重试返回复核时的事件与版本。历史读取按每条复核所需的全部证据过滤，失权记录不占分页名额。[能力计算](../../server/internal/goldenpath/postgres/nexus_view.go) · [复核读写](../../server/internal/goldenpath/postgres/decision_review.go)
 
 ## 授权解析
 
@@ -358,7 +362,7 @@ Thread ← Decision、Decision ← Ticket 从同一权威 EntityLink 反向读�
 
 ## 最小 Document 合同
 
-[ADR-0028](../adr/0028-minimal-markdown-document.md) 冻结 Project 作用域 Document、不可变 Markdown revision、base revision 冲突、恢复追加、单一服务端安全解析、Ticket 来源关系以及新增 HTTP 面。版本是文档内编号，不是独立 EntityRef；正文中的引用不自动建立关系或授予权限。写入复用既有 collaboration receipt 范围，成功返回 applied revision 后重新读取当前权威对象。
+[ADR-0028](../adr/0028-minimal-markdown-document.md) 冻结 Project 作用域 Document、不可变 Markdown revision、base revision 冲突、恢复追加、单一服务端安全解析、Ticket 来源关系以及新增 HTTP 面。版本是文档内编号，不是独立 EntityRef；正文中的引用不自动建立关系或授予权限。写入复用既有 collaboration receipt 范围。`applied_revision` 标识原操作产生的修订，随后单独读取当前正文。另一成员继续保存后，精确重试仍返回原版本。恢复请求受基线和来源版本共同约束，改变其中任一项都不能复用原操作标识。[恢复重试回归](../../server/internal/goldenpath/postgres/document_integration_test.go)
 
 Ticket 和 Document 详情 GET 可选 `capabilities=document`。服务端在同一读取事务内核验对象读权，并按 Project 状态与当前成员角色分别返回 `data.capabilities.create_document` 或 `data.capabilities.write_document`。省略参数时沿用原响应。写命令执行时重新核验权限、版本与幂等条件。[ADR-0065](../adr/0065-document-write-capabilities.md)
 

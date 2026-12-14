@@ -82,6 +82,8 @@ Web App 是前期唯一正式用户界面，负责：
 
 Go 同源交付工作台与 API。工作台完成会话和工作区检查后，按路由加载频道详情、协作详情（Thread、Decision、Ticket）和文档详情。详情模块加载或渲染失败时，工作台保留导航，成员可重新加载当前地址。[同源 Web Shell 合同](../adr/0015-same-origin-authenticated-web-shell.md) · [详情加载验收](../status/reviews/2026-12-10-project-ticket-page-retry.md#vite-构建与详情加载)
 
+工作台区分原操作的回执与对象的当前状态。文档保存和恢复回执只确认该次产生的版本。详情读回前标明旧正文并暂停编辑与恢复，读回版本须同时达到回执版本和本页已读取的最高正文版本，再按当前写权开放操作。复核请求同样保留原版本，重试时重新校验证据权限。[文档版本与恢复](../topics.md#documents) · [决策复核](../adr/0050-decision-manual-review.md)
+
 Web App 应从一开始适配常见 PC 分辨率和移动浏览器，但移动 Web 适配不等于启动 Flutter 客户端开发。
 
 ### Flutter 客户端
