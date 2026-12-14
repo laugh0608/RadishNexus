@@ -81,6 +81,104 @@ it("retries only the failed message ticket page and uses the returned create cap
   expect(create).not.toHaveBeenCalled();
 });
 
+it("offers only retry when the first message ticket page fails", async () => {
+  const list = vi
+    .spyOn(executionClient, "list")
+    .mockRejectedValueOnce(new AuthRequestError("offline"))
+    .mockResolvedValueOnce(ticketPage);
+  render(<MessageHarness />);
+  fireEvent.click(screen.getByRole("button", { name: "此消息的工单" }));
+  const retry = await screen.findByRole("button", { name: "重试本页工单" });
+  expect(screen.queryByRole("button", { name: "返回工单首页" })).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByRole("link", { name: "首页工单" });
+  expect(list.mock.calls.map((args) => args[2])).toEqual([
+    undefined,
+    undefined,
+  ]);
+});
+
+it("returns from a failed message ticket page with the draft and fresh links", async () => {
+  const list = vi
+    .spyOn(executionClient, "list")
+    .mockResolvedValueOnce(ticketPage)
+    .mockRejectedValueOnce(new AuthRequestError("offline"))
+    .mockRejectedValueOnce(new AuthRequestError("offline"))
+    .mockResolvedValueOnce({
+      ...ticketPage,
+      items: [{ id: "tkt_now", title: "当前工单", canUnlink: false }],
+    });
+  const create = vi.spyOn(executionClient, "create");
+  render(<MessageHarness />);
+  fireEvent.click(screen.getByRole("button", { name: "此消息的工单" }));
+  fireEvent.change(await screen.findByLabelText("工单标题"), {
+    target: { value: "待核对的缺陷" },
+  });
+  fireEvent.change(screen.getByLabelText("工单类型"), {
+    target: { value: "defect" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "下一页工单" }));
+  fireEvent.click(await screen.findByRole("button", { name: "重试本页工单" }));
+  fireEvent.click(await screen.findByRole("button", { name: "返回工单首页" }));
+
+  const link = await screen.findByRole("link", { name: "当前工单" });
+  expect(link.getAttribute("href")).toBe("/workspaces/wrk_one/tickets/tkt_now");
+  expect(screen.queryByRole("link", { name: "首页工单" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "返回工单首页" })).toBeNull();
+  expect(screen.getByLabelText("工单标题")).toHaveProperty(
+    "value",
+    "待核对的缺陷",
+  );
+  expect(screen.getByLabelText("工单类型")).toHaveProperty("value", "defect");
+  expect(list.mock.calls.map((args) => args[2])).toEqual([
+    undefined,
+    "second",
+    "second",
+    undefined,
+  ]);
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("forgets the creation result and draft if returning to the first page loses source access", async () => {
+  onSourceUnavailable.mockClear();
+  const list = vi
+    .spyOn(executionClient, "list")
+    .mockResolvedValueOnce(ticketPage)
+    .mockResolvedValueOnce(ticketPage)
+    .mockRejectedValueOnce(new AuthRequestError("offline"))
+    .mockRejectedValueOnce(new AuthRequestError("denied", { status: 404 }))
+    .mockResolvedValueOnce(ticketPage);
+  const create = vi
+    .spyOn(executionClient, "create")
+    .mockResolvedValue("tkt_new");
+  render(<MessageHarness />);
+  fireEvent.click(screen.getByRole("button", { name: "此消息的工单" }));
+  fireEvent.change(await screen.findByLabelText("工单标题"), {
+    target: { value: "已提交的工单" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "创建工单" }));
+  fireEvent.click(screen.getByRole("button", { name: "确认创建工单" }));
+  await screen.findByRole("link", { name: "打开新工单" });
+  fireEvent.change(screen.getByLabelText("工单标题"), {
+    target: { value: "未提交的消息草稿" },
+  });
+  fireEvent.change(screen.getByLabelText("工单类型"), {
+    target: { value: "task" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "创建工单" }));
+  fireEvent.click(screen.getByRole("button", { name: "下一页工单" }));
+  fireEvent.click(await screen.findByRole("button", { name: "返回工单首页" }));
+  await waitFor(() => expect(onSourceUnavailable).toHaveBeenCalledOnce());
+  expect(list.mock.lastCall?.[2]).toBeUndefined();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByText(/未提交的消息草稿/u)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重试本页工单" }));
+  expect(await screen.findByLabelText("工单标题")).toHaveProperty("value", "");
+  expect(screen.getByLabelText("工单类型")).toHaveProperty("value", "unset");
+  expect(screen.queryByRole("link", { name: "打开新工单" })).toBeNull();
+  expect(create).toHaveBeenCalledOnce();
+});
+
 it.each([401, 403, 404])(
   "handles a %i on retry with no old links or draft",
   async (status) => {

@@ -492,7 +492,7 @@ function CollaborationPageContent({
         <div>
           <p className="section-kicker">Canonical {current.ref.type}</p>
           <h1 id="collaboration-title">{currentTitle(current)}</h1>
-          <p>{currentSummary(current)}</p>
+          <p>{currentSummary(state.view)}</p>
         </div>
         <div className="collaboration-identity">
           <span>{current.ref.type}</span>
@@ -1184,7 +1184,7 @@ function currentActor(current: CollaborationView["current"]): string {
     : current.createdBy.id;
 }
 
-function currentSummary(current: CollaborationView["current"]): string {
+function currentSummary({ current, sourceMessage }: CollaborationView): string {
   if (isThreadCurrent(current)) {
     return current.originChannel === null
       ? "这是 Project 内的权威讨论上下文，可继续形成 Proposed Decision。"
@@ -1199,7 +1199,8 @@ function currentSummary(current: CollaborationView["current"]): string {
           ? "这个 Decision 已由明确用户确认，可继续形成实施 Ticket。"
           : "这个提案已被明确拒绝；理由、决定主体和原始来源保留。";
   }
-  return "这是从 Accepted Decision 形成的最小执行对象，来源通过 implements 关系保留。";
+  if (sourceMessage === null) return "当前无权查看此工单的创建来源。";
+  return sourceMessage ? "此工单由消息创建。" : "此工单由已接受的决策创建。";
 }
 
 function isThreadCurrent(

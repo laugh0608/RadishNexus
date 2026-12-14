@@ -115,6 +115,40 @@ const ticket: CollaborationView<TicketCurrent> = {
 };
 
 describe("CollaborationPage", () => {
+  it.each([
+    {
+      sourceMessage: undefined,
+      summary: "此工单由已接受的决策创建。",
+    },
+    {
+      sourceMessage: {
+        channelID: "chn_main",
+        messageID: "msg_source",
+        threadID: null,
+      },
+      summary: "此工单由消息创建。",
+    },
+    {
+      sourceMessage: null,
+      summary: "当前无权查看此工单的创建来源。",
+    },
+  ])(
+    "describes only the visible ticket source: $summary",
+    async ({ sourceMessage, summary }) => {
+      renderPage(
+        "ticket",
+        ticket.current.ref.id,
+        testClient({
+          loadView: vi.fn().mockResolvedValue({ ...ticket, sourceMessage }),
+        }),
+      );
+      await screen.findByText(summary);
+      expect(screen.queryByRole("link", { name: "打开原消息" }) !== null).toBe(
+        Boolean(sourceMessage),
+      );
+    },
+  );
+
   it("requires a fresh evidence preview before confirmation and discards the draft if that access is lost", async () => {
     const accepted = {
       ...decisionView,

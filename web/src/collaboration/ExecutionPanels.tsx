@@ -111,6 +111,11 @@ function MessageWork({
       if (status !== 401) onSourceUnavailable();
     },
   );
+  const returnToFirstPage = after && (
+    <button type="button" onClick={() => setAfter(undefined)}>
+      返回工单首页
+    </button>
+  );
   return (
     <section className="thread-form" aria-label="消息工单">
       {error ? (
@@ -119,6 +124,7 @@ function MessageWork({
           <button type="button" onClick={() => setReload((value) => value + 1)}>
             重试本页工单
           </button>
+          {returnToFirstPage}
         </>
       ) : data ? (
         <>
@@ -135,11 +141,7 @@ function MessageWork({
               下一页工单
             </button>
           )}
-          {after && (
-            <button type="button" onClick={() => setAfter(undefined)}>
-              返回工单首页
-            </button>
-          )}
+          {returnToFirstPage}
           {data.canWrite &&
             !write.pending &&
             (review ? (
