@@ -102,6 +102,12 @@ export function DocumentPage({
   const [preview, setPreview] = useState<View | null>(null),
     [history, setHistory] = useState<HistoryPage | null>(null),
     [selected, setSelected] = useState<Revision | null>(null);
+  const [restoreConflictRevision, setRestoreConflictRevision] = useState<
+    number | null
+  >(null);
+  const needsRestoreRead =
+    restoreConflictRevision !== null &&
+    (view?.current.revision ?? 0) < restoreConflictRevision;
   const historyHead =
     history?.cursors.length === 1
       ? history.page?.items[0]?.revision
@@ -124,7 +130,7 @@ export function DocumentPage({
   }, [history]);
   useEffect(() => {
     if (selected) comparisonHeading.current?.focus();
-  }, [selected]);
+  }, [selected, restoreConflictRevision, needsRestoreRead]);
   useEffect(() => {
     if (editing) titleInput.current?.focus();
   }, [editing]);
@@ -170,6 +176,7 @@ export function DocumentPage({
     setPreview(null);
     setHistory(null);
     setSelected(null);
+    setRestoreConflictRevision(null);
     setPending(null);
     setConflict(false);
     setReadOnlyReason(reason);
@@ -334,6 +341,7 @@ export function DocumentPage({
         setEditing(false);
         setConflict(false);
         setSelected(null);
+        setRestoreConflictRevision(null);
         setHistory(null);
         setPreview(null);
         draftRef.current = "clean";
@@ -348,6 +356,13 @@ export function DocumentPage({
         ) {
           setPending(null);
           if (e.status === 409) {
+            if (operation.kind === "restore") {
+              if (e.currentRevision === undefined) throw e;
+              setNotice("");
+              setRestoreConflictRevision(e.currentRevision);
+              await load(e.currentRevision);
+              return;
+            }
             setConflict(true);
             await load();
           }
@@ -384,9 +399,11 @@ export function DocumentPage({
         n,
         historyHead ?? 0,
         view?.current.revision ?? 0,
+        restoreConflictRevision ?? 0,
       );
       if (!(await load(minimum)) || !mounted.current) return;
       setInformationOpen(false);
+      setRestoreConflictRevision(null);
       setSelected(result);
     });
   const getPreview = () =>
@@ -810,9 +827,17 @@ export function DocumentPage({
                 <h2 ref={comparisonHeading} tabIndex={-1}>
                   历史版本 {selected.revision} · {selected.title}
                 </h2>
+                {restoreConflictRevision !== null && canWrite && !pending && (
+                  <p role="alert">
+                    {needsRestoreRead
+                      ? `恢复未执行。文档已有版本 ${restoreConflictRevision}，请先读取最新版本。`
+                      : `恢复未执行。正文已更新到版本 ${view.current.revision}，请重新对比后再确认。`}
+                  </p>
+                )}
                 <Source key={selected.revision} revision={selected} />
                 <h3>
-                  当前版本 {view.current.revision} · {view.current.title}
+                  {needsRestoreRead ? "上次读取版本" : "当前版本"}{" "}
+                  {view.current.revision} · {view.current.title}
                 </h3>
                 <Source
                   key={`current-${view.current.revision}`}
@@ -827,6 +852,7 @@ export function DocumentPage({
                       type="button"
                       disabled={
                         busy ||
+                        needsRestoreRead ||
                         dirty ||
                         pending !== null ||
                         selected.view === null
@@ -848,11 +874,14 @@ export function DocumentPage({
             ) : null}
 
             <footer className="document-reading-footer">
-              <span>当前已保存版本 {view.current.revision}</span>
+              <span>
+                {needsRestoreRead ? "上次读取版本" : "当前已保存版本"}{" "}
+                {view.current.revision}
+              </span>
               <button
                 type="button"
                 disabled={busy || pending !== null}
-                onClick={() => void load()}
+                onClick={() => void load(restoreConflictRevision ?? 0)}
               >
                 读取最新版本
               </button>
