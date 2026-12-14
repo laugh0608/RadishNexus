@@ -112,6 +112,7 @@ export function usePage<
     setCursors([undefined]);
     setRevision((v) => v + 1);
   }, []);
+  const retry = useCallback(() => setRevision((v) => v + 1), []);
   useEffect(() => {
     const controller = new AbortController();
     void load(cursor, controller.signal).then(
@@ -190,7 +191,7 @@ export function usePage<
   return {
     ...current,
     refresh,
-    retry: () => setRevision((v) => v + 1),
+    retry,
     next: () => {
       if (current.page?.nextCursor) {
         setState({});

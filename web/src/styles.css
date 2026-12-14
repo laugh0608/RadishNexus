@@ -1119,6 +1119,10 @@ code {
   background: #a66f1f;
 }
 
+.channel-discussions {
+  overflow-anchor: none;
+}
+
 .channel-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 0.38fr);

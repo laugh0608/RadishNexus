@@ -5,11 +5,13 @@ import { AuthRequestError } from "../auth/api";
 import { collaborationPagePath } from "../collaboration/api";
 import { ticketPriorityLabels } from "../collaboration/ticket-priority";
 import { ticketStatusLabels } from "../collaboration/ticket-status";
+import { PageReadError } from "./configuration-ui";
 import { readMyTickets } from "./my-tickets-api";
 
 type PageState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error" }
+  | { status: "unavailable" }
   | { status: "ready"; page: Awaited<ReturnType<typeof readMyTickets>> };
 
 export function MyTicketsPage({
@@ -51,11 +53,7 @@ export function MyTicketsPage({
           return;
         }
         setState({
-          status: "error",
-          message:
-            status === 403 || status === 404
-              ? "当前无法访问此工作区的工单。"
-              : "无法读取我的工单，请重试。",
+          status: status === 403 || status === 404 ? "unavailable" : "error",
         });
       },
     );
@@ -86,13 +84,22 @@ export function MyTicketsPage({
       <a href="/">返回工作台</a>
       <h1>我的工单</h1>
       <p>当前工作区中由你负责的待处理工单。</p>
-      <button type="button" onClick={refresh}>
-        刷新工单列表
-      </button>
+      {state.status !== "error" && (
+        <button type="button" onClick={refresh}>
+          刷新工单列表
+        </button>
+      )}
       {state.status === "loading" ? (
         <p role="status">正在读取我的工单…</p>
+      ) : state.status === "unavailable" ? (
+        <p role="alert">当前无法访问此工作区的工单。</p>
       ) : state.status === "error" ? (
-        <p role="alert">{state.message}</p>
+        <PageReadError
+          message="无法读取我的工单，请重试。"
+          retryLabel="重试本页工单"
+          onRetry={() => changePage([...cursors])}
+          onReturnToFirstPage={cursors.length > 1 ? refresh : undefined}
+        />
       ) : (
         <>
           {state.page.items.length === 0 ? (

@@ -42,7 +42,7 @@
 
 ### Web 与查询成本
 
-正式 Ticket 页在详情 GET 上同时指定 `relations=summary` 和 `timeline=separate`，并在详情 GET 与历史 GET 上使用相同的完整 include 集合。关系分页继续使用 ADR-0058 的入口。Activity 区显示当前页，提供查阅更早事件、返回首页与重试。切页时替换列表。对象或 Workspace 切换、显式刷新、重新进入、权限复查及成功写入后的详情刷新都清理旧页与游标，取消在途请求，忽略迟到响应。翻页遇到边界冲突时清页并重读首页一次，首页仍冲突则显示错误。认证、准入或 Ticket 失权走既有页面处理并清空受保护内容。普通分页读取失败仅在 Activity 区提供重试。旧服务端拒绝新合同须显示错误。
+正式 Ticket 页在详情 GET 上同时指定 `relations=summary` 和 `timeline=separate`，并在详情 GET 与历史 GET 上使用相同的完整 include 集合。关系分页继续使用 ADR-0058 的入口。Activity 区显示当前页，提供查阅更早事件、返回首页与重试。切页时替换列表。对象或 Workspace 切换、显式刷新、重新进入、权限复查及成功写入后的详情刷新都清理旧页与游标，取消在途请求，忽略迟到响应。翻页遇到边界冲突时清页并重读首页一次，首页仍冲突则显示错误。认证、准入或 Ticket 失权走既有页面处理并清空受保护内容。普通读取失败时可在 Activity 区重试原页，较早页也可直接返回最新历史。旧服务端拒绝新合同须显示错误。[失败页恢复验收](../status/reviews/2026-12-10-ticket-activity-page-retry.md)
 
 数据库在 LIMIT 前按集合完成事件筛选与讨论可读性判断，复用或对照正式 Thread / Channel 权限判断，以有界查询投影本页 subject。基线 schema 030 已有 `activity_items_target_timeline`，键依次为 Workspace、对象类型和 ID、投影版本、事件时间和 ID，可测试反向扫描。实施时在代表数据上记录 `EXPLAIN (ANALYZE, BUFFERS)` 和每页 SQL 调用数，分别增加本工单历史、隐藏讨论及同 Workspace 无关工单的数量。索引迁移由实测结果另行决定。[已有索引](../../server/db/migrations/002_activity_projection.sql)
 

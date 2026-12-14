@@ -4,6 +4,7 @@ import {
   collaborationPagePath,
   type DecisionStatus,
 } from "../collaboration/api";
+import { PageReadError } from "./configuration-ui";
 import {
   decisionStatusLabels,
   isDecisionStatus,
@@ -20,7 +21,8 @@ interface Props {
 
 type PageState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error" }
+  | { status: "unavailable" }
   | {
       status: "ready";
       project: Awaited<ReturnType<ProjectDecisionsClient["project"]>>;
@@ -78,15 +80,14 @@ function ProjectDecisions({
       (error: unknown) => {
         if (controller.signal.aborted) return;
         controller.abort();
-        setState({
-          status: "error",
-          message:
-            error instanceof AuthRequestError && error.status === 404
-              ? "该项目已不可访问，请返回工作台。"
-              : "无法读取项目决策，请重试。",
-        });
-        if (error instanceof AuthRequestError && error.status === 401)
+        const status =
+          error instanceof AuthRequestError ? error.status : undefined;
+        if (status === 401) {
+          setState({ status: "loading" });
           onSessionExpired();
+          return;
+        }
+        setState({ status: status === 404 ? "unavailable" : "error" });
       },
     );
     return () => controller.abort();
@@ -152,18 +153,26 @@ function ProjectDecisions({
           ))}
         </select>
       </label>
-      <button type="button" onClick={refresh}>
-        刷新决策列表
-      </button>
+      {(state.status === "loading" || state.status === "ready") && (
+        <button type="button" onClick={refresh}>
+          刷新决策列表
+        </button>
+      )}
       {state.status === "loading" ? (
         <p role="status">正在读取项目决策…</p>
+      ) : state.status === "unavailable" ? (
+        <PageReadError
+          message="该项目已不可访问，请返回工作台。"
+          retryLabel="重新读取决策"
+          onRetry={refresh}
+        />
       ) : state.status === "error" ? (
-        <div>
-          <p role="alert">{state.message}</p>
-          <button type="button" onClick={refresh}>
-            重新读取决策
-          </button>
-        </div>
+        <PageReadError
+          message="无法读取项目决策，请重试。"
+          retryLabel="重试本页决策"
+          onRetry={() => changePage(cursors)}
+          onReturnToFirstPage={cursors.length > 1 ? refresh : undefined}
+        />
       ) : (
         <>
           <h2>{state.project.name}</h2>

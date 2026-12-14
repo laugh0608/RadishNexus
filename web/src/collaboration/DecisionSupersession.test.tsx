@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthRequestError } from "../auth/api";
 import { projectDecisionsClient } from "../workspace/project-decisions-api";
 import { useDecisionSupersession } from "./DecisionSupersession";
 import { useDecisionTicketCreation } from "./DecisionTicketCreation";
@@ -223,6 +224,107 @@ describe("Decision supersession", () => {
     expect(screen.queryByRole("button", { name: "上一页结论" })).toBeNull();
     expect(api.supersedeDecision).not.toHaveBeenCalled();
   });
+  it("retries the same failed page or returns directly to the accepted first page", async () => {
+    const api = client();
+    setup(api);
+    fireEvent.click(screen.getByRole("button", { name: "选择旧结论" }));
+    await screen.findByText("Pending conclusion · 待确认");
+    const first = {
+      items: [
+        {
+          id: current.ref.id,
+          title: current.question,
+          status: "accepted" as const,
+        },
+      ],
+      nextCursor: "accepted-next",
+    };
+    const second = {
+      items: [
+        { id: old.ref.id, title: old.question, status: "accepted" as const },
+      ],
+      nextCursor: null,
+    };
+    const decisions = vi.mocked(projectDecisionsClient.decisions);
+    const failure = new AuthRequestError("读取失败", { status: 503 });
+    decisions
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(second)
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ items: second.items, nextCursor: "fresh-next" });
+    const filter = screen.getByRole("checkbox", { name: "只看已确认" });
+    fireEvent.click(filter);
+    fireEvent.click(await screen.findByRole("button", { name: "下一页结论" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试候选列表" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "选择 Old conclusion" }),
+    );
+    await screen.findByLabelText("替代理由");
+    fireEvent.click(screen.getByRole("button", { name: "上一页结论" }));
+    fireEvent.click(await screen.findByRole("button", { name: "下一页结论" }));
+    const returnToFirst = await screen.findByRole("button", {
+      name: "返回本层首页",
+    });
+    expect(screen.queryByLabelText("替代理由")).toBeNull();
+    fireEvent.click(returnToFirst);
+
+    await screen.findByRole("button", { name: "选择 Old conclusion" });
+    expect(filter).toHaveProperty("checked", true);
+    expect(screen.queryByRole("button", { name: "上一页结论" })).toBeNull();
+    expect(
+      decisions.mock.calls
+        .slice(1)
+        .map(([, , cursor, , status]) => [cursor, status]),
+    ).toEqual([
+      [undefined, "accepted"],
+      ["accepted-next", "accepted"],
+      ["accepted-next", "accepted"],
+      [undefined, "accepted"],
+      ["accepted-next", "accepted"],
+      [undefined, "accepted"],
+    ]);
+    expect(api.supersedeDecision).not.toHaveBeenCalled();
+  });
+  it.each([403, 404])(
+    "clears the old comparison after a denied candidate recovery (%i)",
+    async (status) => {
+      const api = client();
+      const { props, rerender } = setup(api);
+      const decisions = vi.mocked(projectDecisionsClient.decisions);
+      decisions
+        .mockResolvedValueOnce({
+          items: [{ id: old.ref.id, title: old.question, status: "accepted" }],
+          nextCursor: "next",
+        })
+        .mockRejectedValueOnce(
+          new AuthRequestError("读取失败", { status: 503 }),
+        )
+        .mockRejectedValueOnce(
+          new AuthRequestError("项目不可访问", { status }),
+        );
+      await chooseAndConfirm();
+      fireEvent.click(screen.getByRole("button", { name: "下一页结论" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "返回本层首页" }),
+      );
+      await waitFor(() => expect(props.onUnavailable).toHaveBeenCalledOnce());
+      expect(props.onSessionExpired).not.toHaveBeenCalled();
+
+      rerender(<Subject {...props} unavailable />);
+      expect(screen.queryByRole("region", { name: "替代旧结论" })).toBeNull();
+      rerender(<Subject {...props} />);
+      await screen.findByRole("button", { name: "选择旧结论" });
+      expect(screen.queryByLabelText("替代理由")).toBeNull();
+      expect(
+        screen.queryByRole("checkbox", { name: /我已核对双方结论/ }),
+      ).toBeNull();
+      expect(api.supersedeDecision).not.toHaveBeenCalled();
+    },
+  );
   it("rereads the selected Decision and refreshes accepted candidates when another member supersedes it", async () => {
     const api = client({
       loadView: vi
@@ -323,6 +425,19 @@ describe("Decision supersession", () => {
     expect(document.body.textContent).not.toContain(
       "New evidence changes the conclusion",
     );
+  });
+  it("does not reopen a previously selected comparison after access returns", async () => {
+    const api = client();
+    const { props, rerender } = setup(api);
+    await chooseAndConfirm();
+
+    rerender(<Subject {...props} current={undefined} unavailable />);
+    expect(screen.queryByLabelText("替代理由")).toBeNull();
+    rerender(<Subject {...props} />);
+
+    await screen.findByRole("button", { name: "选择旧结论" });
+    expect(screen.queryByRole("heading", { name: /旧结论：/ })).toBeNull();
+    expect(api.loadView).toHaveBeenCalledOnce();
   });
   it("aborts an in-flight request on revalidation and ignores its late successful response", async () => {
     let finish!: (v: unknown) => void;

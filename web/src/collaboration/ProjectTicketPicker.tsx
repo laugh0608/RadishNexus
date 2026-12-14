@@ -1,30 +1,56 @@
 import { useCallback, useState } from "react";
+import { AuthRequestError } from "../auth/api";
+import { PageReadError } from "../workspace/configuration-ui";
 import { projectTicketsClient } from "../workspace/project-tickets-api";
 import { TicketTitleSearch } from "../workspace/TicketTitleSearch";
+import { executionClient } from "./execution-api";
 import { useExecutionRead } from "./useExecutionRead";
+
+type CandidateQuery = { q?: string; after?: string; recheckThread?: boolean };
 
 export function ProjectTicketPicker({
   workspace,
   project,
+  thread,
   onSessionExpired,
   onUnavailable,
   onConfirm,
 }: {
   workspace: string;
   project: string;
+  thread: string;
   onSessionExpired: () => void;
   onUnavailable: () => void;
   onConfirm: (ticket: { id: string; title: string }) => void;
 }) {
   const [draft, setDraft] = useState("");
-  const [page, setPage] = useState<{ q?: string; after?: string }>({});
+  const [page, setPage] = useState<CandidateQuery>({});
   const [selectedID, setSelectedID] = useState<string>();
   const load = useCallback(
-    (signal: AbortSignal) =>
-      projectTicketsClient.tickets(workspace, project, page.after, signal, {
-        q: page.q,
-      }),
-    [workspace, project, page],
+    async (signal: AbortSignal) => {
+      if (page.recheckThread) {
+        const source = await executionClient.list(
+          workspace,
+          { kind: "thread", id: thread },
+          undefined,
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!source.canWrite) {
+          throw new AuthRequestError("当前讨论无法关联工单。", { status: 403 });
+        }
+      }
+      return projectTicketsClient.tickets(
+        workspace,
+        project,
+        page.after,
+        signal,
+        {
+          q: page.q,
+        },
+      );
+    },
+    [workspace, project, thread, page],
   );
   const { data, error } = useExecutionRead(
     load,
@@ -35,9 +61,9 @@ export function ProjectTicketPicker({
       if (status !== 401) onUnavailable();
     },
   );
-  const changePage = (q?: string, after?: string) => {
+  const changePage = (next: CandidateQuery) => {
     setSelectedID(undefined);
-    setPage({ q, after });
+    setPage(next);
   };
   const selected = data?.items.find((ticket) => ticket.id === selectedID);
   return (
@@ -48,12 +74,21 @@ export function ProjectTicketPicker({
           setSelectedID(undefined);
           setDraft(value);
         }}
-        onSearch={(q) => changePage(q)}
+        onSearch={(q) => changePage({ q })}
       />
       {draft.trim() !== (page.q ?? "") ? (
         <p>提交查找后可选择工单。</p>
       ) : error ? (
-        <p role="status">{error}</p>
+        <PageReadError
+          message={error}
+          retryLabel="重试本页项目工单"
+          onRetry={() => changePage({ ...page, recheckThread: true })}
+          onReturnToFirstPage={
+            page.after
+              ? () => changePage({ q: page.q, recheckThread: true })
+              : undefined
+          }
+        />
       ) : data ? (
         <>
           {data.items.length === 0 && (
@@ -73,13 +108,13 @@ export function ProjectTicketPicker({
           {data.nextCursor && (
             <button
               type="button"
-              onClick={() => changePage(page.q, data.nextCursor!)}
+              onClick={() => changePage({ q: page.q, after: data.nextCursor! })}
             >
               下一页项目工单
             </button>
           )}
           {page.after && (
-            <button type="button" onClick={() => changePage(page.q)}>
+            <button type="button" onClick={() => changePage({ q: page.q })}>
               返回项目工单首页
             </button>
           )}

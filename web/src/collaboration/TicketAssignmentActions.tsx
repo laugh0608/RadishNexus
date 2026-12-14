@@ -40,6 +40,7 @@ export function useTicketAssignmentActions({
   const [assignment, setAssignment] = useState<Assignment | null>(null);
   const [candidates, setCandidates] = useState<AssigneeCandidate[]>([]);
   const [next, setNext] = useState<string | null>(null);
+  const [candidatePageFailed, setCandidatePageFailed] = useState(false);
   const [selfID, setSelfID] = useState("");
   const [selected, setSelected] = useState("");
   const [confirmation, setConfirmation] = useState<Operation | null>(null);
@@ -75,6 +76,7 @@ export function useTicketAssignmentActions({
     setAssignment(null);
     setCandidates([]);
     setNext(null);
+    setCandidatePageFailed(false);
     setSelfID("");
     setLoading(enabled && ready && !unavailable);
     if (
@@ -183,6 +185,7 @@ export function useTicketAssignmentActions({
       }
       setCandidates((items) => [...items, ...page.items]);
       setNext(page.nextCursor);
+      setCandidatePageFailed(false);
     } catch (error) {
       if (controller.signal.aborted) return;
       const status =
@@ -193,10 +196,12 @@ export function useTicketAssignmentActions({
         if (status === 401) onSessionExpired();
       } else if (status === 403 || status === 409) {
         setCandidates([]);
+        setNext(null);
+        setCandidatePageFailed(false);
         setConfirmation(null);
         setSelected("");
         onRefresh();
-      } else setMessage("候选成员加载失败，可重试加载更多。");
+      } else setCandidatePageFailed(true);
     } finally {
       if (activeRead.current === controller) {
         activeRead.current = null;
@@ -379,13 +384,16 @@ export function useTicketAssignmentActions({
               清空负责人
             </button>
           )}
+          {candidatePageFailed && !loading && (
+            <p role="status">候选成员加载失败。</p>
+          )}
           {next && (
             <button
               type="button"
               disabled={loading}
               onClick={() => void loadMore()}
             >
-              加载更多候选成员
+              {candidatePageFailed ? "重试加载候选成员" : "加载更多候选成员"}
             </button>
           )}
         </div>

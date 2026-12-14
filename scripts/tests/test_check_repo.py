@@ -12,6 +12,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import check_repo  # noqa: E402
+import sync_architecture_map as sync_map  # noqa: E402
 
 
 class CommitSubjectTests(unittest.TestCase):
@@ -120,6 +121,40 @@ class ArchitectureMapTests(unittest.TestCase):
                         self.assertIn(expected, "\n".join(errors))
                     else:
                         self.assertEqual(errors, [])
+
+
+class TopicSummaryTests(unittest.TestCase):
+    row = "| [发现](adr/0025-project-and-channel-discovery.md) | M1，重试原页。[验收](status/reviews/x.md) | 工作台 |"
+    node = {"id": "discovery", "stage": "M1", "note": "原文", "status": "待验收"}
+
+    @staticmethod
+    def html(nodes: list[dict]) -> str:
+        data = json.dumps({"nodes": nodes, "reviewed": "2026-12-10"}, ensure_ascii=False)
+        return '<script type="application/json" id="map-data">' + data + "</script>原文"
+
+    def test_check_is_read_only_and_write_only_updates_selected_note(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / sync_map.MAP
+            path.parent.mkdir(parents=True)
+            (root / "docs/topics.md").write_text(self.row, encoding="utf-8")
+            original = self.html([self.node, {"id": "other", "note": "原文"}])
+            path.write_text(original, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "摘要已过期"):
+                sync_map.sync(root)
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+            sync_map.sync(root, write=True)
+            sync_map.sync(root)
+            self.assertEqual(path.read_text(encoding="utf-8"), original.replace("原文", "重试原页。", 1))
+
+    def test_missing_ambiguous_or_unsafe_inputs_are_rejected(self) -> None:
+        for row in ("", self.row + "\n" + self.row, self.row.replace("重试原页。", ""),
+                    self.row.replace("重试原页。", "</script>")):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                sync_map.render(self.html([self.node]), row)
+        for nodes in ([], [self.node, self.node], [{**self.node, "stage": "M2"}]):
+            with self.subTest(nodes=nodes), self.assertRaises(ValueError):
+                sync_map.render(self.html(nodes), self.row)
 
 
 class RepositoryFilesTests(unittest.TestCase):

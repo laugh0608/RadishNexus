@@ -224,6 +224,96 @@ it("does not load privileged directories for ordinary members", async () => {
     screen.queryByRole("button", { name: "创建 staging Environment" }),
   ).toBeNull();
 });
+it("retries the failed environment history page, returns home on request and clears revoked access", async () => {
+  const c = client();
+  const deployment = {
+    id: "dpl_first",
+    runID: "cir_first",
+    status: "failed" as const,
+    completedAt: "2026-11-29T00:00:00Z",
+  };
+  const first = { items: [deployment], nextCursor: "history-next" };
+  const second = {
+    items: [{ ...deployment, id: "dpl_second", runID: "cir_second" }],
+    nextCursor: null,
+  };
+  const temporary = new AuthRequestError("读取历史暂时失败", { status: 503 });
+  const history = vi
+    .spyOn(ciRunTraceClient, "environmentDeployments")
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockResolvedValueOnce(second)
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(temporary)
+    .mockRejectedValueOnce(
+      new AuthRequestError("当前环境不可读", { status: 404 }),
+    );
+  render(
+    <StagingEnvironmentPage
+      workspaceID="wrk_main"
+      workspaceName="Main"
+      userID="usr_reader"
+      isOwner={false}
+      environmentID="env_stage"
+      client={c}
+      onSessionExpired={vi.fn()}
+    />,
+  );
+  const panel = within(await screen.findByRole("region", { name: "部署历史" }));
+  const failSecondPage = async () => {
+    fireEvent.click(await panel.findByRole("button", { name: "下一页" }));
+    await panel.findByText("读取历史暂时失败");
+  };
+  const retryPage = async () =>
+    fireEvent.click(
+      await panel.findByRole("button", { name: "重试本页部署历史" }),
+    );
+
+  await failSecondPage();
+  expect(screen.getByRole("heading", { name: "Stage" })).toBeTruthy();
+  expect(panel.queryByRole("link", { name: "部署 dpl_first" })).toBeNull();
+  expect(panel.queryByRole("button", { name: "刷新部署历史" })).toBeNull();
+  await retryPage();
+  expect(
+    (await panel.findByRole("link", { name: "部署 dpl_second" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/workspaces/wrk_main/deployments/dpl_second");
+  expect(
+    panel
+      .getByRole("link", { name: "来源构建 cir_second" })
+      .getAttribute("href"),
+  ).toBe("/workspaces/wrk_main/ci-runs/cir_second");
+  fireEvent.click(panel.getByRole("button", { name: "上一页" }));
+  await panel.findByRole("link", { name: "部署 dpl_first" });
+
+  await failSecondPage();
+  fireEvent.click(panel.getByRole("button", { name: "返回本层首页" }));
+  await panel.findByRole("link", { name: "部署 dpl_first" });
+  expect(panel.queryByRole("button", { name: "上一页" })).toBeNull();
+
+  await failSecondPage();
+  await retryPage();
+  await screen.findByText("当前环境不可读取。");
+  expect(screen.queryByRole("region", { name: "交付对象详情" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "部署历史" })).toBeNull();
+  expect(
+    screen.queryByRole("link", { name: "来源构建 cir_second" }),
+  ).toBeNull();
+  expect(c.read).toHaveBeenCalledOnce();
+  expect(history.mock.calls.map(([, , after]) => after)).toEqual([
+    undefined,
+    "history-next",
+    "history-next",
+    undefined,
+    "history-next",
+    undefined,
+    "history-next",
+    "history-next",
+  ]);
+});
 it("requires a readable staging configuration before showing history or owner controls on a direct visit", async () => {
   const c = client();
   const history = vi.spyOn(ciRunTraceClient, "environmentDeployments");

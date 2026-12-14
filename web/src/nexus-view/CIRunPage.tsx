@@ -1,6 +1,6 @@
 import { CIRunTracePanels } from "./CIRunTracePanels";
 import { StagingDeploymentForm } from "./StagingDeploymentForm";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AuthRequestError } from "../auth/api";
 import { loadCIRun, type CIRunLoader } from "./ci-run-api";
 import { NexusView } from "./NexusView";
@@ -21,19 +21,22 @@ export function CIRunPage({
 }) {
   const [state, setState] = useState<NexusViewState>({ status: "loading" });
   const [requestKey, setRequestKey] = useState(0);
+  const [stagingFormVersion, setStagingFormVersion] = useState(0);
+  const activeRead = useRef<AbortController | undefined>(undefined);
   const onUnavailable = useCallback(() => {
+    activeRead.current?.abort();
     setState({ status: "error", message: "当前无法访问此构建，请重新读取。" });
+    setStagingFormVersion((version) => version + 1);
   }, []);
   useEffect(() => {
-    let controller: AbortController | undefined;
     const forget = () => {
-      controller?.abort();
+      activeRead.current?.abort();
       setState({ status: "loading" });
     };
     const refresh = () => {
       forget();
       const current = new AbortController();
-      controller = current;
+      activeRead.current = current;
       void load(workspaceID, ciRunID, current.signal).then(
         (data) => {
           if (!current.signal.aborted) setState({ status: "ready", data });
@@ -64,7 +67,7 @@ export function CIRunPage({
     window.addEventListener("pagehide", forget);
     window.addEventListener("pageshow", restored);
     return () => {
-      controller?.abort();
+      activeRead.current?.abort();
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", forget);
@@ -84,6 +87,7 @@ export function CIRunPage({
         </button>
       </header>
       <StagingDeploymentForm
+        key={`${workspaceID}/${ciRunID}/${stagingFormVersion}`}
         workspaceID={workspaceID}
         ciRunID={ciRunID}
         available={
@@ -93,6 +97,7 @@ export function CIRunPage({
         }
         navigate={navigate}
         onSessionExpired={onSessionExpired}
+        onUnavailable={onUnavailable}
       />
       <NexusView
         workspaceID={workspaceID}

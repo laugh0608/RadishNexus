@@ -10,6 +10,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CollaborationPage } from "./CollaborationPage";
 import { AuthRequestError } from "../auth/api";
 import { documentClient, DocumentError } from "../document/api";
+import { ciRunTraceClient } from "../nexus-view/ci-run-trace-api";
+import type { DeliveryObject } from "../workspace/delivery-configuration-api";
+import { ticketComponentClient } from "./ticket-component-api";
 import {
   CollaborationRequestError,
   type CollaborationClient,
@@ -92,6 +95,22 @@ const decisionView: CollaborationView<DecisionCurrent> = {
     retryTicketCreation: false,
   },
   relations: [{ visibility: "restricted" }],
+  timeline: [],
+};
+
+const ticket: CollaborationView<TicketCurrent> = {
+  current: {
+    ref: { type: "ticket", id: "tkt_one" },
+    project: thread.project,
+    createdBy: thread.createdBy,
+    title: "来源工单",
+    status: "open",
+    statusRevision: 1,
+    createdAt: now,
+    updatedAt: now,
+  },
+  capabilities: { changeStatus: false, createDocument: true },
+  relations: [],
   timeline: [],
 };
 
@@ -816,12 +835,91 @@ it("keeps the authoritative actions available while a relation request fails", a
     name: "重试本页关联",
   });
   expect(
+    within(found).queryByRole("button", { name: "返回本层首页" }),
+  ).toBeNull();
+  expect(
     screen.getByRole("button", { name: "创建 Proposed Decision" }),
   ).toBeTruthy();
   fireEvent.click(retry);
   await within(found).findByText("当前对象没有可展示的关联对象。");
   expect(client.loadView).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  {
+    kind: "thread",
+    view: threadView,
+    relationType: "derived-from",
+    direction: "incoming",
+    target: proposedDecision.ref,
+    label: "打开后续对象",
+    path: "/workspaces/wrk_main/decisions/dec_choice",
+  },
+  {
+    kind: "decision",
+    view: decisionView,
+    relationType: "implements",
+    direction: "incoming",
+    target: { type: "ticket", id: "tkt_one" },
+    label: "打开后续对象",
+    path: "/workspaces/wrk_main/tickets/tkt_one",
+  },
+  {
+    kind: "ticket",
+    view: ticket,
+    relationType: "relates-to",
+    direction: "outgoing",
+    target: { type: "document", id: "doc_design" },
+    label: "打开关联文档",
+    path: "/workspaces/wrk_main/documents/doc_design",
+  },
+] as const)(
+  "recovers the first page of $kind relations without reloading its detail",
+  async ({ kind, view, relationType, direction, target, label, path }) => {
+    const row = (title: string) => ({
+      id: target.id,
+      relation: {
+        visibility: "readable" as const,
+        relationType,
+        direction,
+        target: { ref: target, title },
+      },
+    });
+    const loadRelations = vi
+      .fn<CollaborationClient["loadRelations"]>()
+      .mockResolvedValueOnce({ items: [row("旧关联标题")], nextCursor: "next" })
+      .mockRejectedValueOnce(new AuthRequestError("读取中断", { status: 503 }))
+      .mockResolvedValueOnce({
+        items: [row("当前关联标题")],
+        nextCursor: null,
+      });
+    const client = testClient({
+      loadView: vi.fn().mockResolvedValue(view),
+      loadRelations,
+    });
+    renderPage(kind, view.current.ref.id, client);
+    const list = within(
+      await screen.findByRole("region", { name: "关联对象" }),
+    );
+    fireEvent.click(await list.findByRole("button", { name: "下一页" }));
+    const home = await list.findByRole("button", { name: "返回本层首页" });
+    expect(list.queryByRole("link")).toBeNull();
+    fireEvent.click(home);
+
+    await list.findByText("当前关联标题");
+    expect(list.getByRole("link", { name: label }).getAttribute("href")).toBe(
+      path,
+    );
+    expect(list.queryByText("旧关联标题")).toBeNull();
+    expect(list.queryByRole("button", { name: "上一页" })).toBeNull();
+    expect(loadRelations.mock.calls.map((args) => args[3])).toEqual([
+      undefined,
+      "next",
+      undefined,
+    ]);
+    expect(client.loadView).toHaveBeenCalledOnce();
+  },
+);
 
 it("aborts a pending relation page on a Workspace and Thread switch", async () => {
   type Page = Awaited<ReturnType<CollaborationClient["loadRelations"]>>;
@@ -885,21 +983,178 @@ it("aborts a pending relation page on a Workspace and Thread switch", async () =
   expect(within(region).queryByText("Stale old Workspace relation")).toBeNull();
 });
 
-const ticket: CollaborationView<TicketCurrent> = {
-  current: {
-    ref: { type: "ticket", id: "tkt_one" },
-    project: thread.project,
-    createdBy: thread.createdBy,
-    title: "来源工单",
-    status: "open",
-    statusRevision: 1,
-    createdAt: now,
-    updatedAt: now,
-  },
-  capabilities: { changeStatus: false, createDocument: true },
-  relations: [],
-  timeline: [],
-};
+describe("Ticket component relation recovery", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("retries the same component page while leaving Activity and builds on their own pages", async () => {
+    const component: DeliveryObject = {
+      id: "cmp_first",
+      kind: "component",
+      key: "first",
+      name: "First Component",
+      category: "service",
+      status: "active",
+      ownerTeamID: "tem_main",
+      canManage: false,
+      canGrant: false,
+      canRevoke: false,
+      canLinkRepository: false,
+    };
+    const related = {
+      id: component.id,
+      target: component,
+      linkID: "lnk_first",
+      canUnlink: false,
+    };
+    const first = {
+      items: [related],
+      nextCursor: "component-next",
+      canLink: false,
+    };
+    const second = {
+      items: [
+        {
+          ...related,
+          id: "cmp_second",
+          target: {
+            ...component,
+            id: "cmp_second",
+            key: "second",
+            name: "Second Component",
+          },
+          linkID: "lnk_second",
+        },
+      ],
+      nextCursor: null,
+      canLink: false,
+    };
+    const temporary = new AuthRequestError("关联组件暂时不可读", {
+      status: 503,
+    });
+    const components = vi
+      .spyOn(ticketComponentClient, "components")
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockResolvedValueOnce(second)
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(temporary)
+      .mockRejectedValueOnce(new AuthRequestError("不可读取", { status: 404 }));
+    const run = {
+      id: "cir_first",
+      component,
+      status: "succeeded" as const,
+      completedAt: now,
+      linkID: "lnk_run_first",
+      canUnlink: false,
+    };
+    const runs = vi
+      .spyOn(ciRunTraceClient, "ticketRuns")
+      .mockResolvedValueOnce({
+        items: [run],
+        nextCursor: "build-next",
+        canLink: false,
+      })
+      .mockResolvedValueOnce({
+        items: [{ ...run, id: "cir_second", linkID: "lnk_run_second" }],
+        nextCursor: null,
+        canLink: false,
+      });
+    const created: CollaborationTimelineItem = {
+      id: "evt_create",
+      activityType: "ticket.created",
+      status: "open",
+      occurredAt: now,
+      actor: thread.createdBy,
+      subjects: [],
+    };
+    const timeline = vi
+      .fn<CollaborationClient["loadTicketTimeline"]>()
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: "evt_priority",
+            activityType: "ticket.priority-changed",
+            priority: {
+              from: "low",
+              to: "high",
+              fromRevision: 1,
+              toRevision: 2,
+            },
+            occurredAt: now,
+            actor: thread.createdBy,
+            subjects: [],
+          },
+        ],
+        nextCursor: "timeline-next",
+      })
+      .mockResolvedValueOnce({ items: [created], nextCursor: null });
+    const loadView = vi.fn().mockResolvedValue(ticket);
+    renderPage(
+      "ticket",
+      ticket.current.ref.id,
+      testClient({ loadView, loadTicketTimeline: timeline }),
+    );
+    const panel = within(
+      await screen.findByRole("region", { name: "涉及组件" }),
+    );
+    const history = within(screen.getByRole("region", { name: "Activity" }));
+    const builds = within(screen.getByRole("region", { name: "关联构建" }));
+    await builds.findByRole("link", { name: "cir_first" });
+    await history.findByText("ticket.priority-changed");
+    fireEvent.click(builds.getByRole("button", { name: "下一页" }));
+    fireEvent.click(history.getByRole("button", { name: "查看更早的历史" }));
+    await builds.findByRole("link", { name: "cir_second" });
+    await history.findByText("ticket.created");
+    const fail = async () => {
+      await panel.findByRole("link", { name: "First Component · first" });
+      fireEvent.click(panel.getByRole("button", { name: "下一页" }));
+      await panel.findByText("关联组件暂时不可读");
+      expect(panel.queryByRole("link")).toBeNull();
+    };
+    const retry = () =>
+      fireEvent.click(panel.getByRole("button", { name: "重试本页关联组件" }));
+
+    await fail();
+    retry();
+    await panel.findByRole("link", { name: "Second Component · second" });
+    fireEvent.click(panel.getByRole("button", { name: "上一页" }));
+    await fail();
+    fireEvent.click(panel.getByRole("button", { name: "返回本层首页" }));
+    await panel.findByRole("link", { name: "First Component · first" });
+    expect(builds.getByRole("link", { name: "cir_second" })).toBeTruthy();
+    expect(history.getByText("ticket.created")).toBeTruthy();
+    expect(runs.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "build-next",
+    ]);
+    expect(timeline.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "timeline-next",
+    ]);
+
+    await fail();
+    retry();
+    await screen.findByRole("heading", { name: "无法读取这个协作对象" });
+    for (const name of ["涉及组件", "Activity", "关联构建"])
+      expect(screen.queryByRole("region", { name })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: ticket.current.title }),
+    ).toBeNull();
+    expect(loadView).toHaveBeenCalledOnce();
+    expect(components.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "component-next",
+      "component-next",
+      undefined,
+      "component-next",
+      undefined,
+      "component-next",
+      "component-next",
+    ]);
+  });
+});
 
 describe("Activity source navigation", () => {
   const activity = () =>
@@ -1312,50 +1567,59 @@ describe("creating a document from a Ticket", () => {
     expect(loadRelations).toHaveBeenCalledTimes(3);
   });
 
-  it("keeps a confirmed creation on a temporary relation read failure and clears it when the retry loses access", async () => {
-    const create = vi.spyOn(documentClient, "create").mockResolvedValue({
-      ref: { type: "document", id: "doc_design" },
-      applied_revision: 1,
-    });
-    const loadRelations = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ...relationPage("首页文档"),
-        nextCursor: "second",
-      })
-      .mockResolvedValueOnce(relationPage("已有文档"))
-      .mockRejectedValueOnce(new AuthRequestError("读取中断", { status: 503 }))
-      .mockRejectedValueOnce(
-        new AuthRequestError("工单不可读", { status: 404 }),
+  it.each([
+    ["重试本页关联", "second"],
+    ["返回本层首页", undefined],
+  ] as const)(
+    "clears a confirmed creation when %s loses access",
+    async (recovery, cursor) => {
+      const create = vi.spyOn(documentClient, "create").mockResolvedValue({
+        ref: { type: "document", id: "doc_design" },
+        applied_revision: 1,
+      });
+      const loadRelations = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ...relationPage("首页文档"),
+          nextCursor: "second",
+        })
+        .mockResolvedValueOnce(relationPage("已有文档"))
+        .mockRejectedValueOnce(
+          new AuthRequestError("读取中断", { status: 503 }),
+        )
+        .mockRejectedValueOnce(
+          new AuthRequestError("工单不可读", { status: 404 }),
+        );
+      renderPage(
+        "ticket",
+        "tkt_one",
+        testClient({
+          loadView: vi.fn().mockResolvedValue(ticket),
+          loadRelations,
+        }),
       );
-    renderPage(
-      "ticket",
-      "tkt_one",
-      testClient({
-        loadView: vi.fn().mockResolvedValue(ticket),
-        loadRelations,
-      }),
-    );
-    await fillForm();
-    const list = within(screen.getByRole("region", { name: "关联对象" }));
-    fireEvent.click(await list.findByRole("button", { name: "下一页" }));
-    await list.findByText("已有文档");
-    fireEvent.click(button("创建设计文档"));
-    await screen.findByText("关联读取失败，请重新读取。");
-    expect(screen.getByRole("link", { name: "打开设计文档" })).toBeTruthy();
-    expect(screen.queryByText("已有文档")).toBeNull();
-    fireEvent.click(button("重试本页关联"));
-    await screen.findByRole("heading", { name: "无法读取这个协作对象" });
-    expect(screen.queryByRole("link", { name: "打开设计文档" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "来源工单" })).toBeNull();
-    expect(create).toHaveBeenCalledOnce();
-    expect(loadRelations.mock.calls.map((call) => call[3])).toEqual([
-      undefined,
-      "second",
-      "second",
-      "second",
-    ]);
-  });
+      await fillForm();
+      const list = within(screen.getByRole("region", { name: "关联对象" }));
+      fireEvent.click(await list.findByRole("button", { name: "下一页" }));
+      await list.findByText("已有文档");
+      fireEvent.click(button("创建设计文档"));
+      await screen.findByText("关联读取失败，请重新读取。");
+      expect(screen.getByRole("link", { name: "打开设计文档" })).toBeTruthy();
+      expect(screen.queryByText("已有文档")).toBeNull();
+      fireEvent.click(button(recovery));
+      await screen.findByRole("heading", { name: "无法读取这个协作对象" });
+      expect(screen.queryByRole("link", { name: "打开设计文档" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "来源工单" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "关联对象" })).toBeNull();
+      expect(create).toHaveBeenCalledOnce();
+      expect(loadRelations.mock.calls.map((call) => call[3])).toEqual([
+        undefined,
+        "second",
+        "second",
+        cursor,
+      ]);
+    },
+  );
 
   it.each(["create", "preview"] as const)(
     "rechecks the source after refused %s and shows only newly authorized Ticket data",

@@ -202,6 +202,7 @@ function MessageWork({
                   workspace={workspace}
                   channel={channel}
                   onSessionExpired={onSessionExpired}
+                  onUnavailable={onSourceUnavailable}
                   value={classification}
                   onChange={setClassification}
                 />
@@ -476,8 +477,12 @@ export function ExecutionDiscussions({
             <ProjectTicketPicker
               workspace={workspace}
               project={project}
+              thread={id}
               onSessionExpired={onSessionExpired}
-              onUnavailable={onChanged}
+              onUnavailable={() => {
+                setChoose(false);
+                onChanged();
+              }}
               onConfirm={confirm}
             />
           )}

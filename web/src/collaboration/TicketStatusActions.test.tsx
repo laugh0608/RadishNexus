@@ -243,7 +243,9 @@ describe("Ticket history paging", () => {
       .mockResolvedValueOnce(empty);
     const { load } = setup(undefined, undefined, loadHistory);
     await returnFromThirdPage();
-    fireEvent.click(await button("重新读取历史"));
+    const retry = await button("重新读取历史");
+    expect(screen.queryByRole("button", { name: "返回最新历史" })).toBeNull();
+    fireEvent.click(retry);
     await screen.findByText(/当前尚无已投影 Activity/);
     expect(loadHistory.mock.calls.map((args) => args[2])).toEqual([
       undefined,
@@ -275,6 +277,75 @@ describe("Ticket history paging", () => {
       "older",
     ]);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+  it("can return to the latest history directly from a failed page and read the current source", async () => {
+    const history = threePageHistory()
+      .mockRejectedValueOnce(
+        new AuthRequestError("unavailable", { status: 503 }),
+      )
+      .mockResolvedValueOnce({
+        nextCursor: null,
+        items: [
+          {
+            id: "evt_new_discussion",
+            activityType: "ticket.discussion-linked",
+            relationState: "active",
+            actor: current.createdBy,
+            occurredAt: current.updatedAt,
+            subjects: [
+              {
+                visibility: "readable",
+                entity: {
+                  ref: { type: "thread", id: "thr_current" },
+                  title: "最新执行讨论",
+                },
+              },
+            ],
+          },
+        ],
+      });
+    const { load, change } = setup(undefined, undefined, history);
+    await returnFromThirdPage();
+    await screen.findByText("工单历史读取失败。");
+    expect(screen.queryByRole("button", { name: "较新一页" })).toBeNull();
+    fireEvent.click(await button("返回最新历史"));
+
+    const source = await screen.findByRole("link", {
+      name: "打开讨论 最新执行讨论",
+    });
+    expect(source.getAttribute("href")).toBe(
+      "/workspaces/wrk_main/threads/thr_current",
+    );
+    expect(screen.queryByRole("button", { name: "返回最新历史" })).toBeNull();
+    expect(history.mock.calls.map((args) => args[2])).toEqual([
+      undefined,
+      "older",
+      "oldest",
+      "older",
+      undefined,
+    ]);
+    expect(load).toHaveBeenCalledOnce();
+    expect(change).not.toHaveBeenCalled();
+  });
+  it("clears the Ticket and history if access is lost when returning from a failed page", async () => {
+    const history = threePageHistory()
+      .mockRejectedValueOnce(
+        new AuthRequestError("unavailable", { status: 503 }),
+      )
+      .mockRejectedValueOnce(
+        new AuthRequestError("not found", { status: 404 }),
+      );
+    const { expired } = setup(undefined, undefined, history);
+    await returnFromThirdPage();
+    await screen.findByText("工单历史读取失败。");
+    fireEvent.click(await button("返回最新历史"));
+
+    await screen.findByRole("heading", { name: "无法读取这个协作对象" });
+    expect(screen.queryByRole("heading", { name: current.title })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Activity" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "标记完成" })).toBeNull();
+    expect(history.mock.calls.at(-1)?.[2]).toBeUndefined();
+    expect(expired).not.toHaveBeenCalled();
   });
   it.each([401, 403, 404])(
     "clears protected details after a %d response on the way back",

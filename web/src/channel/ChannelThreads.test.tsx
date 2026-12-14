@@ -85,6 +85,21 @@ it("ignores a late response from a closed list after reopening it", async () => 
   await act(async () => resolve(response(first)));
   expect(screen.queryByRole("link")).toBeNull();
 });
+it("retries a failed first page without offering a return to that page", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(response([item("thr_first")]));
+  vi.stubGlobal("fetch", fetch);
+  openList();
+  const retry = await screen.findByRole("button", { name: "重试本页" });
+  expect(screen.queryByRole("button", { name: "返回本层首页" })).toBeNull();
+  fireEvent.click(retry);
+  expect(
+    await screen.findByRole("link", { name: "讨论 thr_first" }),
+  ).toBeDefined();
+  expect(fetch.mock.calls[1]?.[0]).toBe(fetch.mock.calls[0]?.[0]);
+});
 it.each([401, 404, 503])(
   "drops previous results on a %i during paging",
   async (status) => {

@@ -18,7 +18,15 @@ import {
   ticketStatusLabels,
   type TicketStatus,
 } from "../collaboration/ticket-status";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Component,
+  createRef,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { AuthRequestError } from "../auth/api";
 import { collaborationPagePath } from "../collaboration/api";
 import {
@@ -28,6 +36,7 @@ import {
   type TicketFilters,
 } from "./project-tickets-api";
 import { usePage } from "./configuration-hooks";
+import { PageReadError } from "./configuration-ui";
 
 interface Props {
   workspaceID: string;
@@ -38,7 +47,8 @@ interface Props {
 
 type PageState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error" }
+  | { status: "unavailable" }
   | {
       status: "ready";
       project: Awaited<ReturnType<ProjectTicketsClient["project"]>>;
@@ -69,6 +79,7 @@ function ProjectTickets({
   const [view, setView] = useState<"list" | "board">("list");
   const [revision, setRevision] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);
+  const readFailed = state.status === "error" || state.status === "unavailable";
   const cursor = cursors[cursors.length - 1];
   const changePage = useCallback((next: (string | undefined)[]) => {
     activeRequest.current?.abort();
@@ -90,9 +101,12 @@ function ProjectTickets({
     activeRequest.current?.abort();
     setShowLabels(false);
     setShowDirectory(false);
-    setState({ status: "error", message: "该项目已不可访问，请返回工作台。" });
+    setState({ status: "unavailable" });
   }, []);
   const sessionExpired = useCallback(() => {
+    activeRequest.current?.abort();
+    setShowLabels(false);
+    setShowDirectory(false);
     setState({ status: "loading" });
     onSessionExpired();
   }, [onSessionExpired]);
@@ -120,16 +134,18 @@ function ProjectTickets({
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
+        const status =
+          error instanceof AuthRequestError ? error.status : undefined;
+        if (status === 404) {
+          unavailable();
+          return;
+        }
         controller.abort();
-        setState({
-          status: "error",
-          message:
-            error instanceof AuthRequestError && error.status === 404
-              ? "该项目已不可访问，请返回工作台。"
-              : "无法读取项目工单，请重试。",
-        });
-        if (error instanceof AuthRequestError && error.status === 401)
-          onSessionExpired();
+        if (status === 401) {
+          sessionExpired();
+          return;
+        }
+        setState({ status: "error" });
       },
     );
     return () => controller.abort();
@@ -137,9 +153,10 @@ function ProjectTickets({
     client,
     cursor,
     filters,
-    onSessionExpired,
     projectID,
     revision,
+    sessionExpired,
+    unavailable,
     view,
     workspaceID,
   ]);
@@ -189,9 +206,11 @@ function ProjectTickets({
           状态看板
         </button>
       </div>
-      <button type="button" onClick={refresh}>
-        刷新当前筛选
-      </button>
+      {readFailed ? null : (
+        <button type="button" onClick={refresh}>
+          刷新当前筛选
+        </button>
+      )}
       <fieldset className="ticket-filters">
         <legend>筛选项目工单</legend>
         {view === "list" ? (
@@ -289,16 +308,17 @@ function ProjectTickets({
         <button
           type="button"
           aria-expanded={showLabels}
-          disabled={state.status === "error"}
+          disabled={readFailed}
           onClick={() => setShowLabels((value) => !value)}
         >
           按标签筛选
         </button>
-        {showLabels && state.status !== "error" && (
+        {showLabels && !readFailed && (
           <LabelPicker
             workspace={workspaceID}
             project={projectID}
-            onSessionExpired={onSessionExpired}
+            onSessionExpired={sessionExpired}
+            onUnavailable={unavailable}
             includeArchived
             selected={filters.labels?.split(",") ?? []}
             onChange={(ids) =>
@@ -323,13 +343,19 @@ function ProjectTickets({
       </p>
       {state.status === "loading" ? (
         <p role="status">正在读取项目工单…</p>
+      ) : state.status === "unavailable" ? (
+        <PageReadError
+          message="该项目已不可访问，请返回工作台。"
+          retryLabel="重新读取工单"
+          onRetry={refresh}
+        />
       ) : state.status === "error" ? (
-        <div>
-          <p role="alert">{state.message}</p>
-          <button type="button" onClick={refresh}>
-            重新读取工单
-          </button>
-        </div>
+        <PageReadError
+          message="无法读取项目工单，请重试。"
+          retryLabel={view === "list" ? "重试本页工单" : "重新读取工单"}
+          onRetry={() => changePage(cursors)}
+          onReturnToFirstPage={cursors.length > 1 ? refresh : undefined}
+        />
       ) : (
         <>
           <h2>{state.project.name}</h2>
@@ -444,36 +470,23 @@ function TicketBoardColumn({
 }) {
   const label = ticketStatusLabels[status];
   const load = useCallback(
-    async (after: string | undefined, signal: AbortSignal) => {
-      try {
-        return await client.tickets(workspaceID, projectID, after, signal, {
-          ...filters,
-          status,
-        });
-      } catch (error) {
-        if (
-          !signal.aborted &&
-          error instanceof AuthRequestError &&
-          (error.status === 403 || error.status === 404)
-        ) {
-          onUnavailable();
-        }
-        throw error;
-      }
-    },
-    [filters, client, onUnavailable, projectID, status, workspaceID],
+    (after: string | undefined, signal: AbortSignal) =>
+      client.tickets(workspaceID, projectID, after, signal, {
+        ...filters,
+        status,
+      }),
+    [filters, client, projectID, status, workspaceID],
   );
-  const column = usePage(load, onSessionExpired);
+  const column = usePage(load, onSessionExpired, { onUnavailable });
   return (
-    <section className="ticket-board-column" aria-label={label}>
-      <h3>{label}</h3>
+    <TicketBoardColumnSection label={label}>
       {column.error !== undefined ? (
-        <>
-          <p role="alert">无法读取{label}工单，请重试。</p>
-          <button type="button" onClick={column.refresh}>
-            重新读取
-          </button>
-        </>
+        <PageReadError
+          message={`无法读取${label}工单，请重试。`}
+          retryLabel={`重试本页${label}工单`}
+          onRetry={column.retry}
+          onReturnToFirstPage={column.hasPrevious ? column.refresh : undefined}
+        />
       ) : column.page ? (
         <>
           <TicketRows
@@ -501,6 +514,56 @@ function TicketBoardColumn({
       ) : (
         <p role="status">正在读取{label}工单…</p>
       )}
-    </section>
+    </TicketBoardColumnSection>
   );
+}
+
+type BoardScrollSnapshot = { anchor: Element; top: number };
+
+class TicketBoardColumnSection extends Component<{
+  label: string;
+  children: ReactNode;
+}> {
+  private readonly section = createRef<HTMLElement>();
+
+  getSnapshotBeforeUpdate(): BoardScrollSnapshot | null {
+    const column = this.section.current;
+    const readingLine = window.innerHeight / 2;
+    if (!column || column.getBoundingClientRect().bottom > readingLine)
+      return null;
+
+    // Preserve the column being read when a stacked column above it changes height.
+    for (
+      let anchor = column.nextElementSibling;
+      anchor;
+      anchor = anchor.nextElementSibling
+    ) {
+      const { top, bottom } = anchor.getBoundingClientRect();
+      if (top <= readingLine && bottom > readingLine) return { anchor, top };
+    }
+    return null;
+  }
+
+  componentDidUpdate(
+    _previousProps: Readonly<typeof this.props>,
+    _previousState: Readonly<typeof this.state>,
+    snapshot: BoardScrollSnapshot | null,
+  ) {
+    if (!snapshot?.anchor.isConnected) return;
+    const shift = snapshot.anchor.getBoundingClientRect().top - snapshot.top;
+    if (shift !== 0) window.scrollBy({ top: shift, behavior: "instant" });
+  }
+
+  render() {
+    return (
+      <section
+        ref={this.section}
+        className="ticket-board-column"
+        aria-label={this.props.label}
+      >
+        <h3>{this.props.label}</h3>
+        {this.props.children}
+      </section>
+    );
+  }
 }

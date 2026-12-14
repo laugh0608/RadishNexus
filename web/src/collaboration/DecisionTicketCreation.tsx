@@ -172,6 +172,7 @@ export function useDecisionTicketCreation({
               workspace={workspaceID}
               project={current?.project.id}
               onSessionExpired={onSessionExpired}
+              onUnavailable={onUnavailable}
               value={classification}
               onChange={setClassification}
             />

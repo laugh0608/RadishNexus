@@ -61,6 +61,7 @@ export function TicketClassificationPanel({
               workspace={workspace}
               project={project}
               onSessionExpired={onSessionExpired}
+              onUnavailable={onUnavailable}
               onConfirm={(value) => {
                 write.start("保存工单分类", async (operation, signal) => {
                   await ticketClassificationClient.set(
@@ -97,6 +98,7 @@ function ClassificationEditor({
   workspace: string;
   project: string;
   onSessionExpired: () => void;
+  onUnavailable: () => void;
   onConfirm: (value: ClassificationInput) => void;
 }) {
   const original = {

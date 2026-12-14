@@ -114,7 +114,7 @@ describe("Project Decisions page", () => {
     );
     expect(screen.queryByText(project.name)).toBeNull();
     expect(screen.queryByText("First work")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "重新读取决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试本页决策" }));
     await screen.findByText("First work");
     expect(api.project).toHaveBeenCalledTimes(2);
     expect(api.decisions).toHaveBeenCalledTimes(2);
@@ -152,18 +152,33 @@ describe("Project Decisions page", () => {
       );
     },
   );
-  it("rechecks each page and starts at the first page after access is restored", async () => {
+  it("clears the project on a retry denied by current permissions and starts at the first page when access is restored", async () => {
     const api = client();
     vi.mocked(api.decisions)
       .mockResolvedValueOnce(page)
+      .mockRejectedValueOnce(new AuthRequestError("temporary", { status: 503 }))
       .mockRejectedValueOnce(new AuthRequestError("revoked", { status: 404 }))
       .mockResolvedValue(page);
     render(<ProjectDecisionsPage {...props} client={api} />);
     await screen.findByText("First work");
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(screen.queryByText(project.name)).toBeNull();
-    await screen.findByRole("alert");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试本页决策" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "该项目已不可访问，请返回工作台。",
+    );
+    expect(api.decisions).toHaveBeenLastCalledWith(
+      "wrk_main",
+      "prj_main",
+      "next_page",
+      expect.any(AbortSignal),
+      undefined,
+    );
     expect(screen.queryByText("First work")).toBeNull();
+    expect(screen.queryByText(project.name)).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试本页决策" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重新读取决策" }));
     await screen.findByText("First work");
     expect(api.decisions).toHaveBeenLastCalledWith(
@@ -175,6 +190,71 @@ describe("Project Decisions page", () => {
     );
     expect(screen.getByText("第 1 页")).toBeDefined();
   });
+
+  it.each([
+    { action: "重试本页决策", after: "filtered", pageNumber: 2 },
+    { action: "返回本层首页", after: undefined, pageNumber: 1 },
+  ])(
+    "keeps the decision status filter when recovering with $action",
+    async ({ action, after, pageNumber }) => {
+      const api = client();
+      const filtered = {
+        items: [
+          {
+            id: "dec_accepted",
+            title: "Accepted work",
+            status: "accepted" as const,
+          },
+        ],
+        nextCursor: "filtered",
+      };
+      vi.mocked(api.decisions)
+        .mockResolvedValueOnce(page)
+        .mockResolvedValueOnce(filtered)
+        .mockRejectedValueOnce(
+          new AuthRequestError("temporary", { status: 503 }),
+        )
+        .mockResolvedValueOnce({
+          items: [
+            { id: "dec_current", title: "Current work", status: "accepted" },
+          ],
+          nextCursor: null,
+        });
+      render(<ProjectDecisionsPage {...props} client={api} />);
+      await screen.findByText("First work");
+      const filter = screen.getByRole<HTMLSelectElement>("combobox", {
+        name: "决策状态",
+      });
+      fireEvent.change(filter, { target: { value: "accepted" } });
+      await screen.findByRole("link", { name: "Accepted work" });
+      fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+
+      const recover = await screen.findByRole("button", { name: action });
+      expect(screen.queryByText(project.name)).toBeNull();
+      expect(screen.queryByRole("link", { name: "Accepted work" })).toBeNull();
+      const failedSignal = vi.mocked(api.decisions).mock.calls.at(-1)![3];
+      fireEvent.click(recover);
+
+      await screen.findByRole("link", { name: "Current work" });
+      expect(screen.getByText(`第 ${pageNumber} 页`)).toBeDefined();
+      expect(filter.value).toBe("accepted");
+      expect(failedSignal?.aborted).toBe(true);
+      const signal = vi.mocked(api.decisions).mock.calls.at(-1)![3];
+      expect(signal).not.toBe(failedSignal);
+      expect(api.project).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        signal,
+      );
+      expect(api.decisions).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        after,
+        signal,
+        "accepted",
+      );
+    },
+  );
   it("clears private content on pagehide, ignores late responses and reauthorizes BFCache at page one", async () => {
     const api = client();
     const late = pending<typeof page>();

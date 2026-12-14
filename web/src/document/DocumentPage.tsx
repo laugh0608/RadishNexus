@@ -721,13 +721,24 @@ export function DocumentPage({
                 ) : history.error !== undefined ? (
                   <>
                     <p role="alert">{history.error}</p>
-                    <button
-                      type="button"
-                      disabled={busy || pending !== null}
-                      onClick={() => void loadHistory(history.cursors)}
-                    >
-                      重试本页历史
-                    </button>
+                    <div className="configuration-actions">
+                      <button
+                        type="button"
+                        disabled={busy || pending !== null}
+                        onClick={() => void loadHistory(history.cursors)}
+                      >
+                        重试本页历史
+                      </button>
+                      {history.cursors.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={busy || pending !== null}
+                          onClick={() => void loadHistory()}
+                        >
+                          返回最新历史
+                        </button>
+                      )}
+                    </div>
                   </>
                 ) : (
                   <p role="status">正在读取版本历史…</p>

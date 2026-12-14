@@ -6,8 +6,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
+import { ticketClassificationClient } from "../collaboration/ticket-classification-api";
 import { ProjectTicketsPage } from "./ProjectTicketsPage";
 import type { ProjectTicketsClient } from "./project-tickets-api";
 
@@ -54,6 +55,82 @@ function pending<T>() {
 }
 
 describe("Project Tickets page", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("recovers archived-label filters and closes the chooser if retry reveals Project revocation", async () => {
+    const active = {
+      id: "lbl_a",
+      name: "首页标签",
+      status: "active" as const,
+      revision: 1,
+    };
+    const archived = {
+      id: "lbl_b",
+      name: "历史标签",
+      status: "archived" as const,
+      revision: 2,
+    };
+    const failure = new AuthRequestError("标签读取中断", { status: 503 });
+    const labels = vi
+      .spyOn(ticketClassificationClient, "labels")
+      .mockResolvedValueOnce({
+        items: [active],
+        nextCursor: "older",
+        canManage: false,
+      })
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({
+        items: [archived],
+        nextCursor: "later",
+        canManage: false,
+      })
+      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(
+        new AuthRequestError("项目不可访问", { status: 404 }),
+      );
+    const api = client();
+    render(<ProjectTicketsPage {...props} client={api} />);
+    await screen.findByText("First work");
+    fireEvent.click(screen.getByRole("button", { name: "按标签筛选" }));
+    fireEvent.click(await screen.findByRole("button", { name: "下一页标签" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试本页标签" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "历史标签（已归档）" }),
+    );
+    await waitFor(() =>
+      expect(api.tickets).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        undefined,
+        expect.any(AbortSignal),
+        { labels: archived.id },
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "下一页标签" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "返回本层首页" }),
+    );
+
+    await screen.findByText("该项目已不可访问，请返回工作台。");
+    expect(screen.queryByText(project.name)).toBeNull();
+    expect(screen.queryByRole("link", { name: "First work" })).toBeNull();
+    expect(
+      screen.queryByRole("group", { name: "按标签筛选（全部匹配）" }),
+    ).toBeNull();
+    expect(screen.queryByText("已选 1 个标签")).toBeNull();
+    expect(
+      labels.mock.calls.map(([, , status, cursor]) => [status, cursor]),
+    ).toEqual([
+      ["all", undefined],
+      ["all", "older"],
+      ["all", "older"],
+      ["all", "later"],
+      ["all", undefined],
+    ]);
+  });
+
   it("reads each board column with its own cursor and keeps shared filters when switching views", async () => {
     const api = client();
     vi.mocked(api.tickets).mockImplementation(
@@ -136,14 +213,107 @@ describe("Project Tickets page", () => {
     );
   });
 
-  it("clears the entire board when one column loses access and discards other pending results", async () => {
+  it.each([
+    { action: "重试本页待开始工单", after: "open-next", title: "Open second" },
+    { action: "返回本层首页", after: undefined, title: "First work" },
+  ])(
+    "recovers only the failed board column with $action",
+    async ({ action, after, title }) => {
+      const api = client();
+      let failOpen = true;
+      const tickets = vi.mocked(api.tickets);
+      tickets.mockImplementation(
+        async (_workspace, _project, cursor, _signal, filters) => {
+          const status = filters?.status;
+          if (status === "open") {
+            if (!cursor) return { ...page, nextCursor: "open-next" };
+            if (failOpen) {
+              failOpen = false;
+              throw new AuthRequestError("temporary", { status: 503 });
+            }
+            return {
+              items: [
+                {
+                  ...page.items[0]!,
+                  id: "tkt_open_second",
+                  title: "Open second",
+                },
+              ],
+              nextCursor: null,
+            };
+          }
+          if (status === "in-progress") {
+            return {
+              items: [
+                {
+                  ...page.items[0]!,
+                  id: cursor ? "tkt_progress_second" : "tkt_progress_first",
+                  title: cursor ? "Progress second" : "Progress first",
+                  status: "in-progress",
+                },
+              ],
+              nextCursor: cursor ? null : "progress-next",
+            };
+          }
+          return status ? { items: [], nextCursor: null } : page;
+        },
+      );
+      render(<ProjectTicketsPage {...props} client={api} />);
+      await screen.findByText("First work");
+      fireEvent.change(screen.getByRole("combobox", { name: "负责人" }), {
+        target: { value: "unassigned" },
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "类型" }), {
+        target: { value: "task" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "状态看板" }));
+      const open = within(
+        await screen.findByRole("region", { name: "待开始" }),
+      );
+      const progress = within(screen.getByRole("region", { name: "处理中" }));
+      await progress.findByRole("link", { name: "Progress first" });
+      fireEvent.click(progress.getByRole("button", { name: "下一页" }));
+      const otherColumnItem = await progress.findByRole("link", {
+        name: "Progress second",
+      });
+      await open.findByRole("link", { name: "First work" });
+      fireEvent.click(open.getByRole("button", { name: "下一页" }));
+      const recover = await open.findByRole("button", { name: action });
+      expect(open.queryByRole("link")).toBeNull();
+      const readsBefore = tickets.mock.calls.length;
+      const projectReadsBefore = vi.mocked(api.project).mock.calls.length;
+      fireEvent.click(recover);
+
+      await open.findByRole("link", { name: title });
+      expect(progress.getByRole("link", { name: "Progress second" })).toBe(
+        otherColumnItem,
+      );
+      expect(tickets).toHaveBeenCalledTimes(readsBefore + 1);
+      expect(api.project).toHaveBeenCalledTimes(projectReadsBefore);
+      expect(tickets).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        after,
+        expect.any(AbortSignal),
+        { status: "open", assignee: "unassigned", type: "task" },
+      );
+    },
+  );
+
+  it("clears the entire board when retrying one column loses access and discards other pending results", async () => {
     const api = client();
     const late = pending<typeof page>();
+    let failOpen = true;
     vi.mocked(api.tickets).mockImplementation(
       async (_workspace, _project, after, _signal, filters) => {
         if (filters?.status === "done") return late.promise;
-        if (filters?.status === "open" && after)
+        if (filters?.status === "open" && after) {
+          if (failOpen) {
+            failOpen = false;
+            throw new AuthRequestError("temporary", { status: 503 });
+          }
           throw new AuthRequestError("revoked", { status: 404 });
+        }
         return filters?.status && filters.status !== "open"
           ? { items: [], nextCursor: null }
           : page;
@@ -154,6 +324,9 @@ describe("Project Tickets page", () => {
     fireEvent.click(screen.getByRole("button", { name: "状态看板" }));
     const open = within(await screen.findByRole("region", { name: "待开始" }));
     fireEvent.click(await open.findByRole("button", { name: "下一页" }));
+    fireEvent.click(
+      await open.findByRole("button", { name: "重试本页待开始工单" }),
+    );
     expect((await screen.findByRole("alert")).textContent).toContain(
       "该项目已不可访问",
     );
@@ -243,6 +416,67 @@ describe("Project Tickets page", () => {
     fireEvent.click(screen.getByRole("button", { name: "重新读取工单" }));
     await screen.findByText("First work");
   });
+  it.each([
+    { action: "重试本页工单", after: "next_page", pageNumber: 2 },
+    { action: "返回本层首页", after: undefined, pageNumber: 1 },
+  ])(
+    "keeps combined filters when recovering with $action",
+    async ({ action, after, pageNumber }) => {
+      const api = client();
+      render(<ProjectTicketsPage {...props} client={api} />);
+      await screen.findByText("First work");
+      fireEvent.change(screen.getByRole("combobox", { name: "状态" }), {
+        target: { value: "active" },
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "负责人" }), {
+        target: { value: "unassigned" },
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "类型" }), {
+        target: { value: "task" },
+      });
+      fireEvent.change(screen.getByRole("searchbox", { name: "工单标题" }), {
+        target: { value: "work" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "查找工单" }));
+      await screen.findByRole("link", { name: "First work" });
+
+      const tickets = vi.mocked(api.tickets);
+      tickets.mockRejectedValueOnce(
+        new AuthRequestError("temporary", { status: 503 }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+      const recover = await screen.findByRole("button", { name: action });
+      expect(screen.queryByText(project.name)).toBeNull();
+      expect(screen.queryByRole("link", { name: "First work" })).toBeNull();
+
+      const filters = {
+        status: "active",
+        assignee: "unassigned",
+        type: "task",
+        q: "work",
+      };
+      expect(tickets.mock.calls.at(-1)?.[2]).toBe("next_page");
+      expect(tickets.mock.calls.at(-1)?.[4]).toEqual(filters);
+      fireEvent.click(recover);
+
+      await screen.findByRole("link", { name: "First work" });
+      expect(screen.getByText(`第 ${pageNumber} 页`)).toBeDefined();
+      expect(screen.getByDisplayValue("work")).toBeDefined();
+      const signal = tickets.mock.calls.at(-1)?.[3];
+      expect(api.project).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        signal,
+      );
+      expect(tickets).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        after,
+        signal,
+        filters,
+      );
+    },
+  );
   it("clears both reads when Project context fails and ignores late list results", async () => {
     const api = client();
     const late = pending<typeof page>();

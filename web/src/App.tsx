@@ -14,7 +14,6 @@ import { StagingEnvironmentPage } from "./workspace/DeliveryConfigurationPanel";
 import { environmentLocation } from "./workspace/delivery-configuration-api";
 import { componentLocation } from "./collaboration/ticket-component-api";
 import { DocumentList } from "./document/DocumentList";
-import { DocumentPage } from "./document/DocumentPage";
 import { documentLocation } from "./document/api";
 import { AppHeader } from "./AppHeader";
 import { SetupGate } from "./auth/SetupGate";
@@ -22,11 +21,15 @@ import { browserSetupClient, type SetupClient } from "./auth/setup-api";
 import { WorkspaceHome } from "./workspace/WorkspaceHome";
 import { browserDiscoveryClient, type DiscoveryClient } from "./workspace/api";
 import {
+  Component,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { IdentityLogin } from "./auth/IdentityLogin";
 import { IdentityPanel } from "./auth/IdentityPanel";
@@ -42,7 +45,6 @@ import {
   type LoginCredentials,
   type SessionContext,
 } from "./auth/api";
-import { ChannelPage } from "./channel/ChannelPage";
 import {
   browserChannelMessageClient,
   channelLocation,
@@ -52,7 +54,6 @@ import {
   browserChannelRealtimeClient,
   type ChannelRealtimeClient,
 } from "./channel/realtime";
-import { CollaborationPage } from "./collaboration/CollaborationPage";
 import {
   browserCollaborationClient,
   collaborationLocation,
@@ -70,6 +71,22 @@ import {
   succeededDeploymentNexusViewFixture,
 } from "./nexus-view/fixture";
 import type { NexusViewState } from "./nexus-view/model";
+
+const ChannelPage = lazy(() =>
+  import("./channel/ChannelPage").then(({ ChannelPage }) => ({
+    default: ChannelPage,
+  })),
+);
+const CollaborationPage = lazy(() =>
+  import("./collaboration/CollaborationPage").then(({ CollaborationPage }) => ({
+    default: CollaborationPage,
+  })),
+);
+const DocumentPage = lazy(() =>
+  import("./document/DocumentPage").then(({ DocumentPage }) => ({
+    default: DocumentPage,
+  })),
+);
 
 type PrototypeMode = "succeeded" | "failed" | "loading" | "error";
 
@@ -661,25 +678,29 @@ function SignedInShell({
           onSessionExpired={onSignedOut}
         />
       ) : route.kind === "channel" ? (
-        <ChannelPage
-          userID={session.user.id}
-          navigate={navigate}
+        <DetailPageBoundary
           key={`${session.user.id}/${route.workspaceID}/${route.channelID}`}
-          workspaceID={route.workspaceID}
-          channelID={route.channelID}
-          client={channelClient}
-          onSessionExpired={onSignedOut}
-          probeSession={probeSession}
-          realtimeClient={channelRealtimeClient}
-        />
+        >
+          <ChannelPage
+            userID={session.user.id}
+            navigate={navigate}
+            workspaceID={route.workspaceID}
+            channelID={route.channelID}
+            client={channelClient}
+            onSessionExpired={onSignedOut}
+            probeSession={probeSession}
+            realtimeClient={channelRealtimeClient}
+          />
+        </DetailPageBoundary>
       ) : route.kind === "document" ? (
         route.documentID ? (
-          <DocumentPage
-            key={`${route.workspaceID}/${route.documentID}`}
-            workspaceID={route.workspaceID}
-            documentID={route.documentID}
-            onSessionExpired={onSignedOut}
-          />
+          <DetailPageBoundary key={`${route.workspaceID}/${route.documentID}`}>
+            <DocumentPage
+              workspaceID={route.workspaceID}
+              documentID={route.documentID}
+              onSessionExpired={onSignedOut}
+            />
+          </DetailPageBoundary>
         ) : (
           <DocumentList
             key={`${route.workspaceID}/${route.projectID}`}
@@ -689,21 +710,60 @@ function SignedInShell({
           />
         )
       ) : route.kind === "collaboration" ? (
-        <CollaborationPage
-          userID={session.user.id}
-          navigate={navigate}
+        <DetailPageBoundary
           key={`${route.workspaceID}/${route.entityType}/${route.entityID}`}
-          workspaceID={route.workspaceID}
-          entityType={route.entityType}
-          entityID={route.entityID}
-          client={collaborationClient}
-          onSessionExpired={onSignedOut}
-        />
+        >
+          <CollaborationPage
+            userID={session.user.id}
+            navigate={navigate}
+            workspaceID={route.workspaceID}
+            entityType={route.entityType}
+            entityID={route.entityID}
+            client={collaborationClient}
+            onSessionExpired={onSignedOut}
+          />
+        </DetailPageBoundary>
       ) : (
         <NotFoundView />
       )}
     </WorkbenchShell>
   );
+}
+
+class DetailPageBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <main className="workspace-home">
+          <h1>无法打开详情</h1>
+          <p role="alert">页面加载失败，请重新加载后重试。</p>
+          <button type="button" onClick={() => window.location.reload()}>
+            重新加载页面
+          </button>
+        </main>
+      );
+    }
+    return (
+      <Suspense
+        fallback={
+          <main className="workspace-home" aria-busy="true">
+            <p role="status">正在加载详情…</p>
+          </main>
+        }
+      >
+        {this.props.children}
+      </Suspense>
+    );
+  }
 }
 
 function LiveDeploymentApp({

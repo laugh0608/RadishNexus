@@ -13,11 +13,13 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+import sync_architecture_map
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAX_PATH_LENGTH = 180
 MAX_FILE_BYTES = 10 * 1024 * 1024
-ARCHITECTURE_MAP = "docs/architecture/architecture-map.html"
+ARCHITECTURE_MAP = sync_architecture_map.MAP
 
 REQUIRED_FILES = (
     ".editorconfig",
@@ -67,6 +69,7 @@ REQUIRED_FILES = (
     "scripts/check-repo.sh",
     "scripts/check-self-hosted-compose.sh",
     "scripts/check_repo.py",
+    "scripts/sync_architecture_map.py",
     "scripts/tests/test_check_repo.py",
 )
 
@@ -559,6 +562,10 @@ def main(argv: list[str] | None = None) -> int:
     check_json(files, errors)
     check_markdown(files, errors)
     check_architecture_map(errors)
+    try:
+        sync_architecture_map.sync(REPO_ROOT)
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        errors.append(f"{ARCHITECTURE_MAP}: {exc}")
     check_agent_mirrors(errors)
     check_ruleset(errors)
     check_workflow_contract(errors)

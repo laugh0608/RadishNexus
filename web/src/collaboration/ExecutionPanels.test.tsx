@@ -194,9 +194,11 @@ it("confirms the title and retries the original operation after reauthorization"
 function DiscussionHarness({
   kind = "thread",
   onUnavailable = onSourceUnavailable,
+  onChanged = () => {},
 }: {
   kind?: "thread" | "ticket";
   onUnavailable?: () => void;
+  onChanged?: () => void;
 }) {
   const write = useExecutionWrite({ onSessionExpired });
   return (
@@ -207,7 +209,7 @@ function DiscussionHarness({
       project="prj_one"
       onSessionExpired={onSessionExpired}
       write={write}
-      onChanged={() => {}}
+      onChanged={onChanged}
       onUnavailable={onUnavailable}
     />
   );
@@ -391,6 +393,116 @@ function projectTicket(id: string, title: string) {
     classification: { ticketType: "unset" as const, labels: [] },
   };
 }
+
+it("recovers a failed candidate page under the submitted title and requires a new selection", async () => {
+  const relations = vi.spyOn(executionClient, "list").mockResolvedValue({
+    items: [],
+    nextCursor: null,
+    canWrite: true,
+  });
+  const first = projectTicket("tkt_first", "Title%_ first");
+  const second = projectTicket("tkt_second", "Title%_ second");
+  const current = projectTicket("tkt_current", "Title%_ current first page");
+  const fail = new AuthRequestError("unavailable", { status: 503 });
+  const tickets = vi
+    .spyOn(projectTicketsClient, "tickets")
+    .mockResolvedValueOnce({ items: [], nextCursor: null })
+    .mockResolvedValueOnce({ items: [first], nextCursor: "second" })
+    .mockRejectedValueOnce(fail)
+    .mockResolvedValueOnce({ items: [second], nextCursor: "third" })
+    .mockRejectedValueOnce(fail)
+    .mockResolvedValueOnce({ items: [current], nextCursor: null });
+  const link = vi
+    .spyOn(executionClient, "discussion")
+    .mockResolvedValue(undefined);
+  render(<DiscussionHarness />);
+  const click = async (name: string) =>
+    fireEvent.click(await screen.findByRole("button", { name }));
+  const confirmation = () =>
+    screen.queryByRole("button", { name: "确认关联工单" });
+  await click("关联项目工单");
+  const input = screen.getByRole("searchbox", { name: "工单标题" });
+  fireEvent.change(input, { target: { value: "  Title%_  " } });
+  await click("查找工单");
+  await click(first.title);
+  await click("下一页项目工单");
+  await click("重试本页项目工单");
+  expect(confirmation()).toBeNull();
+  await click(second.title);
+  await click("下一页项目工单");
+  await click("返回本层首页");
+
+  await screen.findByRole("button", { name: current.title });
+  expect(input).toHaveProperty("value", "  Title%_  ");
+  expect(confirmation()).toBeNull();
+  expect(relations).toHaveBeenCalledTimes(3);
+  expect(
+    tickets.mock.calls.map(([, , after, , filters]) => [filters?.q, after]),
+  ).toEqual([
+    [undefined, undefined],
+    ["Title%_", undefined],
+    ["Title%_", "second"],
+    ["Title%_", "second"],
+    ["Title%_", "third"],
+    ["Title%_", undefined],
+  ]);
+  expect(link).not.toHaveBeenCalled();
+  await click(current.title);
+  await click("确认关联工单");
+  expect(link).toHaveBeenCalledOnce();
+  expect(link.mock.calls[0]?.slice(0, 4)).toEqual([
+    "wrk_one",
+    current.id,
+    "thr_one",
+    undefined,
+  ]);
+});
+
+it.each(["thread", "project", "write permission"] as const)(
+  "closes the candidate picker when recovery reveals loss of %s access",
+  async (denied) => {
+    const source = { items: [], nextCursor: null, canWrite: true };
+    const relations = vi
+      .spyOn(executionClient, "list")
+      .mockResolvedValueOnce(source);
+    if (denied === "thread") {
+      relations.mockRejectedValueOnce(
+        new AuthRequestError("denied", { status: 404 }),
+      );
+    } else {
+      relations.mockResolvedValueOnce({
+        ...source,
+        canWrite: denied === "project",
+      });
+    }
+    const target = projectTicket("tkt_before", "原候选工单");
+    const tickets = vi
+      .spyOn(projectTicketsClient, "tickets")
+      .mockResolvedValueOnce({ items: [target], nextCursor: "next" })
+      .mockRejectedValueOnce(
+        new AuthRequestError("unavailable", { status: 503 }),
+      )
+      .mockRejectedValueOnce(new AuthRequestError("denied", { status: 404 }));
+    const changed = vi.fn();
+    const link = vi.spyOn(executionClient, "discussion");
+    render(<DiscussionHarness onChanged={changed} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "关联项目工单" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: target.title }));
+    fireEvent.click(screen.getByRole("button", { name: "下一页项目工单" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试本页项目工单" }),
+    );
+
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "确认关联工单" })).toBeNull();
+    expect(screen.queryByText(target.title)).toBeNull();
+    expect(tickets).toHaveBeenCalledTimes(denied === "project" ? 3 : 2);
+    expect(link).not.toHaveBeenCalled();
+  },
+);
 
 it("scopes candidate pages to the submitted title and discards selection on edits and navigation", async () => {
   vi.spyOn(executionClient, "list").mockResolvedValue({

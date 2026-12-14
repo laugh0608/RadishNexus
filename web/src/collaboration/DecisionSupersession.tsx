@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AuthRequestError } from "../auth/api";
+import { PageReadError } from "../workspace/configuration-ui";
 import {
   decisionStatusLabels,
   projectDecisionsClient,
@@ -98,7 +99,7 @@ export function useDecisionSupersession({
           if (controller.signal.aborted) return;
           setPage("error");
           const code = status(error);
-          if (code === 401 || code === 404) onUnavailable();
+          if (code === 401 || code === 403 || code === 404) onUnavailable();
           if (code === 401) onSessionExpired();
         },
       );
@@ -169,6 +170,7 @@ export function useDecisionSupersession({
     setObserved({ current, old, unavailable, canRetry });
     setConfirmed(false);
     setBusy(false);
+    if (unavailable) setSelection(null);
     if (
       unavailable ||
       (current && !canRetry) ||
@@ -267,7 +269,8 @@ export function useDecisionSupersession({
     setConfirmed(false);
     setMessage(null);
   }
-  if (!current || (!canSupersede && !pending && !message)) return null;
+  if (unavailable || !current || (!canSupersede && !pending && !message))
+    return null;
   return (
     <section className="decision-actions" aria-label="替代旧结论">
       <h3>替代旧结论</h3>
@@ -311,12 +314,16 @@ export function useDecisionSupersession({
                 {page === null ? (
                   <p>正在读取项目决策…</p>
                 ) : page === "error" ? (
-                  <p role="alert">
-                    无法读取项目决策。{" "}
-                    <button onClick={() => browse({ ...picker })}>
-                      重试候选列表
-                    </button>
-                  </p>
+                  <PageReadError
+                    message="无法读取项目决策。"
+                    retryLabel="重试候选列表"
+                    onRetry={() => browse({ ...picker })}
+                    onReturnToFirstPage={
+                      picker.cursors.length > 1
+                        ? () => browse({ ...picker, cursors: [undefined] })
+                        : undefined
+                    }
+                  />
                 ) : page.items.length === 0 ? (
                   <p>
                     {picker.acceptedOnly

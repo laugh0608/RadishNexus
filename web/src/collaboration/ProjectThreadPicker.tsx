@@ -105,6 +105,10 @@ function ThreadPickerPage({
       {channel && page.page && <p>{channel.title}</p>}
       <TraceList
         state={page}
+        retryPage={{
+          label: channel ? "重试本页讨论" : "重试本页频道",
+          retry: page.retry,
+        }}
         empty={channel ? "本页没有可读讨论。" : "本页没有可读频道。"}
         row={(item) => {
           const excluded =

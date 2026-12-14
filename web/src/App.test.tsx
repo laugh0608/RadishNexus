@@ -73,38 +73,46 @@ describe("App prototype state controls", () => {
   });
 });
 
+function myTicketsResponse(
+  title: string,
+  {
+    id = "tkt_work",
+    nextCursor = null,
+  }: { id?: string; nextCursor?: string | null } = {},
+) {
+  const item = (ticketID: string, title: string) => ({
+    ref: { type: "ticket", id: ticketID },
+    title,
+    status: "in-progress",
+    priority: "high",
+    due_date: "2032-02-29",
+    classification: { ticket_type: "unset", labels: [] },
+    project: { id: "prj_main", name: "Current project" },
+  });
+  const items = [item(id, title)];
+  if (nextCursor) {
+    for (let i = 1; i < 25; i++) {
+      const number = String(i).padStart(2, "0");
+      items.push(item(`${id}_${number}`, `Additional ticket ${number}`));
+    }
+  }
+  return Response.json({
+    data: { items, next_cursor: nextCursor },
+  });
+}
+
 describe("authenticated Web Shell", () => {
   it("opens My Tickets, reauthorizes on return and discards a late response after switching Workspace", async () => {
-    const response = (title: string) =>
-      new Response(
-        JSON.stringify({
-          data: {
-            items: [
-              {
-                ref: { type: "ticket", id: "tkt_work" },
-                title,
-                status: "in-progress",
-                priority: "high",
-                due_date: "2032-02-29",
-                classification: { ticket_type: "unset", labels: [] },
-                project: { id: "prj_main", name: "Current project" },
-              },
-            ],
-            next_cursor: null,
-          },
-        }),
-        { headers: { "Content-Type": "application/json" } },
-      );
     let resolveOld!: (value: Response) => void;
     const delayed = new Promise<Response>((resolve) => {
       resolveOld = resolve;
     });
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(response("Main ticket"))
+      .mockResolvedValueOnce(myTicketsResponse("Main ticket"))
       .mockResolvedValueOnce(new Response("{}", { status: 404 }))
       .mockReturnValueOnce(delayed)
-      .mockResolvedValueOnce(response("Docs ticket"));
+      .mockResolvedValueOnce(myTicketsResponse("Docs ticket"));
     vi.stubGlobal("fetch", fetch);
     const view = (workspace: string) => (
       <App
@@ -148,7 +156,7 @@ describe("authenticated Web Shell", () => {
       expect(fetch.mock.calls[3]?.[0]).toBe(
         "/api/v1/workspaces/wrk_docs/my-tickets?limit=25&include=due_date,classification",
       );
-      await act(async () => resolveOld(response("Late Main ticket")));
+      await act(async () => resolveOld(myTicketsResponse("Late Main ticket")));
       expect(previousSignal.aborted).toBe(true);
       expect(
         screen.queryByRole("link", { name: "Late Main ticket" }),
@@ -157,6 +165,59 @@ describe("authenticated Web Shell", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it.each([
+    { action: "重试本页工单", after: "next-page", pageNumber: 2 },
+    { action: "返回本层首页", after: null, pageNumber: 1 },
+  ])(
+    "recovers My Tickets with $action after a later page fails",
+    async ({ action, after, pageNumber }) => {
+      const first = () =>
+        myTicketsResponse("First ticket", { nextCursor: "next-page" });
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(first())
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(
+          after
+            ? myTicketsResponse("Current ticket", { id: "tkt_later" })
+            : first(),
+        );
+      vi.stubGlobal("fetch", fetch);
+      try {
+        render(
+          <App
+            pathname="/workspaces/wrk_main/my-tickets"
+            setupClient={establishedSetupClient}
+            authClient={testAuthClient()}
+          />,
+        );
+        await screen.findByRole("link", { name: "First ticket" });
+        fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+        const recover = await screen.findByRole("button", { name: action });
+        expect(screen.queryByRole("link", { name: "First ticket" })).toBeNull();
+        fireEvent.click(recover);
+
+        await screen.findByRole("link", {
+          name: after ? "Current ticket" : "First ticket",
+        });
+        expect(screen.getByText(`第 ${pageNumber} 页`)).toBeDefined();
+        const requests = fetch.mock.calls.map(
+          ([path]) => new URL(path, window.location.origin),
+        );
+        expect(requests.map((url) => url.pathname)).toEqual(
+          Array(3).fill("/api/v1/workspaces/wrk_main/my-tickets"),
+        );
+        expect(requests.map((url) => url.searchParams.get("after"))).toEqual([
+          null,
+          "next-page",
+          after,
+        ]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it.each([
     "/workspaces/wrk_main/projects/prj_main/decisions/new",

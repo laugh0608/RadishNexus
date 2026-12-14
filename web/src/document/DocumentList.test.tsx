@@ -96,6 +96,56 @@ describe("project document list", () => {
     ]);
   });
 
+  it("returns directly to the first page after a later page fails", async () => {
+    const updated = { ...first.items[0]!, title: "甲（已修订）", revision: 2 };
+    const list = vi
+      .fn<typeof documentClient.list>()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second)
+      .mockRejectedValueOnce(new DocumentError("连接中断", 503))
+      .mockResolvedValueOnce({ ...first, items: [updated] });
+    setup(list);
+    await screen.findByRole("link", { name: "甲" });
+    fireEvent.click(button("下一页文档"));
+    await screen.findByRole("link", { name: "乙" });
+    fireEvent.click(button("下一页文档"));
+    await screen.findByText("连接中断");
+    expect(screen.queryByRole("link", { name: "乙" })).toBeNull();
+    fireEvent.click(button("返回本层首页"));
+
+    const link = await screen.findByRole("link", { name: updated.title });
+    expect(link.getAttribute("href")).toBe(
+      "/workspaces/wrk_one/documents/doc_a",
+    );
+    expect(screen.getByText("第 1 页")).toBeDefined();
+    expect(list.mock.calls.map(([, , cursor]) => cursor)).toEqual([
+      undefined,
+      "after_a",
+      "after_b",
+      undefined,
+    ]);
+  });
+
+  it("clears list controls when returning to the first page after Project access is revoked", async () => {
+    const list = vi
+      .fn<typeof documentClient.list>()
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(new DocumentError("连接中断", 503))
+      .mockRejectedValueOnce(new DocumentError("不可访问", 404));
+    setup(list);
+    await screen.findByRole("link", { name: "甲" });
+    fireEvent.click(button("下一页文档"));
+    await screen.findByText("连接中断");
+    fireEvent.click(button("返回本层首页"));
+
+    await screen.findByText("当前无法读取此项目的文档列表。");
+    expect(list.mock.calls.at(-1)?.[2]).toBeUndefined();
+    expect(screen.queryByRole("link", { name: "甲" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "文档分页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试本页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "返回本层首页" })).toBeNull();
+  });
+
   it.each([403, 404])(
     "discards the cursor history on a denied previous-page read (%i)",
     async (status) => {

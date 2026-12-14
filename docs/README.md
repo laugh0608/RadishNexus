@@ -51,6 +51,7 @@
 - [架构与进度图](architecture/architecture-map.html)可在本地浏览器离线打开，按模块查找归属、上下游、阶段和验收依据。[同步规则](governance/documentation-governance.md#architecture-map)
 - [当前状态](status/current.md)：能力成熟度、已确认缺口、近期顺序和停止线。
 - [Web 协作闭环有限检查点](golden-path.md#finite-web-closeout)：本批范围、技术出口和独立使用判断，与完整 Golden Path 分开验收。
+- [2026-12-10 提交回顾与文档收尾](status/reviews/2026-12-10-daily-closeout.md)汇总 Web 分页与权限恢复、详情分包、架构图复核和下一步。
 - [2026-11-15 提交回顾与文档收尾](status/reviews/2026-11-15-daily-closeout.md)汇总候选证据、ADR-0053 至 ADR-0058 的交付及 schema 030 文档核对。
 - [2026-11-10 有限 Web 候选](status/reviews/2026-11-10-web-candidate-1036b21.md)：`1036b21` 源码差异、离线验证、工件登记与定向验收清单。
 - [2026-11-10 规划收口](status/reviews/2026-11-10-planning-closeout.md)：有限批次、截止日期排期调整、暂缓恢复条件与文档验证。

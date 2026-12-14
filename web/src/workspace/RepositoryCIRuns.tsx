@@ -3,7 +3,7 @@ import { ciRunPagePath } from "../nexus-view/ci-run-api";
 import { formatTimestamp } from "../nexus-view/api";
 import { loadRepositoryCIRuns } from "./repository-ci-runs-api";
 import { usePage } from "./configuration-hooks";
-import { PageControls } from "./configuration-ui";
+import { PageControls, PageReadError } from "./configuration-ui";
 
 export function RepositoryCIRuns({
   workspaceID,
@@ -33,9 +33,14 @@ export function RepositoryCIRuns({
     <section className="configuration-panel" aria-label="来源构建">
       <h3>来源构建</h3>
       <p>列出已记录此仓库 checkout revision 的构建；不代表已经部署。</p>
-      <PageControls page={page} />
+      {!page.error && <PageControls page={page} />}
       {page.error ? (
-        <p role="alert">{page.error}</p>
+        <PageReadError
+          message={page.error}
+          retryLabel="重试本页来源构建"
+          onRetry={page.retry}
+          onReturnToFirstPage={page.hasPrevious ? page.refresh : undefined}
+        />
       ) : !page.page ? (
         <p role="status">正在读取来源构建…</p>
       ) : page.page.items.length === 0 ? (
