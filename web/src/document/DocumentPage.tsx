@@ -68,6 +68,12 @@ type HistoryPage = {
   error?: string;
 };
 
+const draftLabels = {
+  clean: "编辑中",
+  dirty: "未保存更改",
+  pending: "保存待确认",
+};
+
 export function DocumentPage({
   workspaceID,
   documentID,
@@ -135,7 +141,6 @@ export function DocumentPage({
   } | null>(null);
   const mounted = useRef(true),
     generation = useRef(0),
-    draftChanged = useRef(false),
     busyRef = useRef(false),
     refreshAfterAction = useRef(false),
     previewRequest = useRef<AbortController | null>(null);
@@ -143,14 +148,18 @@ export function DocumentPage({
     editing &&
     (title !== (view?.current.title ?? "") ||
       body !== (view?.current.body_markdown ?? ""));
+  // A focus read can match the submitted text before its receipt arrives.
+  const draftState =
+    pending?.kind === "save" ? "pending" : dirty ? "dirty" : "clean";
+  const draftRef = useRef<keyof typeof draftLabels>(draftState);
   useEffect(() => {
-    draftChanged.current = dirty;
-  }, [dirty]);
+    draftRef.current = draftState;
+  }, [draftState]);
   useDraftGuard(dirty || pending !== null);
   const clearDocument = useCallback((reason = "") => {
     generation.current++;
     previewRequest.current?.abort();
-    draftChanged.current = false;
+    draftRef.current = "clean";
     setInformationOpen(false);
     setNotice("");
     setView(null);
@@ -208,7 +217,7 @@ export function DocumentPage({
             setDenied(false);
             if (!next.capabilities.write_document) {
               previewRequest.current?.abort();
-              draftChanged.current = false;
+              draftRef.current = "clean";
               setEditing(false);
               setPreview(null);
               setPending(null);
@@ -216,11 +225,14 @@ export function DocumentPage({
               setFailure(null);
               setNotice("");
             }
-            if (!draftChanged.current) {
+            if (draftRef.current === "clean") {
               setTitle(next.current.title);
               setBody(next.current.body_markdown);
               setBase(next.current.revision);
-            } else if (next.current.revision !== baseRef.current)
+            } else if (
+              draftRef.current === "dirty" &&
+              next.current.revision !== baseRef.current
+            )
               setConflict(true);
             return true;
           },
@@ -324,8 +336,8 @@ export function DocumentPage({
         setSelected(null);
         setHistory(null);
         setPreview(null);
-        draftChanged.current = false;
-        setNotice(`已保存版本 ${result.applied_revision}，正在读取当前版本。`);
+        draftRef.current = "clean";
+        setNotice(`本次操作已保存为版本 ${result.applied_revision}。`);
         await load();
       } catch (e) {
         if (!mounted.current || ticket !== generation.current) return;
@@ -555,7 +567,7 @@ export function DocumentPage({
               <section className="document-editor" aria-label="编辑文档">
                 <div className="document-metadata">
                   <span className="document-badge document-badge--warning">
-                    {dirty ? "未保存更改" : "编辑中"}
+                    {draftLabels[draftState]}
                   </span>
                   <span>基于版本 {base}</span>
                 </div>

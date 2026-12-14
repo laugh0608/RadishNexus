@@ -121,6 +121,114 @@ describe("Document editing", () => {
       vi.mocked(client.save).mock.calls[1]![2],
     );
   });
+
+  async function submitPendingDraft(client: DocumentClient) {
+    render(
+      <DocumentPage
+        workspaceID="wrk_test"
+        documentID="doc_test"
+        client={client}
+        onSessionExpired={noop}
+      />,
+    );
+    await edit();
+    fireEvent.change(screen.getByLabelText("文档标题"), {
+      target: { value: "接手人设计" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存新版本" }));
+    return screen.findByRole("button", { name: "重试原操作" });
+  }
+
+  it("keeps the pending input and base when focus sees our save and then another author's revision", async () => {
+    const client = mockClient();
+    const own = view(2);
+    own.current.title = "接手人设计";
+    own.current.body_markdown = "本地草稿😀";
+    vi.mocked(client.read)
+      .mockResolvedValueOnce(view())
+      .mockResolvedValueOnce(own)
+      .mockResolvedValue(view(3));
+    vi.mocked(client.save).mockRejectedValueOnce(new DocumentError("回执丢失"));
+    const retry = await submitPendingDraft(client);
+    for (const revision of [2, 3]) {
+      fireEvent.focus(window);
+      await screen.findByText(`当前已保存版本 ${revision}`);
+      expect(screen.getByText("保存待确认")).toBeTruthy();
+      expect(screen.getByLabelText("文档标题")).toHaveProperty(
+        "value",
+        own.current.title,
+      );
+      expect(screen.getByLabelText("Markdown 正文")).toHaveProperty(
+        "value",
+        own.current.body_markdown,
+      );
+      expect(screen.getByLabelText("Markdown 正文")).toHaveProperty(
+        "disabled",
+        true,
+      );
+      expect(screen.getByText("基于版本 1")).toBeTruthy();
+      expect(screen.queryByText("请比较最新版本与本地草稿")).toBeNull();
+      expect(client.save).toHaveBeenCalledOnce();
+    }
+    fireEvent.click(retry);
+    await screen.findByRole("heading", { name: "标题 3" });
+    expect(screen.getByText("正文 3")).toBeTruthy();
+    expect(screen.getByText("本次操作已保存为版本 2。")).toBeTruthy();
+    expect(screen.queryByText(/正在读取当前版本/)).toBeNull();
+    expect(screen.queryByText("提交结果尚未确认")).toBeNull();
+    expect(client.save).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(client.save).mock.calls[1]).toEqual(
+      vi.mocked(client.save).mock.calls[0],
+    );
+    expect(client.read).toHaveBeenCalledTimes(4);
+  });
+
+  it("shows a conflict only after a pending save is rejected against a newer revision", async () => {
+    const client = mockClient();
+    vi.mocked(client.read)
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view(2));
+    vi.mocked(client.save)
+      .mockRejectedValueOnce(new DocumentError("结果未知", 503))
+      .mockRejectedValueOnce(new DocumentError("冲突", 409, 2));
+    const retry = await submitPendingDraft(client);
+    fireEvent.focus(window);
+    await screen.findByText("当前已保存版本 2");
+    expect(screen.queryByText("请比较最新版本与本地草稿")).toBeNull();
+    fireEvent.click(retry);
+    await screen.findByText("请比较最新版本与本地草稿");
+    expect(screen.getByDisplayValue("本地草稿😀")).toHaveProperty(
+      "disabled",
+      false,
+    );
+    expect(screen.getByRole("button", { name: "保存新版本" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.queryByText("保存待确认")).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试原操作" })).toBeNull();
+    expect(client.save).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a confirmed receipt when the current read fails and recovers with a read alone", async () => {
+    const client = mockClient();
+    vi.mocked(client.read)
+      .mockResolvedValueOnce(view())
+      .mockRejectedValueOnce(new DocumentError("正文暂不可用", 503))
+      .mockResolvedValue(view(3));
+    vi.mocked(client.save).mockRejectedValueOnce(new DocumentError("回执丢失"));
+    fireEvent.click(await submitPendingDraft(client));
+    await screen.findByText("正文暂不可用");
+    expect(screen.queryByText(/正在读取当前版本/)).toBeNull();
+    expect(screen.getByText("本次操作已保存为版本 2。")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重试原操作" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "读取最新版本" }));
+    await screen.findByText("正文 3");
+    expect(screen.queryByText("正文暂不可用")).toBeNull();
+    expect(screen.getByText("本次操作已保存为版本 2。")).toBeTruthy();
+    expect(client.save).toHaveBeenCalledTimes(2);
+  });
+
   it("clears source, draft and history when access is revoked", async () => {
     const client = mockClient();
     vi.mocked(client.read)
