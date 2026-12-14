@@ -222,12 +222,84 @@ describe("Document editing", () => {
     expect(screen.queryByText(/正在读取当前版本/)).toBeNull();
     expect(screen.getByText("本次操作已保存为版本 2。")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "重试原操作" })).toBeNull();
+    expect(screen.getByText("上次读取版本 1")).toBeTruthy();
+    expect(screen.queryByText("当前已保存版本 1")).toBeNull();
+    expect(screen.getByRole("button", { name: "编辑文档" })).toHaveProperty(
+      "disabled",
+      true,
+    );
     fireEvent.click(screen.getByRole("button", { name: "读取最新版本" }));
     await screen.findByText("正文 3");
     expect(screen.queryByText("正文暂不可用")).toBeNull();
     expect(screen.getByText("本次操作已保存为版本 2。")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "编辑文档" })).toHaveProperty(
+      "disabled",
+      false,
+    );
     expect(client.save).toHaveBeenCalledTimes(2);
   });
+
+  it("waits for the acknowledged save on focus and honors a downgrade during readback", async () => {
+    const client = mockClient();
+    vi.mocked(client.read)
+      .mockResolvedValueOnce(view())
+      .mockResolvedValueOnce(view())
+      .mockResolvedValueOnce(view(2, false));
+    render(
+      <DocumentPage
+        workspaceID="wrk_test"
+        documentID="doc_test"
+        client={client}
+        onSessionExpired={noop}
+      />,
+    );
+    await edit();
+    fireEvent.click(screen.getByRole("button", { name: "保存新版本" }));
+    await screen.findByText(/当前正文版本落后/);
+    expect(screen.getByText("上次读取版本 1")).toBeTruthy();
+    fireEvent.focus(window);
+    await screen.findByText("正文 2");
+    expect(screen.getByText("当前已保存版本 2")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "编辑文档" })).toBeNull();
+    expect(screen.queryByText(/当前正文版本落后/)).toBeNull();
+    expect(client.save).toHaveBeenCalledOnce();
+  });
+
+  it.each(["downgrade", "denial"])(
+    "retains the save revision after a %s clears the page",
+    async (reason) => {
+      const client = mockClient();
+      const read = vi.mocked(client.read).mockResolvedValueOnce(view());
+      if (reason === "downgrade") read.mockResolvedValueOnce(view(1, false));
+      else read.mockRejectedValueOnce(new DocumentError("当前无法访问", 404));
+      read.mockResolvedValueOnce(view()).mockResolvedValue(view(2));
+      render(
+        <DocumentPage
+          workspaceID="wrk_test"
+          documentID="doc_test"
+          client={client}
+          onSessionExpired={noop}
+        />,
+      );
+      await edit();
+      fireEvent.click(screen.getByRole("button", { name: "保存新版本" }));
+      const refresh = await screen.findByRole("button", { name: "重新读取" });
+      expect(screen.queryByText("正文 1")).toBeNull();
+      expect(screen.queryByDisplayValue("本地草稿😀")).toBeNull();
+      await act(async () => {
+        fireEvent.click(refresh);
+      });
+      expect(screen.queryByRole("button", { name: "编辑文档" })).toBeNull();
+      expect(screen.getByText(/当前正文版本落后/)).toBeTruthy();
+      fireEvent.click(refresh);
+      await screen.findByText("正文 2");
+      expect(screen.getByRole("button", { name: "编辑文档" })).toHaveProperty(
+        "disabled",
+        false,
+      );
+      expect(client.save).toHaveBeenCalledOnce();
+    },
+  );
 
   it("clears source, draft and history when access is revoked", async () => {
     const client = mockClient();
@@ -754,14 +826,11 @@ describe("document history pagination", () => {
     fireEvent.click(await screen.findByRole("button", { name: "版本历史" }));
   }
 
-  async function selectBeforeRestoreConflict() {
+  async function selectRestoreSource() {
     const client = mockClient();
     vi.mocked(client.read).mockResolvedValue(view(3));
     vi.mocked(client.history).mockResolvedValue(page(2, null));
     client.revision = vi.fn().mockResolvedValue(view(2).current);
-    client.restore = vi
-      .fn()
-      .mockRejectedValueOnce(new DocumentError("旧基线", 409, 4));
     await open(client);
     fireEvent.click(
       await screen.findByRole("button", { name: "版本 2 · 标题 2" }),
@@ -769,6 +838,96 @@ describe("document history pagination", () => {
     await screen.findByRole("heading", { name: "当前版本 3 · 标题 3" });
     return client;
   }
+
+  async function selectBeforeRestoreConflict() {
+    const client = await selectRestoreSource();
+    client.restore = vi
+      .fn()
+      .mockRejectedValueOnce(new DocumentError("旧基线", 409, 4));
+    return client;
+  }
+
+  it("retries the original restoration and blocks stale edits and comparisons until a fresh read", async () => {
+    const client = await selectRestoreSource();
+    client.restore = vi
+      .fn()
+      .mockRejectedValueOnce(new DocumentError("恢复回执丢失"))
+      .mockResolvedValue({ ref: view().current.ref, applied_revision: 4 });
+    vi.mocked(client.read)
+      .mockRejectedValueOnce(new DocumentError("最新正文暂不可用", 503))
+      .mockResolvedValueOnce(view(3))
+      .mockResolvedValue(view(5));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      fireEvent.click(button("确认恢复为新版本"));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "重试原操作" }),
+      );
+      await screen.findByText("最新正文暂不可用");
+      expect(screen.getByText("本次操作已保存为版本 4。")).toBeTruthy();
+      expect(screen.getByText("上次读取版本 3")).toBeTruthy();
+      expect(screen.getByText("正文 3")).toBeTruthy();
+      expect(button("编辑文档")).toHaveProperty("disabled", true);
+      expect(screen.queryByRole("button", { name: "重试原操作" })).toBeNull();
+      fireEvent.click(button("版本历史"));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "版本 2 · 标题 2" }),
+      );
+      await screen.findByText(/当前正文版本落后/);
+      expect(
+        screen.queryByRole("button", { name: "确认恢复为新版本" }),
+      ).toBeNull();
+      expect(button("编辑文档")).toHaveProperty("disabled", true);
+      fireEvent.click(button("版本 2 · 标题 2"));
+      await screen.findByRole("heading", { name: "当前版本 5 · 标题 5" });
+      expect(button("确认恢复为新版本")).toHaveProperty("disabled", false);
+      expect(button("编辑文档")).toHaveProperty("disabled", false);
+      expect(screen.getByText("本次操作已保存为版本 4。")).toBeTruthy();
+      const calls = vi.mocked(client.restore).mock.calls;
+      expect(calls).toHaveLength(2);
+      expect(calls[0]![2]).toMatchObject({
+        base_revision: 3,
+        restore_revision: 2,
+        confirmed: true,
+      });
+      expect(calls[1]).toEqual(calls[0]);
+      expect(confirm).toHaveBeenCalledOnce();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("does not regress to the restored revision if focus already read a newer save", async () => {
+    const client = await selectRestoreSource();
+    client.restore = vi
+      .fn()
+      .mockRejectedValueOnce(new DocumentError("恢复回执丢失"))
+      .mockResolvedValue({ ref: view().current.ref, applied_revision: 4 });
+    vi.mocked(client.read)
+      .mockResolvedValueOnce(view(5))
+      .mockResolvedValueOnce(view(4))
+      .mockResolvedValue(view(5));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      fireEvent.click(button("确认恢复为新版本"));
+      const retry = await screen.findByRole("button", { name: "重试原操作" });
+      fireEvent.focus(window);
+      await screen.findByRole("heading", { name: "当前版本 5 · 标题 5" });
+      fireEvent.click(retry);
+      await screen.findByText(/当前正文版本落后/);
+      expect(screen.getByText("本次操作已保存为版本 4。")).toBeTruthy();
+      expect(screen.getByText("上次读取版本 5")).toBeTruthy();
+      expect(screen.queryByText("正文 4")).toBeNull();
+      expect(button("编辑文档")).toHaveProperty("disabled", true);
+      fireEvent.focus(window);
+      await screen.findByText("当前已保存版本 5");
+      expect(button("编辑文档")).toHaveProperty("disabled", false);
+      expect(client.restore).toHaveBeenCalledTimes(2);
+      expect(confirm).toHaveBeenCalledOnce();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
 
   it("compares the selected source with the new head after a restore conflict and requires a fresh confirmation", async () => {
     const client = await selectBeforeRestoreConflict();

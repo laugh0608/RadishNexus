@@ -322,6 +322,59 @@ func TestDocumentTransactionsAndCurrentPermissions(t *testing.T) {
 	}
 }
 
+func TestDocumentRestoreRetryAfterAnotherMemberSaves(t *testing.T) {
+	f := contextDatabase(t)
+	f.seed(t)
+	member := contextInvocation(f.member)
+	restore := goldenpath.DocumentInput{
+		TargetID: f.document, ClientOperationID: "restore-v2",
+		BaseRevision: 3, RestoreRevision: 2,
+	}
+	first, err := f.documents.WriteDocument(f.ctx, member, "document.restore", restore)
+	if err != nil || first.AppliedRevision != 4 || first.Ref.ID != f.document {
+		t.Fatal("restore revision 2", first, err)
+	}
+
+	// The restoring client has not received its receipt when another author saves.
+	save := goldenpath.DocumentInput{
+		TargetID: f.document, ClientOperationID: "after-restore", BaseRevision: 4,
+		Title: "Subsequent edit", BodyMarkdown: "Keep this change", FormatVersion: markdown.Format,
+	}
+	saved, err := f.documents.WriteDocument(f.ctx, contextInvocation(f.principal), "document.save", save)
+	if err != nil || saved.AppliedRevision != 5 {
+		t.Fatal("save after restore", saved, err)
+	}
+	retry, err := f.documents.WriteDocument(f.ctx, member, "document.restore", restore)
+	if err != nil || retry != first {
+		t.Fatal("exact retry lost the original restore receipt", retry, err)
+	}
+
+	changedSource, changedBase := restore, restore
+	changedSource.RestoreRevision = 1
+	changedBase.BaseRevision = 5
+	for _, changed := range []goldenpath.DocumentInput{changedSource, changedBase} {
+		_, err = f.documents.WriteDocument(f.ctx, member, "document.restore", changed)
+		var stale *goldenpath.RevisionConflict
+		if !errors.Is(err, authz.ErrConflict) || errors.As(err, &stale) {
+			t.Fatal("changed restore must conflict on the receipt before checking the base", err)
+		}
+	}
+
+	current, err := f.documents.ReadDocument(f.ctx, f.member, f.document, 0)
+	if err != nil || current.Current.Revision != 5 || current.Current.BodyMarkdown != save.BodyMarkdown ||
+		current.Current.RestoredFromRevision != nil || len(current.Timeline) != 5 {
+		t.Fatal("restore replay changed the later save or activity count", err)
+	}
+	restored, err := f.documents.ReadDocument(f.ctx, f.member, f.document, retry.AppliedRevision)
+	if err != nil || restored.Current.RestoredFromRevision == nil || *restored.Current.RestoredFromRevision != 2 {
+		t.Fatal("lost restore source", err)
+	}
+	source, err := f.documents.ReadDocument(f.ctx, f.member, f.document, restore.RestoreRevision)
+	if err != nil || restored.Current.Title != source.Current.Title || restored.Current.BodyMarkdown != source.Current.BodyMarkdown {
+		t.Fatal("restored content no longer matches its source", err)
+	}
+}
+
 func TestDocumentSaveWaitsForArchiveAndRevocation(t *testing.T) {
 	ctx, pool := documentDatabase(t)
 	store := goldenpostgres.New(pool)

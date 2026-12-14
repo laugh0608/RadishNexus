@@ -108,6 +108,8 @@ export function DocumentPage({
   const needsRestoreRead =
     restoreConflictRevision !== null &&
     (view?.current.revision ?? 0) < restoreConflictRevision;
+  const [awaitingReadback, setAwaitingReadback] = useState(false);
+  const showingPrevious = awaitingReadback || needsRestoreRead;
   const historyHead =
     history?.cursors.length === 1
       ? history.page?.items[0]?.revision
@@ -147,6 +149,7 @@ export function DocumentPage({
   } | null>(null);
   const mounted = useRef(true),
     generation = useRef(0),
+    knownRevision = useRef(0),
     busyRef = useRef(false),
     refreshAfterAction = useRef(false),
     previewRequest = useRef<AbortController | null>(null);
@@ -164,6 +167,8 @@ export function DocumentPage({
   useDraftGuard(dirty || pending !== null);
   const clearDocument = useCallback((reason = "") => {
     generation.current++;
+    // Keep the revision floor for this document even when access loss clears its content.
+    setAwaitingReadback(false);
     previewRequest.current?.abort();
     draftRef.current = "clean";
     setInformationOpen(false);
@@ -209,16 +214,17 @@ export function DocumentPage({
         .then(
           (next) => {
             if (!mounted.current || ticket !== generation.current) return false;
-            if (next.current.revision < minimumRevision) {
+            const required = Math.max(knownRevision.current, minimumRevision);
+            if (next.current.revision < required) {
               if (!next.capabilities.write_document) clearDocument();
               fail(
-                new DocumentError(
-                  "当前正文版本落后，暂时无法对比。请重新读取正文后再试。",
-                ),
+                new DocumentError("当前正文版本落后，请重新读取最新版本。"),
                 true,
               );
               return false;
             }
+            knownRevision.current = next.current.revision;
+            setAwaitingReadback(false);
             setView(next);
             setFailure((previous) => (previous?.clearOnRead ? null : previous));
             setDenied(false);
@@ -345,6 +351,12 @@ export function DocumentPage({
         setHistory(null);
         setPreview(null);
         draftRef.current = "clean";
+        // A replay can acknowledge a revision older than one already read on focus.
+        knownRevision.current = Math.max(
+          knownRevision.current,
+          result.applied_revision,
+        );
+        setAwaitingReadback(true);
         setNotice(`本次操作已保存为版本 ${result.applied_revision}。`);
         await load();
       } catch (e) {
@@ -530,7 +542,7 @@ export function DocumentPage({
               <button
                 className="primary-button"
                 type="button"
-                disabled={busy || pending !== null}
+                disabled={busy || pending !== null || awaitingReadback}
                 onClick={startEditing}
               >
                 编辑文档
@@ -549,6 +561,11 @@ export function DocumentPage({
           {notice}
         </p>
       ) : null}
+      {awaitingReadback && !busy && (
+        <p className="document-feedback" role="status">
+          当前显示上次读取的正文。请先读取最新版本，再编辑或恢复。
+        </p>
+      )}
       {view && !canWrite ? (
         <p className="document-feedback" role="status">
           {readOnlyReason
@@ -665,7 +682,8 @@ export function DocumentPage({
                   <h1>{view.current.title}</h1>
                   <div className="document-metadata">
                     <span className="document-badge">
-                      版本 {view.current.revision}
+                      {showingPrevious ? "上次读取 · " : ""}版本{" "}
+                      {view.current.revision}
                     </span>
                     <span>
                       {view.current.created_by.id} 更新于{" "}
@@ -836,7 +854,7 @@ export function DocumentPage({
                 )}
                 <Source key={selected.revision} revision={selected} />
                 <h3>
-                  {needsRestoreRead ? "上次读取版本" : "当前版本"}{" "}
+                  {showingPrevious ? "上次读取版本" : "当前版本"}{" "}
                   {view.current.revision} · {view.current.title}
                 </h3>
                 <Source
@@ -852,7 +870,7 @@ export function DocumentPage({
                       type="button"
                       disabled={
                         busy ||
-                        needsRestoreRead ||
+                        showingPrevious ||
                         dirty ||
                         pending !== null ||
                         selected.view === null
@@ -875,7 +893,7 @@ export function DocumentPage({
 
             <footer className="document-reading-footer">
               <span>
-                {needsRestoreRead ? "上次读取版本" : "当前已保存版本"}{" "}
+                {showingPrevious ? "上次读取版本" : "当前已保存版本"}{" "}
                 {view.current.revision}
               </span>
               <button
