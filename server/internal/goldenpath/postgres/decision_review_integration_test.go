@@ -3,6 +3,7 @@
 package postgres_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 	cp "github.com/laugh0608/RadishNexus/server/internal/contextpackage"
 	"github.com/laugh0608/RadishNexus/server/internal/goldenpath"
 	goldenpostgres "github.com/laugh0608/RadishNexus/server/internal/goldenpath/postgres"
+	"github.com/laugh0608/RadishNexus/server/internal/platform/authn"
 	"github.com/laugh0608/RadishNexus/server/internal/platform/authz"
 	"github.com/laugh0608/RadishNexus/server/internal/platform/entityref"
 	"github.com/laugh0608/RadishNexus/server/internal/testsupport/pgfault"
@@ -63,6 +65,21 @@ func TestDecisionReviewHistoryPermissionsAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	contextSQL(t, f, `INSERT INTO radishnexus.thread_memberships(workspace_id,thread_id,user_id,management_role) VALUES($1,$2,$3,'member')`, f.workspace, f.thread, f.member.ID)
+	server, _ := contextHTTPS(t, f, "")
+	member, err := f.auth.Login(f.ctx, authn.LoginInput{Email: "context.member@example.test", Password: contextTestPassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(path string) []byte {
+		t.Helper()
+		return contextHTTPRead(t, server, member, "/api/v1/workspaces/"+f.workspace+path, 200)
+	}
+	threads := "/channels/" + f.channel + "/threads"
+	history := "/decisions/" + f.decision + "/reviews?limit=1"
+	originalOnly := read(history)
+	if !bytes.Contains(originalOnly, []byte(original.EventID)) || !bytes.Contains(originalOnly, []byte(`"next_after":null`)) {
+		t.Fatal("expected just the original review")
+	}
 	pageInput := goldenpath.DecisionReviewPageInput{Limit: 1}
 	changed.AdditionalEvidence = &entityref.Ref{Type: "thread", ID: thread.ID}
 	for n := 0; n < 52; n++ {
@@ -115,6 +132,20 @@ func TestDecisionReviewHistoryPermissionsAndRoundTrip(t *testing.T) {
 	page, err = f.core.ListDecisionReviews(f.ctx, f.principal, f.decision, pageInput)
 	if err != nil || !page.HasMore || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0], newest) {
 		t.Fatalf("rebuild changed review: %v", err)
+	}
+
+	// Recheck the evidence picker and review history in the same reader session.
+	m := &membershipFixture{contextFixture: f, management: goldenpath.NewManagementService(f.store, goldenpath.CryptoIDGenerator{})}
+	m.mustChange(t, f.owner, proposal("thread", thread.ID, "add", f.member.ID, ""))
+	if !bytes.Contains(read(threads), []byte(thread.ID)) || !bytes.Contains(read(history), []byte(newest.EventID)) {
+		t.Fatal("granted supplemental discussion or its latest review missing after supersession")
+	}
+	m.mustChange(t, f.owner, proposal("thread", thread.ID, "remove", f.member.ID, ""))
+	if candidates := read(threads); bytes.Contains(candidates, []byte(thread.ID)) || !bytes.Contains(candidates, []byte(f.thread)) {
+		t.Fatal("discussion picker did not reflect revocation")
+	}
+	if !bytes.Equal(read(history), originalOnly) {
+		t.Fatal("revocation did not restore the original review page and cursor")
 	}
 
 	bundle := f.bundle(t)
