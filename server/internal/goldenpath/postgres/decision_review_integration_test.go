@@ -238,6 +238,69 @@ func TestDecisionReviewAtomicFailuresAndLostCommit(t *testing.T) {
 		}
 	}
 
+	loseReviewCommitAck(t, f, inv, input)
+	review, applied, err := f.core.ReviewDecision(f.ctx, inv, input)
+	if err != nil || applied {
+		t.Fatalf("lost acknowledgement retry: %v", err)
+	}
+	page, err := f.core.ListDecisionReviews(f.ctx, f.principal, f.decision, goldenpath.DecisionReviewPageInput{Limit: 2})
+	if err != nil || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0], review) {
+		t.Fatalf("lost acknowledgement changed review history: %v", err)
+	}
+	for _, table := range tables {
+		if contextCount(t, f, table) != before[table]+1 {
+			t.Fatalf("expected one new review fact in %s", table)
+		}
+	}
+}
+
+func TestDecisionReviewRetryAfterSupersessionAndRevocation(t *testing.T) {
+	f, ids := supersessionFixture(t)
+	m := &membershipFixture{contextFixture: f, management: goldenpath.NewManagementService(f.store, goldenpath.CryptoIDGenerator{})}
+	m.mustChange(t, f.owner, proposal("project", f.project, "role", f.member.ID, "decider"))
+	m.mustChange(t, f.owner, proposal("thread", f.thread, "add", f.member.ID, ""))
+	admin := contextInvocation(f.principal)
+	extra, err := f.core.StartThreadFromMessage(f.ctx, admin, goldenpath.StartThreadFromMessageInput{
+		ChannelID: f.channel, MessageID: deliveryMessage(t, f, f.channel, "", "review-retry-source"),
+		Title: "Private review evidence", Visibility: "restricted",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.mustChange(t, f.owner, proposal("thread", extra.ID, "add", f.member.ID, ""))
+	reviewer := contextInvocation(f.member)
+	input := goldenpath.ReviewDecisionInput{
+		DecisionID: ids[0], ClientOperationID: "review-before-supersession", BaseDecisionRevision: 2,
+		Conclusion: "reconsider", Reason: "Revisit the original constraints.",
+		AdditionalEvidence: &entityref.Ref{Type: "thread", ID: extra.ID},
+	}
+	loseReviewCommitAck(t, f, reviewer, input)
+	query := goldenpath.DecisionReviewPageInput{Limit: 2}
+	before, err := f.core.ListDecisionReviews(f.ctx, f.member, ids[0], query)
+	if err != nil || len(before.Items) != 1 || before.Items[0].Facts.DecisionRevision != 2 {
+		t.Fatalf("expected a committed version 2 review: %v", err)
+	}
+	if _, err := f.core.SupersedeDecision(f.ctx, admin, supersessionInput(ids[0], ids[1], "replace-after-review")); err != nil {
+		t.Fatal(err)
+	}
+	m.mustChange(t, f.owner, proposal("thread", extra.ID, "remove", f.member.ID, ""))
+	denied, applied, err := f.core.ReviewDecision(f.ctx, reviewer, input)
+	if !errors.Is(err, authz.ErrForbidden) || applied || !reflect.DeepEqual(denied, goldenpath.DecisionReviewRecord{}) {
+		t.Fatalf("expected a forbidden retry without review data: %v", err)
+	}
+	m.mustChange(t, f.owner, proposal("thread", extra.ID, "add", f.member.ID, ""))
+	recovered, applied, err := f.core.ReviewDecision(f.ctx, reviewer, input)
+	if err != nil || applied || !reflect.DeepEqual(recovered, before.Items[0]) {
+		t.Fatalf("retry did not return the original review: %v", err)
+	}
+	after, err := f.core.ListDecisionReviews(f.ctx, f.member, ids[0], query)
+	if err != nil || !reflect.DeepEqual(after, before) {
+		t.Fatalf("retry changed review history: %v", err)
+	}
+}
+
+func loseReviewCommitAck(t *testing.T, f *contextFixture, inv goldenpath.Invocation, input goldenpath.ReviewDecisionInput) {
+	t.Helper()
 	config := f.pool.Config().Copy()
 	proxy, finish := pgfault.LoseCommit(t, config.ConnConfig)
 	config.ConnConfig = proxy
@@ -252,18 +315,5 @@ func TestDecisionReviewAtomicFailuresAndLostCommit(t *testing.T) {
 	finish()
 	if err == nil {
 		t.Fatal("lost acknowledgement reported success")
-	}
-	review, applied, err := f.core.ReviewDecision(f.ctx, inv, input)
-	if err != nil || applied {
-		t.Fatalf("lost acknowledgement retry: %v", err)
-	}
-	page, err := f.core.ListDecisionReviews(f.ctx, f.principal, f.decision, goldenpath.DecisionReviewPageInput{Limit: 2})
-	if err != nil || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0], review) {
-		t.Fatalf("lost acknowledgement changed review history: %v", err)
-	}
-	for _, table := range tables {
-		if contextCount(t, f, table) != before[table]+1 {
-			t.Fatalf("expected one new review fact in %s", table)
-		}
 	}
 }

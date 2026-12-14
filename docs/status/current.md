@@ -1,6 +1,6 @@
 # RadishNexus 当前状态
 
-2026-12-14，两名合成成员在手机和桌面视口退出重进后，都能从项目文档沿已完成工单回到建单决策与原讨论。决策被替代后，工单与文档保留原执行依据，旧决策仍能找到当前结论。复核保留当时的决策版本。只撤销补充讨论读权时，仅隐藏依赖它的整条复核。[文档回查与来源失权](reviews/2026-12-14-document-source-reentry.md) · [决策替代与执行历史](reviews/2026-12-14-decision-execution-history.md) · [复核历史与补充讨论权限](reviews/2026-12-14-decision-review-history.md)
+2026-12-14，两名合成成员在手机和桌面视口退出重进后，都能从项目文档沿已完成工单回到建单决策与原讨论。决策被替代后，工单与文档保留原执行依据，旧决策仍能找到当前结论。复核保留当时的版本，按当前证据权限逐条显示。回执丢失后由另一人替代决策，有权成员仍可手动取回原复核，补充讨论失权后重试入口清除。[文档回查](reviews/2026-12-14-document-source-reentry.md) · [执行依据](reviews/2026-12-14-decision-execution-history.md) · [复核历史](reviews/2026-12-14-decision-review-history.md) · [复核回执](reviews/2026-12-14-decision-review-receipt.md)
 
 2026-12-14，接手人可从「我的工单」进入关联设计文档，发起人可沿来源工单回查保存版本。保存与恢复均支持精确重试。回执已确认但最新正文读取失败时，页面标明上次读取的版本，暂停编辑与恢复。读到已确认版本或更新版本后，再按当前写权开放操作。[设计文档交接](reviews/2026-12-14-ticket-document-handoff.md) · [保存回执](reviews/2026-12-14-document-save-receipt.md) · [恢复冲突](reviews/2026-12-14-document-restore-conflict.md) · [恢复回执与正文读回](reviews/2026-12-14-document-restore-receipt.md)
 
@@ -70,7 +70,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 
 **沿用「我的工单」承接指派。** 合成成员主动进入个人列表时能找到待办、回查来源并结单。改派、降权和撤权后按当前权限重读，未发现需要新增指派提醒才能完成的步骤。暂不扩展提醒种类。若出现漏接、重复或过期待办，先定位到具体交接步骤，再按[指派行动项](../topics.md#assignment-attention)评审。[双角色工单交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
 
-**核对决策替代后的复核回执。** [两类复核的历史与撤权](reviews/2026-12-14-decision-review-history.md#按当前证据权限重读)已在两个视口验证。下一批候选在 Web 提交带补充讨论的复核，服务端落库后丢弃一次响应，由另一名有权成员替代该决策。原页面重读后，分别验证保有读权时显式重试只取回原复核、补充讨论失权时拒绝重试并清除私密内容。核对操作标识、原版本和事件数量，避免自动重发与重复记录。[人工复核合同](../adr/0050-decision-manual-review.md) · 真实交付整链、真人观察与试用仍按下表恢复。
+**核对交接期间的负责人变更。** [决策替代后的复核回执](reviews/2026-12-14-decision-review-receipt.md#双角色重试)已在两个视口验证。下一批候选把[指派回执丢失与改派](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)放在同一张工单上。A 指派 B 成功后丢失响应，B 在 A 重试前改派或清空。A 显式重试应只确认原指派，详情和双方「我的工单」须反映最新负责人。核对分配版本、状态版本与活动数量，检查是否重复指派或回退。[负责人合同](../adr/0046-ticket-assignee.md#写入历史与失败边界) · 真实交付整链、真人观察与试用仍按下表恢复。
 
 <a id="resume-conditions"></a>
 

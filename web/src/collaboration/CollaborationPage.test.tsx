@@ -201,7 +201,7 @@ describe("CollaborationPage", () => {
     expect(screen.queryByRole("button", { name: "保存复核" })).toBeNull();
     expect(client.reviewDecision).not.toHaveBeenCalled();
   });
-  it("retries an unknown review after its Decision is superseded", async () => {
+  async function supersedeAfterLostReviewResponse(withSupplement: boolean) {
     const accepted = {
       ...decisionView,
       current: acceptedDecision,
@@ -218,15 +218,28 @@ describe("CollaborationPage", () => {
     const reviewDecision = vi
       .fn()
       .mockRejectedValueOnce(new CollaborationRequestError("连接中断"))
-      .mockResolvedValueOnce({});
-    const loadView = vi.fn().mockResolvedValue(accepted);
+      .mockResolvedValue({});
+    const loadEvidence = vi.fn().mockResolvedValue(threadView);
+    let superseded = false;
+    const loadView: CollaborationClient["loadView"] = async (_, kind) => {
+      if (kind === "thread") return loadEvidence();
+      if (!superseded) return accepted;
+      return {
+        ...accepted,
+        current: {
+          ...acceptedDecision,
+          status: "superseded",
+          decisionRevision: 3,
+        },
+        capabilities: { ...accepted.capabilities, review: false },
+      };
+    };
+    const createOperationID = vi.fn(() => "web:review");
     renderPage(
       "decision",
       "dec_choice",
       testClient({ loadView, reviewDecision }),
-      {
-        createOperationID: () => "web:review",
-      },
+      { createOperationID },
     );
     fireEvent.click(
       await screen.findByRole("button", { name: "记录人工复核" }),
@@ -237,19 +250,23 @@ describe("CollaborationPage", () => {
     fireEvent.change(screen.getByLabelText("复核说明"), {
       target: { value: "需要重评新约束。" },
     });
+    if (withSupplement) {
+      fireEvent.change(screen.getByLabelText("补充 Thread 链接（可选）"), {
+        target: { value: "/workspaces/wrk_main/threads/thr_source" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "核对补充讨论" }));
+      await screen.findByText(`补充讨论 · ${thread.title}`);
+    }
     fireEvent.click(screen.getByLabelText("确认按所示版本保存本次人工复核"));
     fireEvent.click(screen.getByRole("button", { name: "保存复核" }));
     await screen.findByText("复核结果暂未确认，可以重试原操作。");
 
-    loadView.mockResolvedValue({
-      ...accepted,
-      current: {
-        ...acceptedDecision,
-        status: "superseded",
-        decisionRevision: 3,
-      },
-      capabilities: { ...accepted.capabilities, review: false },
-    });
+    superseded = true;
+    return { reviewDecision, loadEvidence, createOperationID };
+  }
+
+  it("retries an unknown review after its Decision is superseded", async () => {
+    const { reviewDecision } = await supersedeAfterLostReviewResponse(false);
     fireEvent.focus(window);
     fireEvent.click(await screen.findByRole("button", { name: "重试原复核" }));
     await waitFor(() => expect(reviewDecision).toHaveBeenCalledTimes(2));
@@ -261,6 +278,67 @@ describe("CollaborationPage", () => {
     });
     await screen.findByText("已确认复核记录。");
     expect(screen.queryByRole("button", { name: "记录人工复核" })).toBeNull();
+  });
+
+  it("waits for fresh evidence access before retrying the original review", async () => {
+    const { reviewDecision, loadEvidence, createOperationID } =
+      await supersedeAfterLostReviewResponse(true);
+    let release!: () => void;
+    loadEvidence.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = () => resolve(threadView);
+      }),
+    );
+    fireEvent.focus(window);
+    await screen.findByText("原接受结论 · 已被替代");
+    const retry = screen.getByRole("button", { name: "重试原复核" });
+    expect(retry).toHaveProperty("disabled", true);
+    await act(async () => release());
+    expect(retry).toHaveProperty("disabled", false);
+    expect(reviewDecision).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry);
+    await screen.findByText("已确认复核记录。");
+    expect(reviewDecision).toHaveBeenCalledTimes(2);
+    expect(createOperationID).toHaveBeenCalledOnce();
+    const [first, second] = reviewDecision.mock.calls;
+    expect(second?.slice(0, 3)).toEqual(first?.slice(0, 3));
+    expect(second?.[2]).toMatchObject({
+      clientOperationID: "web:review",
+      baseDecisionRevision: 2,
+      additionalEvidence: thread.ref,
+    });
+  });
+
+  it("drops the pending review when the supplemental discussion becomes unreadable", async () => {
+    const { reviewDecision, loadEvidence } =
+      await supersedeAfterLostReviewResponse(true);
+    loadEvidence.mockRejectedValueOnce(
+      new CollaborationRequestError("不可读", { status: 404 }),
+    );
+    fireEvent.focus(window);
+    await screen.findByText("无法重新读取补充证据。");
+    await screen.findByText("原接受结论 · 已被替代");
+    expect(screen.queryByRole("button", { name: "重试原复核" })).toBeNull();
+    expect(screen.queryByText(/补充讨论 ·/)).toBeNull();
+    expect(screen.queryByDisplayValue("需要重评新约束。")).toBeNull();
+    expect(reviewDecision).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the pending review if access is revoked between the check and retry", async () => {
+    const { reviewDecision } = await supersedeAfterLostReviewResponse(true);
+    reviewDecision.mockRejectedValueOnce(
+      new CollaborationRequestError("无权复核", { status: 403 }),
+    );
+    fireEvent.focus(window);
+    await screen.findByText("原接受结论 · 已被替代");
+    const retry = screen.getByRole("button", { name: "重试原复核" });
+    await waitFor(() => expect(retry).toHaveProperty("disabled", false));
+    fireEvent.click(retry);
+    await screen.findByText("无权复核");
+    await screen.findByText("原接受结论 · 已被替代");
+    expect(screen.queryByRole("button", { name: "重试原复核" })).toBeNull();
+    expect(screen.queryByText("已确认复核记录。")).toBeNull();
+    expect(reviewDecision).toHaveBeenCalledTimes(2);
   });
 
   it("removes private review history when the refreshed read loses evidence access", async () => {
