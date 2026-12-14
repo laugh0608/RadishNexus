@@ -576,13 +576,14 @@ describe("document activity revisions", () => {
     );
     const activity = await openActivity();
     expect(activity.closest("li")?.textContent).toContain("导入历史");
+    vi.mocked(client.read).mockResolvedValue(view(9));
     fireEvent.click(activity);
     const heading = await screen.findByRole("heading", {
       name: "历史版本 7 · 标题 7",
     });
     expect(document.activeElement).toBe(heading);
     expect(
-      screen.getByRole("heading", { name: "当前版本 8 · 标题 8" }),
+      screen.getByRole("heading", { name: "当前版本 9 · 标题 9" }),
     ).toBeTruthy();
     expect(screen.getByText("正文 7")).toBeTruthy();
     expect(
@@ -645,6 +646,99 @@ describe("document history pagination", () => {
     fireEvent.click(await screen.findByRole("button", { name: "版本历史" }));
   }
 
+  it("compares against a fresh detail and honours a downgrade even when the history list is newer", async () => {
+    const client = mockClient();
+    vi.mocked(client.history).mockResolvedValue(page(2, null));
+    client.revision = vi.fn().mockResolvedValue(view(2).current);
+    await open(client);
+    await screen.findByText(/历史中已有版本 2/);
+    expect(client.read).toHaveBeenCalledOnce();
+    await edit();
+    vi.mocked(client.read).mockResolvedValue(view(2, false));
+    fireEvent.click(button("版本 2 · 标题 2"));
+    await screen.findByRole("heading", { name: "当前版本 2 · 标题 2" });
+    expect(screen.queryByText(/历史中已有版本/)).toBeNull();
+    expect(screen.queryByText("正文 1")).toBeNull();
+    expect(screen.queryByDisplayValue("本地草稿😀")).toBeNull();
+    expect(screen.queryByRole("button", { name: "编辑文档" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "确认恢复为新版本" }),
+    ).toBeNull();
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it("refreshes a stale first page explicitly without discarding a conflicting draft", async () => {
+    const client = mockClient();
+    vi.mocked(client.history)
+      .mockResolvedValueOnce(page(1, null))
+      .mockResolvedValueOnce(page(2, "older"));
+    client.revision = vi.fn().mockResolvedValue(view().current);
+    await open(client);
+    await screen.findByText("第 1 页");
+    await edit();
+    vi.mocked(client.read).mockResolvedValue(view(2));
+    fireEvent.click(button("版本 1 · 标题 1"));
+    await screen.findByRole("heading", { name: "当前版本 2 · 标题 2" });
+    expect(screen.getByText("请比较最新版本与本地草稿")).toBeTruthy();
+    expect(button("确认恢复为新版本")).toHaveProperty("disabled", true);
+    fireEvent.click(button("刷新版本历史"));
+    await screen.findByRole("button", { name: "版本 2 · 标题 2" });
+    expect(screen.queryByRole("button", { name: "刷新版本历史" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "历史版本" })).toBeNull();
+    expect(screen.getByDisplayValue("本地草稿😀")).toBeTruthy();
+    expect(button("保存新版本")).toHaveProperty("disabled", true);
+    expect(client.read).toHaveBeenCalledTimes(2);
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it("withholds comparison on failed detail reads and clears history when access is lost", async () => {
+    const client = mockClient();
+    vi.mocked(client.history).mockResolvedValue(page(2, null));
+    client.revision = vi.fn().mockResolvedValue(view(2).current);
+    await open(client);
+    const row = await screen.findByRole("button", { name: "版本 2 · 标题 2" });
+    vi.mocked(client.read)
+      .mockRejectedValueOnce(new DocumentError("正文读取中断", 503))
+      .mockResolvedValueOnce(view(1))
+      .mockRejectedValueOnce(new DocumentError("不可用", 404));
+    fireEvent.click(row);
+    await screen.findByText("正文读取中断");
+    expect(screen.queryByText("正文 2")).toBeNull();
+    fireEvent.click(row);
+    await screen.findByText(/当前正文版本落后/);
+    expect(screen.queryByRole("region", { name: "历史版本" })).toBeNull();
+    fireEvent.click(row);
+    await screen.findByRole("heading", { name: "文档不可用" });
+    expect(screen.queryByText("正文 1")).toBeNull();
+    expect(screen.queryByText("正文 2")).toBeNull();
+    expect(screen.queryByRole("region", { name: "版本历史" })).toBeNull();
+  });
+
+  it("clears a draft on a downgrade even if the detail trails the known history, then retries only the read", async () => {
+    const client = mockClient();
+    vi.mocked(client.history).mockResolvedValue({
+      items: [view(2).current, view(1).current],
+      next_cursor: null,
+    });
+    client.revision = vi.fn().mockResolvedValue(view(1).current);
+    await open(client);
+    await screen.findByText("第 1 页");
+    await edit();
+    vi.mocked(client.read)
+      .mockResolvedValueOnce(view(1, false))
+      .mockResolvedValue(view(2, false));
+    fireEvent.click(button("版本 1 · 标题 1"));
+    await screen.findByText(/当前正文版本落后/);
+    expect(screen.queryByDisplayValue("本地草稿😀")).toBeNull();
+    expect(screen.queryByRole("region", { name: "版本历史" })).toBeNull();
+    fireEvent.click(button("重新读取"));
+    await screen.findByText("正文 2");
+    expect(screen.queryByText(/当前正文版本落后/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "编辑文档" })).toBeNull();
+    expect(client.revision).toHaveBeenCalledOnce();
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
   it("rereads the newer page, clears the prior comparison and retries only the confirmed restore", async () => {
     const client = mockClient();
     client.read = vi.fn().mockResolvedValue(view(3));
@@ -669,6 +763,7 @@ describe("document history pagination", () => {
       expect(button("较新版本").hasAttribute("disabled")).toBe(true);
       fireEvent.click(button("更早版本"));
       await screen.findByText("第 2 页");
+      expect(screen.queryByRole("button", { name: "刷新版本历史" })).toBeNull();
       fireEvent.click(button("更早版本"));
       await screen.findByText("第 3 页");
       expect(button("更早版本").hasAttribute("disabled")).toBe(true);
@@ -754,6 +849,7 @@ describe("document history pagination", () => {
     fireEvent.click(button("更早版本"));
     await screen.findByText("读取中断");
     expect(screen.queryByRole("region", { name: "历史版本" })).toBeNull();
+    expect(client.read).toHaveBeenCalledTimes(2);
     fireEvent.click(button("返回最新历史"));
 
     await screen.findByRole("button", { name: "版本 4 · 标题 4" });
@@ -763,7 +859,7 @@ describe("document history pagination", () => {
     expect(vi.mocked(client.history).mock.calls.map((call) => call[2])).toEqual(
       [undefined, "older_2", "older_1", undefined],
     );
-    expect(client.read).toHaveBeenCalledOnce();
+    expect(client.read).toHaveBeenCalledTimes(2);
     expect(client.save).not.toHaveBeenCalled();
   });
 

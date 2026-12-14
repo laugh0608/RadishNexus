@@ -96,6 +96,10 @@ export function DocumentPage({
   const [preview, setPreview] = useState<View | null>(null),
     [history, setHistory] = useState<HistoryPage | null>(null),
     [selected, setSelected] = useState<Revision | null>(null);
+  const historyHead =
+    history?.cursors.length === 1
+      ? history.page?.items[0]?.revision
+      : undefined;
   const [informationOpen, setInformationOpen] = useState(false);
   const [readOnlyReason, setReadOnlyReason] = useState("");
   const canWrite =
@@ -181,38 +185,53 @@ export function DocumentPage({
   useEffect(() => {
     baseRef.current = base;
   }, [base]);
-  const load = useCallback(() => {
-    const ticket = ++generation.current;
-    return Promise.resolve()
-      .then(() => client.read(workspaceID, documentID))
-      .then(
-        (next) => {
-          if (!mounted.current || ticket !== generation.current) return;
-          setView(next);
-          setFailure((previous) => (previous?.clearOnRead ? null : previous));
-          setDenied(false);
-          if (!next.capabilities.write_document) {
-            previewRequest.current?.abort();
-            draftChanged.current = false;
-            setEditing(false);
-            setPreview(null);
-            setPending(null);
-            setConflict(false);
-            setFailure(null);
-            setNotice("");
-          }
-          if (!draftChanged.current) {
-            setTitle(next.current.title);
-            setBody(next.current.body_markdown);
-            setBase(next.current.revision);
-          } else if (next.current.revision !== baseRef.current)
-            setConflict(true);
-        },
-        (e) => {
-          if (ticket === generation.current) fail(e, true);
-        },
-      );
-  }, [client, workspaceID, documentID, fail]);
+  const load = useCallback(
+    (minimumRevision = 0) => {
+      const ticket = ++generation.current;
+      return Promise.resolve()
+        .then(() => client.read(workspaceID, documentID))
+        .then(
+          (next) => {
+            if (!mounted.current || ticket !== generation.current) return false;
+            if (next.current.revision < minimumRevision) {
+              if (!next.capabilities.write_document) clearDocument();
+              fail(
+                new DocumentError(
+                  "当前正文版本落后，暂时无法对比。请重新读取正文后再试。",
+                ),
+                true,
+              );
+              return false;
+            }
+            setView(next);
+            setFailure((previous) => (previous?.clearOnRead ? null : previous));
+            setDenied(false);
+            if (!next.capabilities.write_document) {
+              previewRequest.current?.abort();
+              draftChanged.current = false;
+              setEditing(false);
+              setPreview(null);
+              setPending(null);
+              setConflict(false);
+              setFailure(null);
+              setNotice("");
+            }
+            if (!draftChanged.current) {
+              setTitle(next.current.title);
+              setBody(next.current.body_markdown);
+              setBase(next.current.revision);
+            } else if (next.current.revision !== baseRef.current)
+              setConflict(true);
+            return true;
+          },
+          (e) => {
+            if (ticket === generation.current) fail(e, true);
+            return false;
+          },
+        );
+    },
+    [client, workspaceID, documentID, clearDocument, fail],
+  );
   useEffect(() => {
     mounted.current = true;
     void load();
@@ -348,10 +367,15 @@ export function DocumentPage({
       const ticket = generation.current;
       setSelected(null);
       const result = await client.revision(workspaceID, documentID, n);
-      if (mounted.current && ticket === generation.current) {
-        setInformationOpen(false);
-        setSelected(result);
-      }
+      if (!mounted.current || ticket !== generation.current) return;
+      const minimum = Math.max(
+        n,
+        historyHead ?? 0,
+        view?.current.revision ?? 0,
+      );
+      if (!(await load(minimum)) || !mounted.current) return;
+      setInformationOpen(false);
+      setSelected(result);
     });
   const getPreview = () =>
     act("write", async () => {
@@ -662,6 +686,30 @@ export function DocumentPage({
                 </h2>
                 {history.page ? (
                   <>
+                    {historyHead !== undefined &&
+                      historyHead > view.current.revision && (
+                        <p className="document-help" role="status">
+                          历史中已有版本 {historyHead}，当前显示版本{" "}
+                          {view.current.revision}
+                          。选择版本对比时会重新读取正文。
+                        </p>
+                      )}
+                    {historyHead !== undefined &&
+                      historyHead < view.current.revision && (
+                        <div className="configuration-actions">
+                          <span role="status">
+                            正文已更新到版本 {view.current.revision}
+                            ，历史列表仍从版本 {historyHead} 开始。
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy || pending !== null}
+                            onClick={() => void loadHistory()}
+                          >
+                            刷新版本历史
+                          </button>
+                        </div>
+                      )}
                     <ol>
                       {history.page.items.map((item) => (
                         <li key={item.revision}>
