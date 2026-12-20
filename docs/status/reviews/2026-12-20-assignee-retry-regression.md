@@ -42,13 +42,15 @@ Repository 详情在刷新时先隐藏旧内容，但 401 Session 失效返回�
 
 随后审计同一类 401 分支，发现成员管理的预览失败、管理权交接的写入失败，以及项目配置详情的重读失败都可能在回调返回前继续显示上一轮受保护内容。`b77770e` 在回调前清除成员列表、候选、操作结果、管理权交接选择和配置对象，并为三条路径增加回归检查。未修改身份失效合同，也未改变成功、403 或 404 分支。
 
+继续检查 Ticket 负责人和 staging 登记的写入路径，发现 401 返回时仍会保留当前负责人、候选成员、目标环境和冻结的原请求。`f4b5ac0` 在会话失效回调前清空这些受保护状态，并增加负责人操作与 staging 登记回归。文档编辑页面已有冲突、读回延迟、回执重试和撤权清理覆盖，本轮未发现需要改变其合同的缺口。没有引入新的服务端协议或数据迁移。
+
 ## 实际验证
 
 - `TestProjectTicketDiscoveryPermissionsPaginationAndScale` 通过。
 - `./scripts/check-server-postgres.sh` 通过。最新夹具审计后的 `server/internal/goldenpath/postgres` 用时 281.121 秒，认证 PostgreSQL 包用时 104.509 秒。
 - `./scripts/check-server.sh` 通过。
-- `./scripts/check-web.sh` 通过，52 个文件、502 项测试、生产构建和 152 个锁定依赖检查通过。
-- `./scripts/check-repo.sh` 通过，878 个文件。
+- `./scripts/check-web.sh` 通过，52 个文件、504 项测试、生产构建和 152 个锁定依赖检查通过。
+- `./scripts/check-repo.sh` 通过，880 个文件。
 - `git diff --check` 通过。
 - `TestTicketAssignmentHTTPSBrowser` 通过，耗时约 1818 秒。fixture 完成标记包含 6 项双角色检查，最终负责人事件数量校验通过。
 
