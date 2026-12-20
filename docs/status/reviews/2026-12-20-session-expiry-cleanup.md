@@ -37,7 +37,17 @@
 - `./scripts/check-repo.sh` 通过，884 个文件检查通过。
 - `git diff --check` 通过。
 
-本批没有启动浏览器人工复核。两个隔离浏览器上下文的指派回执证据仍以[原回归记录](2026-12-20-assignee-retry-regression.md)为准，真人持续使用、独立操作者观察、完整 Golden Path 和真实外部交付链状态均未改变。
+## 双进程浏览器复核
+
+在项目自带 `run-authenticated-web-browser-fixture.sh` 创建的一次性 PostgreSQL、正式 Go HTTPS handler 和 production Web build 上，启动两个独立 Chrome 进程，分别使用 `http.contributor@example.test` 与 `http.decider@example.test`，两个视口均为 390 × 844。连接前用本次 Caddy root 与 leaf / intermediate 校验证书链，Chrome 仅固定本次服务证书的 SPKI 指纹，未修改系统信任。
+
+- 两个账号均从正式登录入口进入工作台，并能读取夹具 Channel 的同一条正式 Message。
+- contributor 在 Channel 填写草稿后删除本进程的 session Cookie，点击“发送到 Channel”，页面返回登录入口，旧 Message 和草稿均不再显示。
+- decider 进程在 contributor 失效后仍保持独立登录并继续读取 Message，证明 Cookie 和页面状态没有串联。
+- decider 在受限 Thread 填写 Proposed Decision 草稿后删除本进程的 session Cookie，提交后返回登录入口，旧 Thread 对象和草稿均不再显示。
+- 浏览器夹具 `TestAuthenticatedWebBrowserFixture` 通过，实际运行约 580 秒，结束后已写入 stop 文件并清理临时容器、volume 和状态文件。
+
+故意删除 session Cookie 后产生的 401 Console 记录属于预期失效探测。本轮未开展真人持续使用或独立操作者观察，完整 Golden Path 和真实外部交付链状态均未改变。
 
 ## 接续
 
