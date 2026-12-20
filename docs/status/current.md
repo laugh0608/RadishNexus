@@ -5,12 +5,13 @@
 - **继续沿正式 Web 入口处理实际阻断。** 优先级仍是越权展示、草稿丢失、重复写入或阻断主流程的真实故障；其余列表体验修正随对应页面改动一起处理。分页恢复专项已收尾，2026-12-20 已用两个独立 Chrome 进程完成 Session 失效状态清理复核。[Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
 - **沿用「我的工单」承接指派。** 合成成员可主动找待办、回查来源并结单，指派回执丢失后的交错重试已通过 PostgreSQL、Web 与双浏览器验证。暂不扩展提醒种类；若出现漏接、重复或过期待办，再按[指派行动项](../topics.md#assignment-attention)评审。[双角色工单交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
 - **保持收敛范围与独立停止线。** 若没有新的故障证据，不横向扩展提醒、通用 Timeline、完整聊天或生产容量；真人持续使用与独立操作者观察仍按原停止线单独判断。
-- **下一项路线图切片是 Initiative 合同冻结。** 已确认首片采用 Workspace owner 创建与管理、active Workspace 成员只读摘要。先沿 [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) 冻结权限、状态、幂等、关系和恢复边界，再实施 schema、Go、HTTP 与 Web，首片不带周期提醒或通用 Timeline。
+- **当前路线图切片是 Initiative 首片实现。** 已按 [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) 接通 schema、Go service/store、HTTP、Web 列表与详情、owner 创建/编辑/状态命令、Activity 与 PostgreSQL 备份恢复。`.nexus` 仍按现有 Project-scoped profile 明确排除 Workspace-scoped Initiative。正式 HTTPS fixture 验证尚未执行，继续保持证据边界。
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
+| 2026-12-20 | 按 ADR-0066 完成 Initiative 首片：active Workspace 成员列表/详情只读，owner 创建、元数据编辑与独立状态命令，revision / receipt / Audit / domain event / Outbox / Activity 投影，PostgreSQL 备份纳入主体与证据表；Web 自动化与 Go 分层测试通过，正式 HTTPS fixture 尚未执行 | [Initiative 首片实施与验证](reviews/2026-12-20-initiative-first-slice.md) |
 | 2026-12-20 | 按路线图完成 Workspace owner 责任 Team 目录 Web 切片：复用 `/teams` 正式分页契约，提供显式展开、分页、失败重试和 Session 清理；未扩大普通成员权限；本地提交 `cdd4468` | [Workspace owner 责任 Team 目录](reviews/2026-12-20-team-directory.md) |
 | 2026-12-20 | 补齐指派回执交错重试、Session 失效清理和已知 403 / 409 拒绝后的权限重读；随后修复 Channel Thread 取消与未知结果读回、Document CSRF 误判和 staging CSRF 表单丢失（双 Chrome 进程 HTTPS 复核通过；真人持续使用未验；当前本地提交截至 `1cf3127`） | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
 | 2026-12-14 | 消息工单分页恢复收尾；双合成成员完成讨论 → 决策 → 指派 → 文档修订 → 结单及替代后来源回查；文档保存/恢复与决策复核精确重试及撤权已验 | [当日提交与验收](reviews/2026-12-14-daily-closeout.md#提交回顾) · [验证范围与待观察项](reviews/2026-12-14-daily-closeout.md#验证范围与待观察项) |

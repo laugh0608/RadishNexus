@@ -34,6 +34,9 @@ type activityEventPayload struct {
 	RestoredFromRevision *int           `json:"restored_from_revision"`
 	Ticket               *entityref.Ref `json:"ticket"`
 	Status               string         `json:"status"`
+	Health               string         `json:"health"`
+	FromStatus           string         `json:"from_status"`
+	ToStatus             string         `json:"to_status"`
 	Evidence             *entityref.Ref `json:"evidence"`
 	Decision             *entityref.Ref `json:"decision"`
 	Component            *entityref.Ref `json:"component"`
@@ -76,7 +79,7 @@ func (store *Store) RebuildActivityProjection(ctx context.Context) (projected in
  FROM radishnexus.domain_events e LEFT JOIN radishnexus.context_import_history h ON h.workspace_id=e.workspace_id AND h.event_id=e.event_id
  WHERE COALESCE(h.original_type,e.event_type) IN (
  'decision.proposed','decision.accepted','decision.rejected','decision.superseded','decision.reviewed','ticket.created','ticket.status-changed','ticket.assignee-changed','ticket.priority-changed','ticket.due-date-changed','ticket.classification-changed','ticket-label.created','ticket-label.renamed','ticket-label.archived',
- 'ci-run.recorded','deployment.recorded','project.created','channel.created','component.created','environment.created','document.created','document.revised',
+ 'ci-run.recorded','deployment.recorded','project.created','channel.created','component.created','environment.created','initiative.created','initiative.updated','initiative.status-changed','document.created','document.revised',
  'repository.created','component.repository-linked','component.repository-unlinked','ticket.component-linked','ticket.component-unlinked','ticket.discussion-linked','ticket.discussion-unlinked','ticket.ci-run-linked','ticket.ci-run-unlinked')
  ORDER BY COALESCE(h.original_time,e.occurred_at),e.event_id
  `)
@@ -322,6 +325,17 @@ func projectActivityEvent(event activityEvent) (activityRecord, error) {
 			return activityRecord{}, fmt.Errorf("invalid Environment creation %s", event.eventID)
 		}
 		record.safeFacts = map[string]string{"status": payload.Status, "classification": payload.Classification}
+	case "initiative.created", "initiative.updated", "initiative.status-changed":
+		if event.target.Type != "initiative" || event.actorKind != "user" || event.actorID == nil || !validInitiativeActivityStatus(payload.Status) || payload.Revision < 1 {
+			return activityRecord{}, fmt.Errorf("invalid Initiative event %s", event.eventID)
+		}
+		record.safeFacts = map[string]string{"status": payload.Status, "health": payload.Health, "revision": strconv.Itoa(payload.Revision)}
+		if payload.FromStatus != "" {
+			record.safeFacts["from_status"] = payload.FromStatus
+		}
+		if payload.ToStatus != "" {
+			record.safeFacts["to_status"] = payload.ToStatus
+		}
 	case "document.created", "document.revised":
 		if event.target.Type != "document" || payload.Revision < 1 || event.actorKind != "user" || event.actorID == nil {
 			return activityRecord{}, fmt.Errorf("invalid Document event %s", event.eventID)
@@ -446,4 +460,8 @@ func isTerminalCIRunStatus(status string) bool {
 
 func isTerminalDeploymentStatus(status string) bool {
 	return status == "succeeded" || status == "failed" || status == "canceled"
+}
+
+func validInitiativeActivityStatus(status string) bool {
+	return status == goldenpath.InitiativeProposed || status == goldenpath.InitiativePlanned || status == goldenpath.InitiativeActive || status == goldenpath.InitiativeCompleted || status == goldenpath.InitiativeCanceled
 }

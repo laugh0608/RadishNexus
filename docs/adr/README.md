@@ -71,7 +71,7 @@ ADR 记录会长期影响多个模块、协作方式或安全边界的工程取�
 | [ADR-0063](0063-project-decision-status-filter.md) | 已接受 | 按状态浏览项目决策 |
 | [ADR-0064](0064-staging-environment-deployment-history.md) | 已接受 | 从 staging 环境分页查阅已有部署 |
 | [ADR-0065](0065-document-write-capabilities.md) | 已接受 | 工单与文档详情的文档写权限提示 |
-| [ADR-0066](0066-initiative-minimum-metadata-and-discovery.md) | 提议 | Initiative 最小元数据与 Workspace 发现 |
+| [ADR-0066](0066-initiative-minimum-metadata-and-discovery.md) | 已接受；首片已实施 | Initiative 最小元数据与 Workspace 发现 |
 
 ## 新建规则
 

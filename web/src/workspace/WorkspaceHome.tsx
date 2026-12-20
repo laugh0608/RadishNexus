@@ -16,6 +16,7 @@ import { myTicketsPath } from "./my-tickets-api";
 import { FoundationCreate } from "./ConfigurationPanel";
 import type { ConfigurationObject } from "./configuration-api";
 import { TeamDirectory } from "./TeamDirectory";
+import { initiativePath } from "../initiative/api";
 
 export function WorkspaceHome({
   session,
@@ -137,6 +138,7 @@ export function WorkspaceHome({
         ) : (
           <>
             <a href={myTicketsPath(workspaceID)}>我的工单</a>
+            <a href={initiativePath(workspaceID)}>Initiative</a>
             <ManagementPanel
               key={`membership:${workspaceID}`}
               scope={{

@@ -1,6 +1,6 @@
 # ADR-0066：Initiative 最小元数据与 Workspace 发现
 
-状态：提议
+状态：已接受；首片已实施，正式 HTTPS fixture 验证待补
 
 日期：2026-12-20
 
@@ -65,7 +65,7 @@ HTTP DTO 不返回数据库行、membership、receipt、事件、Outbox 或内�
 
 首片创建和读取不新增 Initiative 与 Project、Component、Ticket、Document 或 Decision 的关系写入口。后续关系统一使用 EntityLink，分别核对两端当前权限，不能复制对象 ID 数组，也不能从关系反推读取或写入资格。
 
-创建、编辑和状态变化应产生事务内 Audit、领域事件、Outbox 和可重建 Activity。备份、恢复和结构化上下文包在 schema 落地时必须明确纳入 Initiative 及其事件。首片不提供独立的 Initiative Timeline 页面，Activity 读取沿后续对象合同另行冻结。
+创建、编辑和状态变化应产生事务内 Audit、领域事件、Outbox 和可重建 Activity。首片使用 PostgreSQL 备份恢复纳入 `radishnexus.initiatives` 及其事件所需的关联记录。现有 `.nexus` 结构化上下文包仍是 Project-scoped profile，首片明确排除 Workspace-scoped Initiative，不伪造 Project 归属，也不声称便携包覆盖该对象。后续若扩展 profile，必须另立迁移与导入导出合同，并验证权限重算。首片不提供独立的 Initiative Timeline 页面，Activity 读取沿后续对象合同另行冻结。
 
 ## 替代方案
 
@@ -93,7 +93,7 @@ HTTP DTO 不返回数据库行、membership、receipt、事件、Outbox 或内�
 
 - 需要新增 schema、Go service/store、HTTP handler、Web API / 页面、备份恢复和分层回归。
 - 在 EntityLink 首片完成前，Initiative 只能作为独立阶段目标查看，不能从 Project 或 Component 反向发现。
-- ADR 仍为提议状态。实现前需复核状态命令、DTO 中责任 Team 的展示和上下文包版本策略。
+- ADR 仍为提议状态。实现前需复核状态命令和 DTO 中责任 Team 的展示。`.nexus` 上下文包的首片排除边界已冻结，后续扩展需单独变更版本策略。
 
 ## 迁移与验证
 
