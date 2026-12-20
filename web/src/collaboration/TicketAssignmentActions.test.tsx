@@ -112,6 +112,53 @@ describe("Ticket assignment actions", () => {
     expect(vi.mocked(api.set).mock.calls[1]![2]).toEqual(first);
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
+  it("keeps another member's intervening assignment after retrying the original receipt", async () => {
+    const api = client();
+    vi.mocked(api.set).mockRejectedValueOnce(new AuthRequestError("unknown"));
+    const current = {
+      ...assignment,
+      revision: 3,
+      assignee: {
+        id: "usr_other",
+        displayName: "成员乙",
+        eligible: true,
+        imported: false,
+      },
+    };
+    const onRefresh = vi.fn();
+    const view = render(<Harness client={api} onRefresh={onRefresh} />);
+    fireEvent.click(await screen.findByRole("button", { name: "由我负责" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认负责人" }));
+    await screen.findByText(/操作结果尚未确认/);
+    const original = vi.mocked(api.set).mock.calls[0]![2];
+
+    view.rerender(
+      <Harness
+        client={api}
+        ready={false}
+        versionKey=""
+        onRefresh={onRefresh}
+      />,
+    );
+    vi.mocked(api.read).mockResolvedValue(current);
+    view.rerender(
+      <Harness client={api} versionKey="intervening" onRefresh={onRefresh} />,
+    );
+    await screen.findByText("当前：成员乙");
+
+    vi.mocked(api.set).mockResolvedValueOnce({
+      revision: 2,
+      assigneeID: "usr_me",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "重试原负责人操作" }));
+    await waitFor(() => expect(api.set).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.set).mock.calls[1]![2]).toEqual(original);
+    expect(screen.getByText("当前：成员乙")).toBeTruthy();
+    expect(
+      await screen.findByText(/负责人操作已确认，下方以重新读取的当前结果为准/),
+    ).toBeTruthy();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
   it("clears old confirmation after conflict and permits choosing again", async () => {
     const api = client();
     vi.mocked(api.set).mockRejectedValueOnce(
