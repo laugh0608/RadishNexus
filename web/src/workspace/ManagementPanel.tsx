@@ -924,9 +924,12 @@ export function ManagementReceipts({
                             if (
                               e instanceof AuthRequestError &&
                               e.status === 401
-                            )
+                            ) {
+                              setResult(null);
+                              setError(null);
+                              setBusy(false);
                               onSessionExpired();
-                            else setError(message(e));
+                            } else setError(message(e));
                           },
                         )
                         .finally(() => {

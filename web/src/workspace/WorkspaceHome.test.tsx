@@ -140,6 +140,27 @@ describe("Workspace discovery", () => {
     expect(screen.queryByText("日常讨论")).toBeNull();
   });
 
+  it("clears project discovery before reporting an expired Session", async () => {
+    const expired = vi.fn();
+    const projects = vi
+      .fn()
+      .mockResolvedValueOnce(page([project]))
+      .mockRejectedValueOnce(new AuthRequestError("过期", { status: 401 }));
+    render(
+      <WorkspaceHome
+        session={session}
+        client={client({ projects })}
+        navigate={vi.fn()}
+        onSessionExpired={expired}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: project.title }));
+    fireEvent.click(screen.getByRole("button", { name: "刷新项目列表" }));
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("button", { name: project.title })).toBeNull();
+    expect(screen.queryByRole("link", { name: "查看项目工单" })).toBeNull();
+  });
+
   it("replaces pages and re-fetches previous pages instead of keeping old results", async () => {
     const projects = vi
       .fn()

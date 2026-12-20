@@ -52,6 +52,9 @@ export function useAction(
         ),
       );
       if (error instanceof AuthRequestError && error.status === 401) {
+        retry.current = null;
+        setUncertain(false);
+        setMessage(null);
         onSessionExpired();
         return;
       }
@@ -123,6 +126,7 @@ export function usePage<
       (error) => {
         if (controller.signal.aborted) return;
         if (error instanceof AuthRequestError && error.status === 401) {
+          setState({});
           onSessionExpired();
           return;
         }

@@ -107,6 +107,110 @@ it("prevents duplicate submissions and routes current permission failures to sco
   expect(props.onUnavailable).toHaveBeenCalledOnce();
   expect(props.onChanged).not.toHaveBeenCalled();
 });
+it("clears a configuration page before reporting an expired Session", async () => {
+  const c = client();
+  const expired = vi.fn();
+  c.list
+    .mockResolvedValueOnce({ items: [], nextCursor: null })
+    .mockResolvedValueOnce({ items: [environment], nextCursor: null })
+    .mockRejectedValueOnce(new AuthRequestError("会话已失效", { status: 401 }));
+  render(
+    <DeliveryConfigurationPanel
+      workspaceID="wrk_main"
+      workspaceName="Main"
+      userID="usr_owner"
+      isOwner={false}
+      client={c}
+      onSessionExpired={expired}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "组件、环境与代码库" }));
+  fireEvent.change(screen.getByLabelText("交付配置类型"), {
+    target: { value: "environment" },
+  });
+  await screen.findByRole("link", { name: "Stage · stage" });
+  fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+  await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("link", { name: "Stage · stage" })).toBeNull();
+});
+it("clears authorization details before reporting an expired Session", async () => {
+  const c = client();
+  const expired = vi.fn();
+  c.authorization
+    .mockResolvedValueOnce({
+      id: "usr_owner",
+      name: "Owner",
+      eligible: true,
+      authorization: null,
+    })
+    .mockRejectedValueOnce(new AuthRequestError("会话已失效", { status: 401 }));
+  render(
+    <EnvironmentAuthorizationEditor
+      workspaceID="wrk_main"
+      workspaceName="Main"
+      environment={environment}
+      userID="usr_owner"
+      currentUserID="usr_owner"
+      client={c}
+      onChanged={vi.fn()}
+      onSessionExpired={expired}
+      onUnavailable={vi.fn()}
+    />,
+  );
+  await screen.findByText("Owner · usr_owner · 你本人");
+  fireEvent.focus(window);
+  await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+  expect(screen.queryByText("Owner · usr_owner · 你本人")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+it("drops an authorization request before reporting an expired Session", async () => {
+  const c = client();
+  const expired = vi.fn();
+  c.changeAuthorization.mockRejectedValueOnce(
+    new AuthRequestError("会话已失效", { status: 401 }),
+  );
+  render(
+    <EnvironmentAuthorizationEditor
+      workspaceID="wrk_main"
+      workspaceName="Main"
+      environment={environment}
+      userID="usr_owner"
+      currentUserID="usr_owner"
+      client={c}
+      onChanged={vi.fn()}
+      onSessionExpired={expired}
+      onUnavailable={vi.fn()}
+    />,
+  );
+  await screen.findByRole("checkbox");
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "授予记录权" }));
+  await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+  expect(screen.queryByText("Owner · usr_owner · 你本人")).toBeNull();
+  expect(screen.queryByRole("button", { name: "按原请求重试" })).toBeNull();
+});
+it("clears an environment detail before reporting an expired Session", async () => {
+  const c = client();
+  const expired = vi.fn();
+  c.read
+    .mockResolvedValueOnce(environment)
+    .mockRejectedValueOnce(new AuthRequestError("会话已失效", { status: 401 }));
+  render(
+    <StagingEnvironmentPage
+      workspaceID="wrk_main"
+      workspaceName="Main"
+      userID="usr_owner"
+      isOwner
+      environmentID={environment.id}
+      client={c}
+      onSessionExpired={expired}
+    />,
+  );
+  await screen.findByRole("heading", { name: "Stage" });
+  fireEvent.focus(window);
+  await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("heading", { name: "Stage" })).toBeNull();
+});
 it("cleans an archived environment grant and retains the exact observed generation", async () => {
   const c = client();
   const observed = { id: "dpa_second", status: "active" };
