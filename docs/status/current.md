@@ -10,7 +10,7 @@
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
-| 2026-12-20 | 补齐指派回执交错重试回归、统一 7 处 PostgreSQL Session 时钟夹具，并横向收口共享分页、项目发现、我的工单、交付详情、环境授权、Channel、Collaboration 与 CI Run 在 401 失效前的受保护状态清理；随后补齐已知 403 / 409 拒绝后的权限重读、草稿保留与新 operation ID（双 Chrome 进程 HTTPS 复核通过；真人持续使用未验；当前本地提交截至 `d037b61`） | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
+| 2026-12-20 | 补齐指派回执交错重试、Session 失效清理和已知 403 / 409 拒绝后的权限重读；随后修复 Channel Thread 取消与未知结果读回、Document CSRF 误判和 staging CSRF 表单丢失（双 Chrome 进程 HTTPS 复核通过；真人持续使用未验；当前本地提交截至 `1cf3127`） | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
 | 2026-12-14 | 消息工单分页恢复收尾；双合成成员完成讨论 → 决策 → 指派 → 文档修订 → 结单及替代后来源回查；文档保存/恢复与决策复核精确重试及撤权已验 | [当日提交与验收](reviews/2026-12-14-daily-closeout.md#提交回顾) · [验证范围与待观察项](reviews/2026-12-14-daily-closeout.md#验证范围与待观察项) |
 | 2026-12-10 | 工作台、协作关系、工单 Activity、候选与标签管理、文档列表与历史补齐失败页恢复入口；详情按路由分包，主 JS 降至 476.69 kB | [当日提交与技术验收](reviews/2026-12-10-daily-closeout.md#提交回顾) · [分页与分包验收](reviews/2026-12-10-daily-closeout.md#验证范围) |
 | 2026-12-09 | 组件/代码库/工单/staging 详情列表与执行讨论选择器补齐重试恢复；staging 登记来源失权清除与未知结果精确重试已验 | [当日提交与验收](reviews/2026-12-09-daily-closeout.md) |
