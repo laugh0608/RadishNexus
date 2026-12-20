@@ -18,7 +18,7 @@
 12. [架构决策记录](adr/README.md)：解释长期工程与治理取舍及其后果。
 13. [开发指南](development/README.md)：说明跨语言工程、测试、安全和兼容性标准。
 14. [视觉方向与页面参考](design/visual-direction.md)：Radish 家族视觉来源、页面参考与[本机 Penpot 评审留档及恢复](design/visual-direction.md#penpot-评审留档与恢复)。
-15. [工作台与 Document 代表页设计](design/workbench-v1.md)：Pen 原生设计源、桌面 / 手机预览、状态映射及静态检查边界。
+15. [工作台与 Document 代表页设计](design/workbench-v1.md)：首轮归档设计参考（Pencil 已停用）、桌面 / 手机预览、状态映射及静态检查边界。
 
 客户端连接方向见[官方客户端与实例连接规划](architecture/client-server-connection-plan.md)及 [ADR-0036](adr/0036-official-client-instance-connection.md)：同一官方安装包运行时支持官方端点或用户自部署后端，无需重新编译，Web 保持各实例同源交付。
 
@@ -40,7 +40,7 @@
 - 当前推进焦点只写在 `status/current.md`，其他文档不重复维护易过期进度。
 - 已结束批次与状态快照归入 `status/history/`，结构性审阅证据归入 `status/reviews/`；标明日期、代码基线、验证范围和历史性质，不作为当前推进或授权依据。
 - 根 `LICENSE` 是当前核心内容许可条款的优先真相源；许可策略文档不能替代正式许可证或单独书面授权。
-- 根 [AGENTS.md](../AGENTS.md) 与 [CLAUDE.md](../CLAUDE.md) 是逐字一致的执行入口；详细理由仍以治理专题和 ADR 为准。
+- 根 [AGENTS.md](../AGENTS.md) 是唯一启动执行入口，[CLAUDE.md](../CLAUDE.md) 为标准三行指针入口；详细理由仍以治理专题和 ADR 为准。
 
 结构化迁移首片见 [ADR-0044](adr/0044-portable-project-context-package.md) 与[上下文迁移手册](../deploy/context-package.md)，其单 Project 范围不等于整个 Workspace 或研发上下文迁移。
 
@@ -51,6 +51,7 @@
 - [架构与进度图](architecture/architecture-map.html)可在本地浏览器离线打开，按模块查找归属、上下游、阶段和验收依据。[同步规则](governance/documentation-governance.md#architecture-map)
 - [当前状态](status/current.md)：能力成熟度、已确认缺口、近期顺序和停止线。
 - [Web 协作闭环有限检查点](golden-path.md#finite-web-closeout)：本批范围、技术出口和独立使用判断，与完整 Golden Path 分开验收。
+- [2026-12-20 Session 失效状态清理](status/reviews/2026-12-20-session-expiry-cleanup.md)记录共享分页、项目发现、我的工单、交付详情、环境授权、Channel、Collaboration 与 CI Run 在 401 失效前的受保护状态清理及双进程 Chrome 复核。
 - [2026-12-14 提交回顾与文档收尾](status/reviews/2026-12-14-daily-closeout.md)汇总 PR #16 合并、消息工单恢复、双角色交接、文档版本与决策复核，按提交关联九份验收记录。
 - [2026-12-10 提交回顾与文档收尾](status/reviews/2026-12-10-daily-closeout.md)汇总 Web 分页与权限恢复、详情分包、架构图复核和下一步。
 - [2026-11-15 提交回顾与文档收尾](status/reviews/2026-11-15-daily-closeout.md)汇总候选证据、ADR-0053 至 ADR-0058 的交付及 schema 030 文档核对。

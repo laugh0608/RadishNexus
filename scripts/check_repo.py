@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 MAX_PATH_LENGTH = 180
 MAX_FILE_BYTES = 10 * 1024 * 1024
 ARCHITECTURE_MAP = sync_architecture_map.MAP
+CLAUDE_POINTER = "# Claude Code Entry\n\nSee @AGENTS.md\n"
 
 REQUIRED_FILES = (
     ".editorconfig",
@@ -314,10 +315,9 @@ def check_markdown(files: list[Path], errors: list[str]) -> None:
 
 
 def check_agent_mirrors(errors: list[str]) -> None:
-    agents = REPO_ROOT / "AGENTS.md"
     claude = REPO_ROOT / "CLAUDE.md"
-    if agents.is_file() and claude.is_file() and agents.read_bytes() != claude.read_bytes():
-        errors.append("AGENTS.md 与 CLAUDE.md 必须逐字节一致")
+    if claude.is_file() and claude.read_bytes() != CLAUDE_POINTER.encode("utf-8"):
+        errors.append("CLAUDE.md 必须严格等于指向 AGENTS.md 的标准三行指针模板")
 
 
 class ArchitectureMapHTML(HTMLParser):

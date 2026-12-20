@@ -171,5 +171,23 @@ class RepositoryFilesTests(unittest.TestCase):
                 self.assertEqual([Path("present.md")], check_repo.repository_files())
 
 
+class AgentPointerTests(unittest.TestCase):
+    def test_accepts_standard_claude_pointer_and_rejects_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_directory:
+            root = Path(temp_directory)
+            (root / "CLAUDE.md").write_text(check_repo.CLAUDE_POINTER, encoding="utf-8")
+            with mock.patch.object(check_repo, "REPO_ROOT", root):
+                errors: list[str] = []
+                check_repo.check_agent_mirrors(errors)
+                self.assertEqual([], errors)
+
+                (root / "CLAUDE.md").write_text("diverged\n", encoding="utf-8")
+                check_repo.check_agent_mirrors(errors)
+                self.assertEqual(
+                    ["CLAUDE.md 必须严格等于指向 AGENTS.md 的标准三行指针模板"],
+                    errors,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
