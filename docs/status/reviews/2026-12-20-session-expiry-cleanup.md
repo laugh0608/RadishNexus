@@ -22,7 +22,7 @@
 
 在完成 Session 失效清理后，继续审计正式 Web 入口的已知拒绝路径，发现 Thread 提交 Proposed Decision 收到 403 或 409 时只显示错误，仍保留旧 pending operation。频道讨论和 Project Thread 选择器在读取收到 403 时也没有统一沿现有不可用状态清理。
 
-本地提交 `d037b61` 已完成以下修复。
+本地提交 `d037b61` 已完成以下修复。后续的路线图切片提交见 Team 目录和 Initiative 首片记录，不能把本节的故障驱动提交当作当日最终提交指针。
 
 - Proposed Decision 的 403 / 409 会清理旧 pending operation，保留问题草稿，重读当前 Thread 和权限。再次提交会生成新的 operation ID。
 - Channel Threads 和 Project Thread Picker 的 403 会沿已有 404 不可用路径清理选择状态。

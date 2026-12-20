@@ -41,4 +41,4 @@ Web 58 个测试文件、537 个测试通过。格式检查、lint、生产构�
 - `8f411fb feat(initiative): 实现 Workspace 首片纵向切片`
 - `7e9cc3b fix(web): 分离 Initiative 状态命令`
 
-当前 `dev` 相对 `origin/dev` ahead 33。提交只存在本地，未推送。
+这些提交只存在本地，未推送。当前分支 ahead 数属于会随后续文档提交变化的工作区状态，不在本记录中固定。
