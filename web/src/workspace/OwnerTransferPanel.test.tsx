@@ -254,6 +254,25 @@ it("shows reauthentication and clears management data after loss of owner role",
   expect(screen.queryByText("Same Name · usr_member")).toBeNull();
   expect(c.transfer).not.toHaveBeenCalled();
 });
+it("clears transfer candidates before reporting an expired session", async () => {
+  const c = client();
+  c.transfer.mockRejectedValueOnce(
+    new AuthRequestError("会话已失效", { status: 401 }),
+  );
+  const p = props(c);
+  render(<OwnerTransferPanel {...p} />);
+  await open();
+  fireEvent.change(screen.getByLabelText("接收管理权的成员"), {
+    target: { value: member.id },
+  });
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "确认交接管理权" }));
+  await waitFor(() => expect(p.onSessionExpired).toHaveBeenCalledOnce());
+  expect(
+    screen.queryByRole("option", { name: "Same Name · usr_member" }),
+  ).toBeNull();
+  expect(screen.queryByLabelText("接收管理权的成员")).toBeNull();
+});
 it("does not retain an operation across account-key remount and ignores late unmounted reads", async () => {
   const c = client();
   const p = props(c);

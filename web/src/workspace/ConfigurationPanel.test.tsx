@@ -119,3 +119,24 @@ it("clears member data when a refreshed configuration is no longer accessible", 
   await screen.findByText("项目已不可访问");
   expect(screen.queryByText("Member")).toBeNull();
 });
+it("clears protected configuration before reporting an expired session", async () => {
+  const expired = vi.fn();
+  vi.spyOn(api, "read")
+    .mockResolvedValueOnce(project)
+    .mockRejectedValueOnce(new AuthRequestError("会话已失效", { status: 401 }));
+  render(
+    <ConfigurationLauncher
+      workspaceID="wrk_main"
+      userID="usr_owner"
+      kind="project"
+      id="prj_created"
+      onSessionExpired={expired}
+      navigate={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "项目配置" }));
+  await screen.findByRole("heading", { name: "Project" });
+  fireEvent.click(screen.getByRole("button", { name: "刷新配置" }));
+  await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("heading", { name: "Project" })).toBeNull();
+});
