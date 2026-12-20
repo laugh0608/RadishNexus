@@ -1,6 +1,6 @@
 # 指派回执交错重试回归
 
-2026-12-20，沿 `docs/status/current.md` 的双角色交接顺位，补齐指派回执丢失后另一名成员改派或清空负责人的回归。提交 `e49d796` 覆盖 PostgreSQL 真实命令与投影，提交 `c1add1b` 覆盖 Web 指派操作状态。随后提交 `53607b7` 将其余 6 处 PostgreSQL HTTP 集成夹具的 Session 时间统一到数据库时钟，并以 `f0a8aa2` 修复 Repository 详情在 401 重验证时残留旧字段的问题。前 3 笔为测试与测试夹具修正，最后一笔为 Web 状态清理和回归测试，没有迁移、公共协议或依赖变更。
+2026-12-20，沿 `docs/status/current.md` 的双角色交接顺位，补齐指派回执丢失后另一名成员改派或清空负责人的回归。提交 `e49d796` 覆盖 PostgreSQL 真实命令与投影，提交 `c1add1b` 覆盖 Web 指派操作状态。随后提交 `53607b7` 将其余 6 处 PostgreSQL HTTP 集成夹具的 Session 时间统一到数据库时钟，并以 `f0a8aa2` 修复 Repository 详情在 401 重验证时残留旧字段的问题。`b77770e` 再收口成员管理、管理权交接和项目配置详情的 401 旧状态残留。以上均为测试、测试夹具或 Web 状态清理，没有迁移、公共协议或依赖变更。
 
 ## PostgreSQL 交错场景
 
@@ -40,12 +40,14 @@
 
 Repository 详情在刷新时先隐藏旧内容，但 401 Session 失效返回后仍把旧对象保留在组件状态和 DOM 中，直到外层会话清理完成。`f0a8aa2` 在调用会话失效回调前把详情状态置空，并增加回归检查名称与外部仓库地址均已移除。该修复只改变前端内存清理，不改变会话失效合同或路由行为。
 
+随后审计同一类 401 分支，发现成员管理的预览失败、管理权交接的写入失败，以及项目配置详情的重读失败都可能在回调返回前继续显示上一轮受保护内容。`b77770e` 在回调前清除成员列表、候选、操作结果、管理权交接选择和配置对象，并为三条路径增加回归检查。未修改身份失效合同，也未改变成功、403 或 404 分支。
+
 ## 实际验证
 
 - `TestProjectTicketDiscoveryPermissionsPaginationAndScale` 通过。
 - `./scripts/check-server-postgres.sh` 通过。最新夹具审计后的 `server/internal/goldenpath/postgres` 用时 281.121 秒，认证 PostgreSQL 包用时 104.509 秒。
 - `./scripts/check-server.sh` 通过。
-- `./scripts/check-web.sh` 通过，52 个文件、499 项测试、生产构建和 152 个锁定依赖检查通过。
+- `./scripts/check-web.sh` 通过，52 个文件、502 项测试、生产构建和 152 个锁定依赖检查通过。
 - `./scripts/check-repo.sh` 通过，878 个文件。
 - `git diff --check` 通过。
 - `TestTicketAssignmentHTTPSBrowser` 通过，耗时约 1818 秒。fixture 完成标记包含 6 项双角色检查，最终负责人事件数量校验通过。
