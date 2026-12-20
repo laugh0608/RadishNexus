@@ -211,19 +211,21 @@ export function InitiativeForm({
           onChange={(e) => setOwnerTeamID(e.target.value)}
         />
       </label>
-      <label>
-        <span>状态</span>
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value as InitiativeStatus)}
-        >
-          {Object.entries(initiativeStatusLabels).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
+      {initial ? null : (
+        <label>
+          <span>状态</span>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value as InitiativeStatus)}
+          >
+            {Object.entries(initiativeStatusLabels).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         <span>健康度</span>
         <select
@@ -285,6 +287,85 @@ export function InitiativeForm({
     </form>
   );
 }
+
+const initiativeStatusTransitions: Record<
+  InitiativeStatus,
+  InitiativeStatus[]
+> = {
+  proposed: ["planned", "active", "canceled"],
+  planned: ["active", "completed", "canceled"],
+  active: ["completed", "canceled"],
+  completed: [],
+  canceled: [],
+};
+
+export function InitiativeStatusForm({
+  workspaceID,
+  initiativeID,
+  revision,
+  currentStatus,
+  onSessionExpired,
+  onSaved,
+}: {
+  workspaceID: string;
+  initiativeID: string;
+  revision: number;
+  currentStatus: InitiativeStatus;
+  onSessionExpired: () => void;
+  onSaved: (initiative: Initiative) => void;
+}) {
+  const options = initiativeStatusTransitions[currentStatus];
+  const [status, setStatus] = useState<InitiativeStatus>(
+    options[0] ?? currentStatus,
+  );
+  const action = useAction(onSessionExpired);
+  if (options.length === 0) return <p>当前状态为终态，不能继续流转。</p>;
+  return (
+    <form
+      className="configuration-form initiative-status-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void action.run(
+          "initiative.status",
+          { base_revision: revision, status },
+          (body) =>
+            initiativeClient.status(
+              workspaceID,
+              initiativeID,
+              revision,
+              body.status as InitiativeStatus,
+              body.client_operation_id as string,
+            ),
+          onSaved,
+        );
+      }}
+    >
+      <h2>状态流转</h2>
+      <label>
+        <span>下一状态</span>
+        <select
+          value={status}
+          onChange={(event) =>
+            setStatus(event.target.value as InitiativeStatus)
+          }
+        >
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {initiativeStatusLabels[option]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {action.message ? (
+        <p role={action.uncertain ? "alert" : "status"}>{action.message}</p>
+      ) : null}
+      <button className="secondary-button" disabled={action.busy} type="submit">
+        {action.busy ? "正在流转…" : "提交状态流转"}
+      </button>
+    </form>
+  );
+}
+
 function toLocalInput(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return "";

@@ -8,7 +8,7 @@ import {
   initiativeStatusLabels,
   type Initiative,
 } from "./api";
-import { InitiativeForm } from "./InitiativeListPage";
+import { InitiativeForm, InitiativeStatusForm } from "./InitiativeListPage";
 
 export function InitiativePage({
   workspaceID,
@@ -112,13 +112,23 @@ export function InitiativePage({
         <dd>{initiative.completedAt ?? "未完成"}</dd>
       </dl>
       {initiative.canManage ? (
-        <InitiativeForm
-          workspaceID={workspaceID}
-          onSessionExpired={onSessionExpired}
-          initial={initiative}
-          revision={initiative.revision}
-          onSaved={() => setRevision((v) => v + 1)}
-        />
+        <>
+          <InitiativeStatusForm
+            workspaceID={workspaceID}
+            initiativeID={initiative.id}
+            revision={initiative.revision ?? 0}
+            currentStatus={initiative.status}
+            onSessionExpired={onSessionExpired}
+            onSaved={() => setRevision((v) => v + 1)}
+          />
+          <InitiativeForm
+            workspaceID={workspaceID}
+            onSessionExpired={onSessionExpired}
+            initial={initiative}
+            revision={initiative.revision}
+            onSaved={() => setRevision((v) => v + 1)}
+          />
+        </>
       ) : null}
     </main>
   );
