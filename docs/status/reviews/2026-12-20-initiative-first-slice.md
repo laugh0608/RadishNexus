@@ -35,3 +35,10 @@ Web 58 个测试文件、537 个测试通过。格式检查、lint、生产构�
 - 本轮没有启动长驻服务，也没有在正式 HTTPS fixture 上执行 owner 与 active member 的真实浏览器入口验证。自动化测试和构建结果不能替代该项验证。
 - 没有增加关系写入、提醒、Attention Item、独立 Initiative Timeline、评论、附件或多人协作。
 - 未 push、创建 PR、合入或部署。
+
+## 本地提交
+
+- `8f411fb feat(initiative): 实现 Workspace 首片纵向切片`
+- `7e9cc3b fix(web): 分离 Initiative 状态命令`
+
+当前 `dev` 相对 `origin/dev` ahead 33。提交只存在本地，未推送。
