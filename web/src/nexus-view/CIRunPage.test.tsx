@@ -118,13 +118,13 @@ describe("CI Run reverse trace", () => {
     status: "succeeded" as const,
     completedAt: "2026-12-06T00:00:00Z",
   };
-  function open() {
+  function open(onSessionExpired = noop) {
     return render(
       <CIRunPage
         workspaceID="wrk_main"
         ciRunID="cir_build"
         load={async () => data}
-        onSessionExpired={noop}
+        onSessionExpired={onSessionExpired}
       />,
     );
   }
@@ -215,7 +215,7 @@ describe("CI Run reverse trace", () => {
     ]);
   });
 
-  it.each([403, 404])(
+  it.each([401, 403, 404])(
     "clears the whole detail if a trace retry loses CI Run access (%i)",
     async (status) => {
       const offline = new AuthRequestError("暂时不可用", { status: 503 });
@@ -234,7 +234,8 @@ describe("CI Run reverse trace", () => {
         });
       const failed = status === 403 ? tickets : deployments;
       failed.mockRejectedValueOnce(offline).mockRejectedValueOnce(denied);
-      open();
+      const expired = vi.fn();
+      open(expired);
       await screen.findByRole("link", {
         name:
           status === 403
@@ -255,6 +256,7 @@ describe("CI Run reverse trace", () => {
       expect(
         screen.queryByRole("button", { name: "记录 staging 部署结果" }),
       ).toBeNull();
+      expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
     },
   );
 
