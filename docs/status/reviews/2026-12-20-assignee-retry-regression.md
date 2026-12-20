@@ -1,6 +1,6 @@
 # 指派回执交错重试回归
 
-2026-12-20，沿 `docs/status/current.md` 的双角色交接顺位，补齐指派回执丢失后另一名成员改派或清空负责人的回归。提交 `e49d796` 覆盖 PostgreSQL 真实命令与投影，提交 `c1add1b` 覆盖 Web 指派操作状态。两处均为测试与测试夹具修正，没有生产服务、迁移、公共协议或依赖变更。
+2026-12-20，沿 `docs/status/current.md` 的双角色交接顺位，补齐指派回执丢失后另一名成员改派或清空负责人的回归。提交 `e49d796` 覆盖 PostgreSQL 真实命令与投影，提交 `c1add1b` 覆盖 Web 指派操作状态。随后提交 `53607b7` 将其余 6 处 PostgreSQL HTTP 集成夹具的 Session 时间统一到数据库时钟。全部变更均为测试与测试夹具修正，没有生产服务、迁移、公共协议或依赖变更。
 
 ## PostgreSQL 交错场景
 
@@ -32,10 +32,14 @@
 
 上述流程写入完成标记后，`TestTicketAssignmentHTTPSBrowser` 通过，Go fixture 继续核对负责人变更事件数量并清理临时服务、浏览器和数据库。前序浏览器探测曾产生若干本地 TLS unknown-certificate 日志以及登录前预期的 401 Session 探测，最终两个 context 均通过 `ignoreHTTPSErrors` 访问回环 HTTPS，未改变系统信任。
 
+## Session 夹具时钟审计
+
+目标测试修复后，审计了其余 PostgreSQL HTTP 集成夹具中直接调用宿主机 `time.Now()` 创建 Session 的位置。发现 6 处夹具仍可能在后续成员生命周期场景中受到宿主机与数据库的毫秒偏差影响，新增共享 `postgresClockNow` 测试 helper，并将 discovery、Component、staging、我的工单、消息和 Deployment 夹具改为读取 PostgreSQL `clock_timestamp()`。这只收紧测试时序，不改变生产认证、Session 失效或成员权限语义。
+
 ## 实际验证
 
 - `TestProjectTicketDiscoveryPermissionsPaginationAndScale` 通过。
-- `./scripts/check-server-postgres.sh` 通过。`server/internal/goldenpath/postgres` 用时约 262 秒，认证 PostgreSQL 包约 97 秒。
+- `./scripts/check-server-postgres.sh` 通过。最新夹具审计后的 `server/internal/goldenpath/postgres` 用时 281.121 秒，认证 PostgreSQL 包用时 104.509 秒。
 - `./scripts/check-server.sh` 通过。
 - `./scripts/check-web.sh` 通过，52 个文件、498 项测试、生产构建和 152 个锁定依赖检查通过。
 - `./scripts/check-repo.sh` 通过，878 个文件。
