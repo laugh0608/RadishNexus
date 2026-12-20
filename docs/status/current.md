@@ -10,6 +10,7 @@
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
+| 2026-12-20 | 按路线图完成 Workspace owner 责任 Team 目录 Web 切片：复用 `/teams` 正式分页契约，提供显式展开、分页、失败重试和 Session 清理；未扩大普通成员权限（当前本地工作区尚未提交） | [Workspace owner 责任 Team 目录](reviews/2026-12-20-team-directory.md) |
 | 2026-12-20 | 补齐指派回执交错重试、Session 失效清理和已知 403 / 409 拒绝后的权限重读；随后修复 Channel Thread 取消与未知结果读回、Document CSRF 误判和 staging CSRF 表单丢失（双 Chrome 进程 HTTPS 复核通过；真人持续使用未验；当前本地提交截至 `1cf3127`） | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
 | 2026-12-14 | 消息工单分页恢复收尾；双合成成员完成讨论 → 决策 → 指派 → 文档修订 → 结单及替代后来源回查；文档保存/恢复与决策复核精确重试及撤权已验 | [当日提交与验收](reviews/2026-12-14-daily-closeout.md#提交回顾) · [验证范围与待观察项](reviews/2026-12-14-daily-closeout.md#验证范围与待观察项) |
 | 2026-12-10 | 工作台、协作关系、工单 Activity、候选与标签管理、文档列表与历史补齐失败页恢复入口；详情按路由分包，主 JS 降至 476.69 kB | [当日提交与技术验收](reviews/2026-12-10-daily-closeout.md#提交回顾) · [分页与分包验收](reviews/2026-12-10-daily-closeout.md#验证范围) |

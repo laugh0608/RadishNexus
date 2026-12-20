@@ -15,6 +15,7 @@ import { ProjectBrowser } from "./ProjectBrowser";
 import { myTicketsPath } from "./my-tickets-api";
 import { FoundationCreate } from "./ConfigurationPanel";
 import type { ConfigurationObject } from "./configuration-api";
+import { TeamDirectory } from "./TeamDirectory";
 
 export function WorkspaceHome({
   session,
@@ -186,6 +187,15 @@ export function WorkspaceHome({
               }
               onSessionExpired={onSessionExpired}
             />
+            {session.workspaces.find(
+              (workspace) => workspace.id === workspaceID,
+            )?.role === "owner" ? (
+              <TeamDirectory
+                key={`teams:${workspaceID}`}
+                workspaceID={workspaceID}
+                onSessionExpired={onSessionExpired}
+              />
+            ) : null}
             <ProjectBrowser
               key={`${workspaceID}:${createdProject?.generation ?? 0}`}
               workspaceID={workspaceID}
