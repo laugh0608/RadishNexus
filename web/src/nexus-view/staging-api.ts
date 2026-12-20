@@ -111,8 +111,9 @@ async function request(
   if (input) {
     const csrf = csrfTokenFromCookie(document.cookie);
     if (!csrf)
-      throw new AuthRequestError("会话校验不可用，请重新登录。", {
-        status: 401,
+      throw new AuthRequestError("安全校验失败，请刷新页面后重试。", {
+        code: "csrf_failed",
+        status: 403,
       });
     headers["Content-Type"] = "application/json";
     headers["X-CSRF-Token"] = csrf;
@@ -135,21 +136,37 @@ async function request(
         : "无法读取可选环境，请重试。",
     );
   }
-  if (!response.ok)
+  if (!response.ok) {
+    let code: string | undefined;
+    if (response.status === 403) {
+      const payload = await response.json().catch(() => null);
+      const value =
+        payload && typeof payload === "object" && !Array.isArray(payload)
+          ? (payload as { error?: unknown }).error
+          : undefined;
+      const candidate =
+        value && typeof value === "object" && !Array.isArray(value)
+          ? (value as { code?: unknown }).code
+          : undefined;
+      code = typeof candidate === "string" ? candidate : undefined;
+    }
     throw new AuthRequestError(
       response.status === 401
         ? "会话已失效，请重新登录。"
-        : response.status === 403
-          ? "当前没有记录该环境的权限，或会话校验失败。"
-          : response.status === 404
-            ? "构建或环境不可用。"
-            : response.status === 409
-              ? "记录冲突：该构建可能已有环境记录，或当前目标状态不允许记录。"
-              : response.status === 400
-                ? "记录内容无效，请检查确认信息与时间。"
-                : "未能确认记录结果，请重试。",
-      { status: response.status },
+        : code === "csrf_failed"
+          ? "安全校验失败，请刷新页面后重试。"
+          : response.status === 403
+            ? "当前没有记录该环境的权限。"
+            : response.status === 404
+              ? "构建或环境不可用。"
+              : response.status === 409
+                ? "记录冲突：该构建可能已有环境记录，或当前目标状态不允许记录。"
+                : response.status === 400
+                  ? "记录内容无效，请检查确认信息与时间。"
+                  : "未能确认记录结果，请重试。",
+      { code, status: response.status },
     );
+  }
   if (
     !response.headers
       .get("Content-Type")

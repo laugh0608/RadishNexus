@@ -160,6 +160,35 @@ describe("staging recording", () => {
       );
     },
   );
+  it("keeps the staging form after a CSRF-rejected first submission", async () => {
+    const c = client();
+    c.record.mockRejectedValueOnce(
+      new AuthRequestError("安全校验失败，请刷新页面后重试。", {
+        code: "csrf_failed",
+        status: 403,
+      }),
+    );
+    setup(c);
+    await fill();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "确认记录" }));
+
+    await screen.findByText("安全校验失败，请刷新页面后重试。");
+    expect(screen.getByLabelText<HTMLSelectElement>("目标环境").value).toBe(
+      "env_stage",
+    );
+    expect(screen.getByLabelText<HTMLSelectElement>("部署结果").value).toBe(
+      "failed",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("完成时间").value).toBe(
+      "2026-01-01T12:00",
+    );
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(
+      false,
+    );
+    expect(screen.queryByRole("button", { name: "重试原请求" })).toBeNull();
+    expect(c.record).toHaveBeenCalledOnce();
+  });
   it("keeps the original request after an exact retry is rejected while the source remains readable", async () => {
     const c = client();
     c.targets

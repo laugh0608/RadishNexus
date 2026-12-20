@@ -41,6 +41,7 @@ export function StagingDeploymentForm({
   const [recordFailure, setRecordFailure] = useState<{
     message: string;
     status?: number;
+    code?: string;
   } | null>(null);
   const [targetLabel, setTargetLabel] = useState("");
   const recheckSource = pending !== null && recordFailure?.status === 404;
@@ -57,7 +58,13 @@ export function StagingDeploymentForm({
     if (open) heading.current?.focus();
   }, [open]);
   useEffect(() => {
-    if (!open || !available || (pending && !recheckSource)) return;
+    if (
+      !open ||
+      !available ||
+      recordFailure?.code === "csrf_failed" ||
+      (pending && !recheckSource)
+    )
+      return;
     const controller = new AbortController();
     const after = cursors.at(-1);
     const refresh = () => {
@@ -105,6 +112,7 @@ export function StagingDeploymentForm({
     cursors,
     pending,
     recheckSource,
+    recordFailure?.code,
     onSessionExpired,
     onUnavailable,
   ]);
@@ -158,6 +166,9 @@ export function StagingDeploymentForm({
     } catch (e) {
       if (!alive.current) return;
       const status = e instanceof AuthRequestError ? e.status : undefined;
+      const code = e instanceof AuthRequestError ? e.code : undefined;
+      const csrfFailed =
+        e instanceof AuthRequestError && e.code === "csrf_failed";
       if (status === 401) {
         clearProtectedState();
         onSessionExpired();
@@ -178,6 +189,12 @@ export function StagingDeploymentForm({
             message: `${message} 先前提交的结果仍未确认。`,
             status,
           });
+          return;
+        }
+        if (csrfFailed) {
+          setPending(null);
+          setConfirmed(false);
+          setRecordFailure({ message, status, code });
           return;
         }
         setPending(null);

@@ -311,6 +311,75 @@ describe("ChannelPage", () => {
     expect(screen.queryByText("thr_late")).toBeNull();
   });
 
+  it.each([
+    new ChannelRequestError("结果未确认"),
+    new ChannelRequestError("来源 Message 已有 Thread", { status: 409 }),
+  ])(
+    "reads back an existing Thread after an ambiguous creation",
+    async (error) => {
+      const startThread = vi.fn().mockRejectedValue(error);
+      const getStartedThread = vi.fn().mockResolvedValue({
+        id: "thr_confirmed",
+        title: "已有讨论",
+      });
+      const client = testClient({
+        listMessages: vi.fn().mockResolvedValue({
+          messages: [newerMessage],
+          olderCursor: null,
+        }),
+        startThread,
+        getStartedThread,
+      });
+      renderChannel(client);
+      await screen.findByText("Newer authoritative body.");
+      fireEvent.click(
+        screen.getByRole("button", { name: "从此消息发起 Thread" }),
+      );
+      fireEvent.change(screen.getByLabelText("Thread 标题"), {
+        target: { value: "已有讨论" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "创建 Thread" }));
+
+      await screen.findByText("已确认此前创建的同一 Thread");
+      expect(screen.getByText("thr_confirmed")).toBeDefined();
+      expect(screen.queryByRole("button", { name: "创建 Thread" })).toBeNull();
+      expect(startThread).toHaveBeenCalledOnce();
+      expect(getStartedThread).toHaveBeenCalledWith(
+        "wrk_main",
+        "chn_main",
+        "msg_newer",
+        expect.any(AbortSignal),
+      );
+    },
+  );
+
+  it("keeps the Thread draft when ambiguous readback finds no Thread", async () => {
+    const startThread = vi
+      .fn()
+      .mockRejectedValue(new ChannelRequestError("结果未确认"));
+    const client = testClient({
+      listMessages: vi.fn().mockResolvedValue({
+        messages: [newerMessage],
+        olderCursor: null,
+      }),
+      startThread,
+      getStartedThread: vi.fn().mockResolvedValue(null),
+    });
+    renderChannel(client);
+    await screen.findByText("Newer authoritative body.");
+    fireEvent.click(
+      screen.getByRole("button", { name: "从此消息发起 Thread" }),
+    );
+    fireEvent.change(screen.getByLabelText("Thread 标题"), {
+      target: { value: "保留此草稿" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建 Thread" }));
+
+    await screen.findByText("Thread 创建结果尚未确认，请重试原操作。");
+    expect(screen.getByDisplayValue("保留此草稿")).toBeDefined();
+    expect(screen.getByRole("button", { name: "创建 Thread" })).toBeDefined();
+  });
+
   it("reads on demand after remount and discards a late lookup after focus", async () => {
     const late = deferred<{ id: string; title: string }>();
     const getStartedThread = vi

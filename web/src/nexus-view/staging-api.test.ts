@@ -85,4 +85,33 @@ describe("staging API", () => {
       "协议",
     );
   });
+  it("preserves the CSRF error code from a rejected record", async () => {
+    Object.defineProperty(document, "cookie", {
+      configurable: true,
+      value: "__Host-radishnexus-csrf=" + "a".repeat(43),
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { code: "csrf_failed" } }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    await expect(
+      stagingClient.record("wrk_main", "cir_one", {
+        client_operation_id: "op",
+        environment_id: "env_stage",
+        status: "failed",
+        started_at: null,
+        completed_at: "2026-01-01T00:00:00Z",
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({
+      code: "csrf_failed",
+      status: 403,
+      message: "安全校验失败，请刷新页面后重试。",
+    });
+  });
 });
