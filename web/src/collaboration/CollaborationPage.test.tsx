@@ -854,6 +854,36 @@ describe("CollaborationPage", () => {
     expect(screen.queryByDisplayValue("Draft question")).toBeNull();
   });
 
+  it("clears the rendered object and draft before returning to the shell when a write expires the Session", async () => {
+    const onSessionExpired = vi.fn();
+    const proposeDecision = vi.fn().mockRejectedValue(
+      new CollaborationRequestError("当前会话已失效，请重新登录。", {
+        code: "unauthenticated",
+        status: 401,
+      }),
+    );
+    render(
+      <CollaborationPage
+        client={testClient({ proposeDecision })}
+        entityID="thr_source"
+        entityType="thread"
+        onSessionExpired={onSessionExpired}
+        workspaceID="wrk_main"
+      />,
+    );
+    await screen.findByText("Choose the collaboration boundary");
+    fireEvent.change(screen.getByLabelText("Decision 问题"), {
+      target: { value: "Draft question" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "创建 Proposed Decision" }),
+    );
+
+    await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Choose the collaboration boundary")).toBeNull();
+    expect(screen.queryByDisplayValue("Draft question")).toBeNull();
+  });
+
   it("returns control to the shell when Session expires", async () => {
     const onSessionExpired = vi.fn();
     render(

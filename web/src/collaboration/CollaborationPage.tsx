@@ -109,6 +109,26 @@ function CollaborationPageContent({
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const activeRead = useRef<AbortController | null>(null);
+  const clearProtectedState = useCallback(() => {
+    activeRead.current?.abort();
+    setState({
+      status: "error",
+      message: "登录已失效，请重新登录。",
+      accessLost: true,
+    });
+    setQuestion("");
+    setPendingProposal(null);
+    setProposalResult(null);
+    setTicketResult(null);
+    setSubmitting(null);
+    setActionError(null);
+    setActionNotice(null);
+  }, []);
+  const expireSession = useCallback(() => {
+    clearProtectedState();
+    onSessionExpired();
+  }, [clearProtectedState, onSessionExpired]);
+
   useEffect(() => {
     const controller = new AbortController();
     activeRead.current = controller;
@@ -136,7 +156,7 @@ function CollaborationPageContent({
               message: "登录已失效，请重新登录。",
               accessLost: true,
             });
-            onSessionExpired();
+            expireSession();
             return;
           }
           const status =
@@ -151,7 +171,7 @@ function CollaborationPageContent({
         },
       );
     return () => controller.abort();
-  }, [client, entityID, entityType, onSessionExpired, reloadKey, workspaceID]);
+  }, [client, entityID, entityType, expireSession, reloadKey, workspaceID]);
 
   const relationChanged = useCallback(() => {
     activeRead.current?.abort();
@@ -203,7 +223,7 @@ function CollaborationPageContent({
     createOperationID,
     onRefresh: relationChanged,
     onUnavailable: relationUnavailable,
-    onSessionExpired,
+    onSessionExpired: expireSession,
   });
   const decisionCurrent =
     state.status === "ready" && isDecisionCurrent(state.view.current)
@@ -232,7 +252,7 @@ function CollaborationPageContent({
     createOperationID,
     onRefresh: relationChanged,
     onUnavailable: relationUnavailable,
-    onSessionExpired,
+    onSessionExpired: expireSession,
   });
   const decisionTicketCreation = useDecisionTicketCreation({
     workspaceID,
@@ -248,7 +268,7 @@ function CollaborationPageContent({
     createOperationID,
     onRefresh: relationChanged,
     onUnavailable: relationUnavailable,
-    onSessionExpired,
+    onSessionExpired: expireSession,
     onCreated: setTicketResult,
   });
   const decisionSupersession = useDecisionSupersession({
@@ -264,7 +284,7 @@ function CollaborationPageContent({
     createOperationID,
     onRefresh: relationChanged,
     onUnavailable: relationUnavailable,
-    onSessionExpired,
+    onSessionExpired: expireSession,
   });
   const ticketStatusActions = useTicketStatusActions({
     workspaceID,
@@ -281,7 +301,7 @@ function CollaborationPageContent({
     unavailable: state.status === "error",
     onRefresh: relationChanged,
     onUnavailable: relationUnavailable,
-    onSessionExpired,
+    onSessionExpired: expireSession,
   });
   const documentCreation = useTicketDocumentCreation({
     workspaceID,
@@ -298,7 +318,7 @@ function CollaborationPageContent({
     onRecheck: relationChanged,
     onCreated: () => setRelationsRevision((revision) => revision + 1),
     onUnavailable: relationUnavailable,
-    onSessionExpired,
+    onSessionExpired: expireSession,
   });
   const ticketAssignmentActions = useTicketAssignmentActions({
     workspaceID,
@@ -309,7 +329,7 @@ function CollaborationPageContent({
     unavailable: state.status === "error",
     onRefresh: relationChanged,
     onUnavailable: relationUnavailable,
-    onSessionExpired,
+    onSessionExpired: expireSession,
     createOperationID,
   });
   const ticketPriorityActions = useTicketPriorityActions({
@@ -321,7 +341,7 @@ function CollaborationPageContent({
     unavailable: state.status === "error",
     onRefresh: relationChanged,
     onUnavailable: relationUnavailable,
-    onSessionExpired,
+    onSessionExpired: expireSession,
     createOperationID,
   });
   const ticketDueDateActions = useTicketDueDateActions({
@@ -333,12 +353,12 @@ function CollaborationPageContent({
     unavailable: state.status === "error",
     onRefresh: relationChanged,
     onUnavailable: relationUnavailable,
-    onSessionExpired,
+    onSessionExpired: expireSession,
     createOperationID,
   });
   const revokeVisibleState = (error: unknown): boolean => {
     if (isExpiredSession(error)) {
-      onSessionExpired();
+      expireSession();
       return true;
     }
     if (error instanceof CollaborationRequestError && error.status === 404) {
@@ -397,9 +417,11 @@ function CollaborationPageContent({
     }
   };
 
-  const discussionWrite = useExecutionWrite({ onSessionExpired });
-  const replyWrite = useExecutionWrite({ onSessionExpired });
-  const messageWrite = useExecutionWrite({ onSessionExpired });
+  const discussionWrite = useExecutionWrite({
+    onSessionExpired: expireSession,
+  });
+  const replyWrite = useExecutionWrite({ onSessionExpired: expireSession });
+  const messageWrite = useExecutionWrite({ onSessionExpired: expireSession });
   const clearMessage = messageWrite.clear;
   const clearDiscussion = discussionWrite.clear;
   const clearReply = replyWrite.clear;
@@ -465,7 +487,7 @@ function CollaborationPageContent({
         workspaceID={workspaceID}
         entityType={entityType}
         entityID={entityID}
-        onSessionExpired={onSessionExpired}
+        onSessionExpired={expireSession}
         onUnavailable={() =>
           setState({
             status: "error",
@@ -480,7 +502,7 @@ function CollaborationPageContent({
         <ManagementPanel
           scope={{ workspace: workspaceID, kind: "thread", id: entityID }}
           userID={userID}
-          onSessionExpired={onSessionExpired}
+          onSessionExpired={expireSession}
           onChanged={() => setReloadKey((k) => k + 1)}
           onLeft={() => navigate?.("/")}
         />
@@ -556,7 +578,7 @@ function CollaborationPageContent({
               kind={discussionKind}
               id={entityID}
               project={current.project.id}
-              onSessionExpired={onSessionExpired}
+              onSessionExpired={expireSession}
               write={discussionWrite}
               onChanged={relationChanged}
               onUnavailable={relationUnavailable}
@@ -567,7 +589,7 @@ function CollaborationPageContent({
               workspace={workspaceID}
               channel={current.originChannel.ref.id}
               thread={entityID}
-              onSessionExpired={onSessionExpired}
+              onSessionExpired={expireSession}
               write={replyWrite}
               messageWrite={messageWrite}
               onChanged={relationChanged}
@@ -577,7 +599,7 @@ function CollaborationPageContent({
             <ThreadDelivery
               workspace={workspaceID}
               thread={entityID}
-              onSessionExpired={onSessionExpired}
+              onSessionExpired={expireSession}
               onUnavailable={relationUnavailable}
             />
           )}
@@ -586,7 +608,7 @@ function CollaborationPageContent({
               key={`${workspaceID}/${entityID}`}
               workspace={workspaceID}
               ticket={entityID}
-              onSessionExpired={onSessionExpired}
+              onSessionExpired={expireSession}
               onUnavailable={relationUnavailable}
             />
           )}
@@ -595,7 +617,7 @@ function CollaborationPageContent({
               workspaceID={workspaceID}
               ticketID={entityID}
               ticketTitle={"title" in current ? current.title : ""}
-              onSessionExpired={onSessionExpired}
+              onSessionExpired={expireSession}
               onChanged={relationChanged}
               onUnavailable={relationUnavailable}
             />
@@ -627,7 +649,7 @@ function CollaborationPageContent({
               workspaceID={workspaceID}
               entityType={entityType}
               entityID={entityID}
-              onSessionExpired={onSessionExpired}
+              onSessionExpired={expireSession}
               onUnavailable={relationUnavailable}
             />
           </section>
@@ -650,7 +672,7 @@ function CollaborationPageContent({
                 sourceMessage={sourceMessage}
                 workspaceID={workspaceID}
                 ticketID={entityID}
-                onSessionExpired={onSessionExpired}
+                onSessionExpired={expireSession}
                 onUnavailable={relationUnavailable}
               />
             ) : (
@@ -732,7 +754,7 @@ function CollaborationPageContent({
                 workspace={workspaceID}
                 project={current.project.id}
                 ticket={entityID}
-                onSessionExpired={onSessionExpired}
+                onSessionExpired={expireSession}
                 onUnavailable={relationUnavailable}
                 onChanged={relationChanged}
               />
