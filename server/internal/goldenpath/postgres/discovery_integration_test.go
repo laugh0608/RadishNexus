@@ -127,7 +127,7 @@ func assertDiscoverySlice(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 
 func assertDiscoveryHTTP(t *testing.T, ctx context.Context, pool *pgxpool.Pool, service *goldenpath.DiscoveryService) {
 	t.Helper()
-	now := time.Now().UTC()
+	now := postgresClockNow(t, ctx, pool)
 	token := deploymentHTTPToken(91)
 	digest := sha256.Sum256([]byte(token))
 	csrf := sha256.Sum256([]byte(deploymentHTTPToken(92)))

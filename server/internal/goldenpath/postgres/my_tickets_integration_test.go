@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/laugh0608/RadishNexus/server/internal/goldenpath"
 	goldenpostgres "github.com/laugh0608/RadishNexus/server/internal/goldenpath/postgres"
@@ -58,7 +57,7 @@ func TestMyTicketsCurrentAssignmentAndAccess(t *testing.T) {
 		}
 	}
 
-	now := time.Now()
+	now := postgresClockNow(t, ctx, pool)
 	tokens := []string{deploymentHTTPToken(73), deploymentHTTPToken(74)}
 	csrf := sha256.Sum256([]byte(deploymentHTTPToken(75)))
 	for i, user := range []string{"usr_contributor", "usr_decider"} {

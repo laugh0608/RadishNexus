@@ -282,7 +282,7 @@ func assertDeploymentNexusViewHTTP(
 ) {
 	t.Helper()
 	// This is a fresh session after the preceding lifecycle revocation probe.
-	now := time.Now().UTC()
+	now := postgresClockNow(t, ctx, pool)
 	passwordHash, err := authn.NewArgon2idHasher().Hash("integration reader password")
 	if err != nil {
 		t.Fatalf("hash HTTP integration password: %v", err)

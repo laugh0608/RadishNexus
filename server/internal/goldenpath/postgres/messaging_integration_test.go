@@ -269,7 +269,7 @@ func assertMessagingHTTPTransport(
 	service *goldenpath.Service,
 ) {
 	t.Helper()
-	now := time.Now().UTC().Truncate(time.Microsecond)
+	now := postgresClockNow(t, ctx, pool).Truncate(time.Microsecond)
 	sessionToken := deploymentHTTPToken(11)
 	csrfToken := deploymentHTTPToken(12)
 	deciderSessionToken := deploymentHTTPToken(21)

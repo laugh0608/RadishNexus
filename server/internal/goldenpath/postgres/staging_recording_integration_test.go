@@ -56,7 +56,7 @@ func TestStagingRecordingHTTPAndConcurrentRetry(t *testing.T) {
 	// Real Session/CSRF validation against the migrated database.
 	token, csrf := deploymentHTTPToken(31), deploymentHTTPToken(32)
 	td, cd := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(csrf))
-	now := time.Now()
+	now := postgresClockNow(t, ctx, pool)
 	if _, err := pool.Exec(ctx, `INSERT INTO radishnexus.user_sessions(id,user_id,token_digest,csrf_token_digest,created_at,expires_at) VALUES('ses_stage','usr_contributor',$1,$2,$3,$4)`, td[:], cd[:], now, now.Add(authn.SessionLifetime)); err != nil {
 		t.Fatal(err)
 	}

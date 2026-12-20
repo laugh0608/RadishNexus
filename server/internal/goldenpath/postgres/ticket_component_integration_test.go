@@ -87,7 +87,7 @@ func TestTicketComponentHTTPHistoryAndCurrentPermissions(t *testing.T) {
 	// Real Session and CSRF, with only test credential digests stored.
 	token, csrf := deploymentHTTPToken(61), deploymentHTTPToken(62)
 	td, cd := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(csrf))
-	now := time.Now()
+	now := postgresClockNow(t, ctx, pool)
 	if _, e := pool.Exec(ctx, `INSERT INTO radishnexus.user_sessions(id,user_id,token_digest,csrf_token_digest,created_at,expires_at) VALUES('ses_tc','usr_contributor',$1,$2,$3,$4)`, td[:], cd[:], now, now.Add(authn.SessionLifetime)); e != nil {
 		t.Fatal(e)
 	}
