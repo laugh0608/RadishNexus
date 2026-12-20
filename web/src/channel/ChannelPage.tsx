@@ -110,6 +110,26 @@ export function ChannelPage({
     setDiscussion(null);
   }, []);
 
+  const clearInteractiveState = useCallback(() => {
+    setMessageBody("");
+    setMessageError(null);
+    setMessageNotice(null);
+    setPendingMessage(null);
+    setMessageSending(false);
+    setThreadDraft(null);
+    setThreadSending(false);
+    setThreadError(null);
+    forgetDiscussion();
+  }, [forgetDiscussion]);
+
+  const clearProtectedState = useCallback(() => {
+    historyRead.current?.abort();
+    setOlderLoading(false);
+    setOlderError(null);
+    clearInteractiveState();
+    dispatch({ type: "connect" });
+  }, [clearInteractiveState]);
+
   useEffect(() => {
     window.addEventListener("focus", forgetDiscussion);
     window.addEventListener("pagehide", forgetDiscussion);
@@ -133,15 +153,6 @@ export function ChannelPage({
     let connection: ChannelRealtimeConnection | null = null;
     let failureProbeController: AbortController | null = null;
 
-    const clearInteractiveState = () => {
-      setMessageBody("");
-      setMessageError(null);
-      setMessageNotice(null);
-      setPendingMessage(null);
-      setThreadDraft(null);
-      setThreadError(null);
-      forgetDiscussion();
-    };
     const loseAccess = (message: string) => {
       epoch++;
       connection?.close();
@@ -312,12 +323,14 @@ export function ChannelPage({
     probeSession,
     realtimeClient,
     reloadKey,
+    clearInteractiveState,
     workspaceID,
     userID,
   ]);
 
   const revokeVisibleState = (error: unknown): boolean => {
     if (isExpiredSession(error)) {
+      clearProtectedState();
       onSessionExpired();
       return true;
     }

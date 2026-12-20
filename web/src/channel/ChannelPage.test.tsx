@@ -389,6 +389,42 @@ describe("ChannelPage", () => {
     await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
   });
 
+  it("clears rendered history and drafts before returning to the shell when a later request expires", async () => {
+    const onSessionExpired = vi.fn();
+    const client = testClient({
+      listMessages: vi
+        .fn()
+        .mockResolvedValueOnce({
+          messages: [newerMessage],
+          olderCursor: "older_cursor",
+        })
+        .mockRejectedValueOnce(
+          new ChannelRequestError("当前会话已失效，请重新登录。", {
+            code: "unauthenticated",
+            status: 401,
+          }),
+        ),
+    });
+    render(
+      <ChannelPage
+        channelID="chn_main"
+        client={client}
+        onSessionExpired={onSessionExpired}
+        realtimeClient={immediateRealtimeClient()}
+        workspaceID="wrk_main"
+      />,
+    );
+    await screen.findByText(newerMessage.body);
+    fireEvent.change(screen.getByLabelText("正文"), {
+      target: { value: "Unsubmitted secret draft." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "读取更早消息" }));
+
+    await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+    expect(screen.queryByText(newerMessage.body)).toBeNull();
+    expect(screen.queryByDisplayValue("Unsubmitted secret draft.")).toBeNull();
+  });
+
   it("establishes ready before history and buffers an intervening Message", async () => {
     const history = deferred<{
       messages: readonly ChannelMessage[];
