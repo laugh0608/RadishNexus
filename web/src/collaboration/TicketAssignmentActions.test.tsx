@@ -180,6 +180,29 @@ describe("Ticket assignment actions", () => {
       await screen.findByRole("button", { name: "由我负责" }),
     ).toBeDefined();
   });
+  it("clears the private assignment state before reporting an expired session", async () => {
+    const api = client();
+    const expired = vi.fn();
+    vi.mocked(api.set).mockRejectedValueOnce(
+      new AuthRequestError("会话已失效", { status: 401 }),
+    );
+    render(
+      <Harness
+        client={api}
+        onSessionExpired={expired}
+        onUnavailable={vi.fn()}
+      />,
+    );
+    await screen.findByRole("option", { name: "成员甲" });
+    fireEvent.click(screen.getByRole("button", { name: "由我负责" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认负责人" }));
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("option", { name: "成员甲" })).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "重试原负责人操作" }),
+    ).toBeNull();
+  });
   it("shows historical responsibility, confirms clearing, and hides candidate data after losing access", async () => {
     const api = client();
     vi.mocked(api.read).mockResolvedValue({

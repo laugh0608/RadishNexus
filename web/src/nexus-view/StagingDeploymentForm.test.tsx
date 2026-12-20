@@ -212,6 +212,22 @@ describe("staging recording", () => {
     );
     expect(expired).toHaveBeenCalledOnce();
   });
+  it("clears the frozen staging request before reporting an expired session", async () => {
+    const c = client();
+    c.record.mockRejectedValueOnce(
+      new AuthRequestError("会话已失效", { status: 401 }),
+    );
+    const { expired } = setup(c);
+    await fill();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "确认记录" }));
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Staging（STAGE）")).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试原请求" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "记录 staging 部署结果" }),
+    ).toBeTruthy();
+  });
   it("clears selection and confirmation while paging and handles revoked targets", async () => {
     const c = client();
     c.targets

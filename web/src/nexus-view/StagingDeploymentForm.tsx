@@ -128,6 +128,21 @@ export function StagingDeploymentForm({
     !!end &&
     (!started || !!start) &&
     (!start || !end || start <= end);
+  function clearProtectedState() {
+    setOpen(false);
+    setItems([]);
+    setNext(null);
+    setCursors([]);
+    setEnvironment("");
+    setStatus("");
+    setStarted("");
+    setCompleted("");
+    setConfirmed(false);
+    setError("");
+    setPending(null);
+    setRecordFailure(null);
+    setTargetLabel("");
+  }
   async function send(input: StagingInput, retry = false) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -144,6 +159,7 @@ export function StagingDeploymentForm({
       if (!alive.current) return;
       const status = e instanceof AuthRequestError ? e.status : undefined;
       if (status === 401) {
+        clearProtectedState();
         onSessionExpired();
         return;
       }

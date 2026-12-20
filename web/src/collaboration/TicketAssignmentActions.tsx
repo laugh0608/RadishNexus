@@ -51,6 +51,17 @@ export function useTicketAssignmentActions({
   const [reload, setReload] = useState(0);
   const activeRead = useRef<AbortController | null>(null),
     activeWrite = useRef<AbortController | null>(null);
+  const clearProtectedState = () => {
+    setAssignment(null);
+    setCandidates([]);
+    setNext(null);
+    setCandidatePageFailed(false);
+    setSelfID("");
+    setSelected("");
+    setConfirmation(null);
+    setPending(null);
+    setMessage(null);
+  };
   const scope = {
     workspaceID,
     ticketID,
@@ -123,7 +134,7 @@ export function useTicketAssignmentActions({
         const status =
           error instanceof AuthRequestError ? error.status : undefined;
         if (status === 401 || status === 404) {
-          setPending(null);
+          clearProtectedState();
           onUnavailable();
           if (status === 401) onSessionExpired();
         } else
@@ -191,7 +202,7 @@ export function useTicketAssignmentActions({
       const status =
         error instanceof AuthRequestError ? error.status : undefined;
       if (status === 401 || status === 404) {
-        setPending(null);
+        clearProtectedState();
         onUnavailable();
         if (status === 401) onSessionExpired();
       } else if (status === 403 || status === 409) {
@@ -262,8 +273,7 @@ export function useTicketAssignmentActions({
       const status =
         error instanceof AuthRequestError ? error.status : undefined;
       if (status === 401 || status === 404) {
-        setPending(null);
-        setMessage(null);
+        clearProtectedState();
         onUnavailable();
         if (status === 401) onSessionExpired();
       } else if (status !== undefined && status >= 400 && status < 500) {
