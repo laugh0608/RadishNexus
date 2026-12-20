@@ -18,6 +18,20 @@
 
 `TicketAssignmentActions` 回归先让 A 得到未知结果，再让页面重读 B 已改派后的当前负责人。A 点击「重试原负责人操作」时，断言发送的输入仍完全等于首次请求，界面继续显示 B 的当前负责人，并等待父级按当前结果刷新。该测试不把历史回执中的负责人版本当成当前状态。
 
+## 两个浏览器上下文复核
+
+在一次性 PostgreSQL、正式 Go HTTPS handler 和当前 Web production build 上，使用一个 Playwright Chrome 进程中的两个完全隔离 `BrowserContext`。A、B 分别登录为 Workspace owner 与普通成员，各自使用独立 Cookie 和页面状态。没有修改系统证书信任，也没有使用 API 或手工 SQL 代替页面动作。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| 重新打开 fixture 工单 | A 通过正式「重新打开」动作把已取消工单恢复为待开始。 |
+| A 的首次指派 | A 通过「由我负责」提交。浏览器收到服务端已提交但格式损坏的响应，页面保留「重试原负责人操作」和原请求状态。 |
+| B 在 A 重试前改派 | B 从候选第二页加载自身身份，正式改派并读回自己为当前负责人。 |
+| A 精确重试 | A 点击原操作重试。页面显示「负责人操作已确认」，当前负责人仍是 B，没有回退到历史回执中的 A。 |
+| B 清空负责人 | B 正式清空并读回「未分配」。 |
+
+上述流程写入完成标记后，`TestTicketAssignmentHTTPSBrowser` 通过，Go fixture 继续核对负责人变更事件数量并清理临时服务、浏览器和数据库。前序浏览器探测曾产生若干本地 TLS unknown-certificate 日志以及登录前预期的 401 Session 探测，最终两个 context 均通过 `ignoreHTTPSErrors` 访问回环 HTTPS，未改变系统信任。
+
 ## 实际验证
 
 - `TestProjectTicketDiscoveryPermissionsPaginationAndScale` 通过。
@@ -26,7 +40,8 @@
 - `./scripts/check-web.sh` 通过，52 个文件、498 项测试、生产构建和 152 个锁定依赖检查通过。
 - `./scripts/check-repo.sh` 通过，878 个文件。
 - `git diff --check` 通过。
+- `TestTicketAssignmentHTTPSBrowser` 通过，耗时约 1818 秒。fixture 完成标记包含 6 项双角色检查，最终负责人事件数量校验通过。
 
 ## 边界与接续
 
-本批没有启动浏览器服务，也没有做真人或原生浏览器验收。浏览器中的双角色交错操作仍需在后续人工复核窗口按当前正式入口执行。完整 Golden Path、真实团队持续使用、生产容量和真实交付链不因本批自动化证据而改变状态。
+本批已完成两个隔离浏览器上下文的自动化双角色复核，但不等同于真人持续使用或独立操作者观察。完整 Golden Path、真实团队持续使用、生产容量和真实交付链不因本批证据而改变状态。
