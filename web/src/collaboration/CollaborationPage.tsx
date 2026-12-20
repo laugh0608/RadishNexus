@@ -373,6 +373,18 @@ function CollaborationPageContent({
       });
       return true;
     }
+    if (
+      error instanceof CollaborationRequestError &&
+      (error.status === 403 || error.status === 409)
+    ) {
+      // A known rejection cannot be retried as the same command. Keep the
+      // question draft, reread the current object and generate a new operation
+      // ID if the user submits again.
+      setPendingProposal(null);
+      setActionError(error.userMessage);
+      relationChanged();
+      return true;
+    }
     return false;
   };
 

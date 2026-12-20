@@ -35,7 +35,7 @@ export function ProjectThreadPicker(props: Props) {
         if (
           !signal.aborted &&
           error instanceof AuthRequestError &&
-          error.status === 404
+          (error.status === 403 || error.status === 404)
         ) {
           if (channel) {
             setChannelLost(true);

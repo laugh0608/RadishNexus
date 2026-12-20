@@ -100,7 +100,7 @@ it("retries a failed first page without offering a return to that page", async (
   ).toBeDefined();
   expect(fetch.mock.calls[1]?.[0]).toBe(fetch.mock.calls[0]?.[0]);
 });
-it.each([401, 404, 503])(
+it.each([401, 403, 404, 503])(
   "drops previous results on a %i during paging",
   async (status) => {
     vi.stubGlobal(
@@ -117,7 +117,7 @@ it.each([401, 404, 503])(
       await waitFor(() =>
         expect(props.onSessionExpired).toHaveBeenCalledOnce(),
       );
-    else if (status === 404)
+    else if (status === 403 || status === 404)
       await waitFor(() => expect(props.onUnavailable).toHaveBeenCalledOnce());
     else await screen.findByRole("alert");
     expect(screen.queryByRole("link")).toBeNull();

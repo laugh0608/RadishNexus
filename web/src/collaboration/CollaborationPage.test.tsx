@@ -616,6 +616,55 @@ describe("CollaborationPage", () => {
     );
   });
 
+  it.each([403, 409])(
+    "rereads the current Thread after a known proposal rejection (%i) and generates a new operation on resubmit",
+    async (status) => {
+      const proposeDecision = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new CollaborationRequestError("当前权限或对象已变化。", { status }),
+        )
+        .mockResolvedValueOnce({
+          decision: proposedDecision,
+          sourceThread: { type: "thread", id: "thr_source" },
+          created: true,
+        });
+      const loadView = vi.fn().mockResolvedValue(threadView);
+      const createOperationID = vi
+        .fn()
+        .mockReturnValueOnce("web:proposal-first")
+        .mockReturnValueOnce("web:proposal-second");
+      renderPage(
+        "thread",
+        "thr_source",
+        testClient({ loadView, proposeDecision }),
+        { createOperationID },
+      );
+      await screen.findByRole("heading", {
+        name: "Choose the collaboration boundary",
+      });
+      fireEvent.change(screen.getByLabelText("Decision 问题"), {
+        target: { value: "Keep the draft after a known rejection?" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "创建 Proposed Decision" }),
+      );
+      await screen.findByText("当前权限或对象已变化。");
+      await waitFor(() => expect(loadView).toHaveBeenCalledTimes(2));
+      fireEvent.click(
+        screen.getByRole("button", { name: "创建 Proposed Decision" }),
+      );
+      await screen.findByText(/Proposed Decision 已创建/);
+      expect(createOperationID).toHaveBeenCalledTimes(2);
+      expect(proposeDecision.mock.calls[0]?.[2]).toMatchObject({
+        clientOperationID: "web:proposal-first",
+      });
+      expect(proposeDecision.mock.calls[1]?.[2]).toMatchObject({
+        clientOperationID: "web:proposal-second",
+      });
+    },
+  );
+
   it("requires explicit human confirmation before accepting a Decision", async () => {
     const acceptDecision = vi.fn().mockResolvedValue(acceptedDecision);
     const createTicket = vi.fn().mockResolvedValue({

@@ -53,7 +53,7 @@ function ThreadList({
         if (
           !signal.aborted &&
           error instanceof AuthRequestError &&
-          error.status === 404
+          (error.status === 403 || error.status === 404)
         )
           onUnavailable();
         throw error;

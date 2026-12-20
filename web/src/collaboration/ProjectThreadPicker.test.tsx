@@ -221,3 +221,18 @@ it("rereads the channel directory on channel loss, and propagates project loss",
   expect(screen.queryByText("频道一")).toBeNull();
   expect(props.onSelect).not.toHaveBeenCalled();
 });
+
+it("treats forbidden discussion pages as channel loss", async () => {
+  const channels = vi
+    .spyOn(browserDiscoveryClient, "channels")
+    .mockResolvedValue({ items: [firstChannel], nextCursor: null });
+  vi.spyOn(threads, "listChannelThreads").mockRejectedValueOnce(
+    new AuthRequestError("不可读取", { status: 403 }),
+  );
+  const props = setup();
+  fireEvent.click(await button("频道一"));
+  await screen.findByText("频道已不可访问，请重新选择。");
+  expect(props.onUnavailable).not.toHaveBeenCalled();
+  expect(screen.queryByText("可选讨论")).toBeNull();
+  expect(channels).toHaveBeenCalledTimes(2);
+});
