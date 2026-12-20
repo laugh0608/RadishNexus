@@ -39,6 +39,16 @@ export function IdentityPanel({
       workspace.role === "owner" && !workspace.requiresAuthentication,
   );
   const [workspaceID, setWorkspaceID] = useState(owners[0]?.id ?? "");
+  const clearProtectedState = () => {
+    setAccount(null);
+    setMethods(null);
+    setError(null);
+    setBusy(false);
+    setConfirmUnlink(false);
+    setInvitation(null);
+    setInvitationToken("");
+    setReauthPassword("");
+  };
   useEffect(() => {
     const controller = new AbortController();
     void Promise.all([
@@ -53,9 +63,10 @@ export function IdentityPanel({
       },
       (error) => {
         if (!controller.signal.aborted) {
-          if (error instanceof AuthRequestError && error.status === 401)
+          if (error instanceof AuthRequestError && error.status === 401) {
+            clearProtectedState();
             onSignedOut();
-          else setError(message(error));
+          } else setError(message(error));
         }
       },
     );
@@ -67,9 +78,10 @@ export function IdentityPanel({
     try {
       await action();
     } catch (error) {
-      if (error instanceof AuthRequestError && error.status === 401)
+      if (error instanceof AuthRequestError && error.status === 401) {
+        clearProtectedState();
         onSignedOut();
-      else setError(message(error));
+      } else setError(message(error));
     } finally {
       setBusy(false);
     }
@@ -216,7 +228,7 @@ export function IdentityPanel({
         ) : (
           <p>正在读取账户…</p>
         )}
-        {owners.length ? (
+        {account && owners.length ? (
           <section aria-label="邀请成员">
             <h2>邀请成员</h2>
             <p>
