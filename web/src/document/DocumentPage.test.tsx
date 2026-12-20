@@ -473,6 +473,33 @@ describe("document write refusal", () => {
     expect(client.save).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the editor and draft after a CSRF rejection", async () => {
+    const client = mockClient();
+    vi.mocked(client.save).mockRejectedValueOnce(
+      new DocumentError(
+        "安全校验失败，请重新登录。",
+        403,
+        undefined,
+        "csrf_failed",
+      ),
+    );
+    open(client);
+    await edit();
+    fireEvent.click(screen.getByRole("button", { name: "保存新版本" }));
+
+    await screen.findByText("安全校验失败，请重新登录。");
+    expect(screen.getByLabelText("Markdown 正文")).toHaveProperty(
+      "value",
+      "本地草稿😀",
+    );
+    expect(screen.queryByText(/本页已切换为只读/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "文档不可用" })).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: "保存新版本" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
   it("retries only the read after a failed recheck, keeping history available without restore", async () => {
     const client = mockClient();
     vi.mocked(client.read)
@@ -545,6 +572,7 @@ describe("document write refusal", () => {
       await expect(
         documentClient.preview("wrk_test", "prj_test", "草稿"),
       ).rejects.toMatchObject({
+        code: "csrf_failed",
         status: 403,
         message: "安全校验失败，请重新登录。",
       });

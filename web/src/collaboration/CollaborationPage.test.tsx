@@ -1865,6 +1865,44 @@ describe("creating a document from a Ticket", () => {
     },
   );
 
+  it.each(["create", "preview"] as const)(
+    "keeps the document form after a CSRF-rejected %s",
+    async (operation) => {
+      const write = vi
+        .spyOn(documentClient, operation)
+        .mockRejectedValue(
+          new DocumentError(
+            "安全校验失败，请重新登录。",
+            403,
+            undefined,
+            "csrf_failed",
+          ),
+        );
+      renderPage(
+        "ticket",
+        "tkt_one",
+        testClient({ loadView: vi.fn().mockResolvedValue(ticket) }),
+      );
+      await fillForm();
+      fireEvent.click(
+        button(operation === "create" ? "创建设计文档" : "预览文档"),
+      );
+
+      await screen.findByText("安全校验失败，请重新登录。");
+      const form = screen.getByRole("region", { name: "创建设计文档" });
+      expect(within(form).getByLabelText("文档标题")).toHaveProperty(
+        "value",
+        "合成设计",
+      );
+      expect(within(form).getByLabelText("Markdown 正文")).toHaveProperty(
+        "value",
+        "合成正文",
+      );
+      expect(screen.queryByText(/文档表单已关闭/)).toBeNull();
+      expect(write).toHaveBeenCalledOnce();
+    },
+  );
+
   it("keeps an unreadable Ticket empty and retries only its read after a temporary failure", async () => {
     const create = vi
       .spyOn(documentClient, "create")

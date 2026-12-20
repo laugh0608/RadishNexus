@@ -258,10 +258,57 @@ describe("ChannelPage", () => {
       "chn_main",
       "msg_newer",
       { title: "Investigate latency", visibility: "restricted" },
+      expect.any(AbortSignal),
     );
     expect(startThread.mock.calls[0]).not.toContain(
       "Newer authoritative body.",
     );
+  });
+
+  it("keeps a Thread draft when a canceled creation resolves late", async () => {
+    const pending = deferred<{
+      id: string;
+      channelID: string;
+      sourceMessageID: string;
+      title: string;
+      visibility: "project" | "restricted";
+      createdAt: string;
+    }>();
+    const startThread = vi.fn().mockReturnValue(pending.promise);
+    const client = testClient({
+      listMessages: vi.fn().mockResolvedValue({
+        messages: [newerMessage],
+        olderCursor: null,
+      }),
+      startThread,
+    });
+    renderChannel(client);
+    await screen.findByText("Newer authoritative body.");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "从此消息发起 Thread" }),
+    );
+    fireEvent.change(screen.getByLabelText("Thread 标题"), {
+      target: { value: "Keep this draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建 Thread" }));
+    const signal = startThread.mock.calls[0]?.[4] as AbortSignal;
+
+    fireEvent.focus(window);
+    expect(signal.aborted).toBe(true);
+    await act(async () =>
+      pending.resolve({
+        id: "thr_late",
+        channelID: "chn_main",
+        sourceMessageID: "msg_newer",
+        title: "Keep this draft",
+        visibility: "project",
+        createdAt: "2026-09-01T03:02:00Z",
+      }),
+    );
+
+    expect(screen.getByDisplayValue("Keep this draft")).toBeDefined();
+    expect(screen.queryByText("thr_late")).toBeNull();
   });
 
   it("reads on demand after remount and discards a late lookup after focus", async () => {

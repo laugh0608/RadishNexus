@@ -472,9 +472,10 @@ export function ChannelPage({
         channelID,
         threadDraft.messageID,
         { title: threadDraft.title, visibility: threadDraft.visibility },
+        signal,
       );
-      setThreadDraft(null);
       if (signal.aborted) return;
+      setThreadDraft(null);
       setDiscussion({
         messageID: threadDraft.messageID,
         status: "visible",

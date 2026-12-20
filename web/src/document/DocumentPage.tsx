@@ -296,7 +296,8 @@ export function DocumentPage({
       if (
         permission === "write" &&
         e instanceof DocumentError &&
-        e.status === 403
+        e.status === 403 &&
+        e.code !== "csrf_failed"
       ) {
         clearDocument(e.message);
         refreshAfterAction.current = false;
