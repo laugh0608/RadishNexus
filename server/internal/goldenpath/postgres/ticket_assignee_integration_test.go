@@ -41,6 +41,97 @@ func assignmentInput(t *testing.T, ctx context.Context, s *goldenpath.TicketAssi
 	}
 	return in
 }
+
+func TestTicketAssignmentReceiptRetryAfterInterveningMutation(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		intervening string
+		wantCurrent string
+	}{
+		{name: "reassigned", intervening: "usr_contributor", wantCurrent: "usr_contributor"},
+		{name: "cleared", intervening: "", wantCurrent: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, pool, core, _, _, _ := ticketComponentFixture(t)
+			ticket, _ := componentTicket(t, ctx, core, "chn_restricted", "assignment-retry-"+tc.name)
+			store := goldenpostgres.New(pool)
+			assignments := goldenpath.NewTicketAssignmentService(store, goldenpath.CryptoIDGenerator{})
+			actorA := tcInvocation("usr_contributor")
+			actorB := tcInvocation("usr_decider")
+
+			// The first command commits, but its response is treated as lost by A.
+			original := assignmentInput(t, ctx, assignments, actorA, ticket.ID, "usr_decider", "lost-ack-"+tc.name)
+			first, err := assignments.SetTicketAssignee(ctx, actorA, original)
+			if err != nil || first.AssignmentRevision != 2 || first.AssigneeUserID == nil || *first.AssigneeUserID != "usr_decider" {
+				t.Fatalf("initial assignment: %+v, %v", first, err)
+			}
+
+			// B changes the current assignment before A retries its original operation.
+			intervening := assignmentInput(t, ctx, assignments, actorB, ticket.ID, tc.intervening, "intervening-"+tc.name)
+			second, err := assignments.SetTicketAssignee(ctx, actorB, intervening)
+			if err != nil || second.AssignmentRevision != 3 {
+				t.Fatalf("intervening assignment: %+v, %v", second, err)
+			}
+
+			retry, err := assignments.SetTicketAssignee(ctx, actorA, original)
+			if err != nil || retry.AssignmentRevision != 2 || retry.AssigneeUserID == nil || *retry.AssigneeUserID != "usr_decider" {
+				t.Fatalf("exact retry changed or duplicated the original fact: %+v, %v", retry, err)
+			}
+
+			current, err := assignments.ReadTicketAssignment(ctx, actorA.Principal, ticket.ID)
+			if err != nil || current.AssignmentRevision != 3 || current.StatusRevision != 1 || !current.CanAssign {
+				t.Fatalf("current assignment metadata: %+v, %v", current, err)
+			}
+			if tc.wantCurrent == "" {
+				if current.Assignee != nil {
+					t.Fatalf("clear was not preserved: %+v", current.Assignee)
+				}
+			} else if current.Assignee == nil || current.Assignee.ID != tc.wantCurrent || !current.Assignee.Eligible {
+				t.Fatalf("reassignment was not preserved: %+v", current.Assignee)
+			}
+
+			projectTickets, err := store.ListProjectTickets(ctx, actorA.Principal, ticket.GoverningProjectID, goldenpath.DiscoveryPageInput{Limit: 25})
+			if err != nil || len(projectTickets.Items) != 1 {
+				t.Fatalf("Project list read failed: %+v, err=%v", projectTickets, err)
+			}
+			if !reflect.DeepEqual(projectTickets.Items[0].Assignee, current.Assignee) {
+				t.Fatalf("Project list assignee drift: %+v, current=%+v", projectTickets.Items[0].Assignee, current.Assignee)
+			}
+
+			discovery := goldenpath.NewDiscoveryService(store)
+			mineA, err := discovery.ListMyTickets(ctx, actorA.Principal, goldenpath.DiscoveryPageInput{Limit: 25})
+			if err != nil {
+				t.Fatal(err)
+			}
+			mineB, err := discovery.ListMyTickets(ctx, actorB.Principal, goldenpath.DiscoveryPageInput{Limit: 25})
+			if err != nil {
+				t.Fatal(err)
+			}
+			contains := func(page goldenpath.DiscoveryPage, id string) bool {
+				for _, item := range page.Items {
+					if item.Ref.ID == id {
+						return true
+					}
+				}
+				return false
+			}
+			if contains(mineB, ticket.ID) || contains(mineA, ticket.ID) != (tc.wantCurrent == actorA.Principal.ID) {
+				t.Fatalf("my-tickets drift: A=%+v B=%+v", mineA, mineB)
+			}
+
+			var events, receipts, outbox, activities int
+			err = pool.QueryRow(ctx, `SELECT
+				(SELECT count(*) FROM radishnexus.domain_events WHERE event_type='ticket.assignee-changed' AND primary_entity_id=$1),
+				(SELECT count(*) FROM radishnexus.collaboration_command_receipts WHERE command_kind='ticket.assignee.set' AND target_id=$1),
+				(SELECT count(*) FROM radishnexus.outbox_deliveries o JOIN radishnexus.domain_events e USING(event_id) WHERE e.event_type='ticket.assignee-changed' AND e.primary_entity_id=$1),
+				(SELECT count(*) FROM radishnexus.activity_items a JOIN radishnexus.domain_events e ON e.event_id=a.event_id WHERE e.event_type='ticket.assignee-changed' AND e.primary_entity_id=$1)`, ticket.ID).Scan(&events, &receipts, &outbox, &activities)
+			if err != nil || events != 2 || receipts != 2 || outbox != 2 || activities != 2 {
+				t.Fatalf("retry duplicated side effects: events=%d receipts=%d outbox=%d activities=%d err=%v", events, receipts, outbox, activities, err)
+			}
+		})
+	}
+}
+
 func TestTicketAssignmentHistoryEligibilityAndRetry(t *testing.T) {
 	ctx, pool, core, _, _, _ := ticketComponentFixture(t)
 	ticket, thread := componentTicket(t, ctx, core, "chn_restricted", "assignee-main")

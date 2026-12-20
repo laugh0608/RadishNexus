@@ -163,7 +163,14 @@ func TestProjectTicketDiscoveryPermissionsPaginationAndScale(t *testing.T) {
 	token := deploymentHTTPToken(73)
 	digest := sha256.Sum256([]byte(token))
 	csrf := sha256.Sum256([]byte(deploymentHTTPToken(74)))
-	now := time.Now()
+	// Membership lifecycle uses PostgreSQL clock_timestamp() for
+	// session_valid_after. Read the same clock before creating the synthetic
+	// Session so a host/database millisecond skew cannot make a new Session
+	// appear older than the membership admission boundary.
+	var now time.Time
+	if e := pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); e != nil {
+		t.Fatal(e)
+	}
 	exec(`INSERT INTO radishnexus.user_sessions(id,user_id,token_digest,csrf_token_digest,created_at,expires_at) VALUES('ses_ticket_discovery','usr_reader',$1,$2,$3,$4)`, digest[:], csrf[:], now, now.Add(authn.SessionLifetime))
 	auth := authn.NewService(authpostgres.New(pool), nil, nil, fixedClock{now: now})
 	policy, _ := httptransport.NewBrowserSessionPolicy("https://nexus.example.test")
