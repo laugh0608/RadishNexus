@@ -189,5 +189,49 @@ class AgentPointerTests(unittest.TestCase):
                 )
 
 
+class DocFrontmatterTests(unittest.TestCase):
+    def test_validates_controlled_frontmatter_values_and_ignores_unrelated_docs(self) -> None:
+        self.assertIn("docs/STANDARDS.md", check_repo.REQUIRED_FILES)
+        with tempfile.TemporaryDirectory() as temp_directory:
+            root = Path(temp_directory)
+            docs_dir = root / "docs"
+            docs_dir.mkdir(parents=True)
+
+            valid_cases = {
+                Path("docs/normative.md"): "---\nmaintenance: normative\n---\n\n# Standards\n",
+                Path("docs/partial.md"): "---\nmaintenance: living\nstatus: partial\nstatusNote: 等待上游契约\nauthority: reference\n---\n\n# Plan\n",
+                Path("docs/vitepress.md"): "---\nlayout: home\ntitle: Demo\n---\n\n# Home\n",
+                Path("docs/plain.md"): "# Plain doc\n",
+                Path("README.md"): "---\nmaintenance: invalid-outside-docs\n---\n\n# Root\n",
+            }
+            for relative, content in valid_cases.items():
+                (root / relative).write_text(content, encoding="utf-8")
+
+            with mock.patch.object(check_repo, "REPO_ROOT", root):
+                errors: list[str] = []
+                check_repo.check_doc_frontmatter(list(valid_cases.keys()), errors)
+                self.assertEqual([], errors)
+
+            invalid_cases = (
+                ("---\nmaintenance: active\n---\n", "maintenance"),
+                ("---\nstatus: wip\n---\n", "status"),
+                ("---\nstatus: partial\n---\n", "statusNote"),
+                ("---\nstatus: blocked\nstatusNote: \"\"\n---\n", "statusNote"),
+                ("---\nstatusNote: 缺少状态\n---\n", "同时声明 status"),
+                ("---\nauthority: canonical\n---\n", "authority"),
+            )
+            sample = Path("docs/sample.md")
+            for content, expected in invalid_cases:
+                with self.subTest(expected=expected, content=content):
+                    (root / sample).write_text(content, encoding="utf-8")
+                    with mock.patch.object(check_repo, "REPO_ROOT", root):
+                        errors = []
+                        check_repo.check_doc_frontmatter([sample], errors)
+                        self.assertTrue(
+                            any(expected in error for error in errors),
+                            errors,
+                        )
+
+
 if __name__ == "__main__":
     unittest.main()

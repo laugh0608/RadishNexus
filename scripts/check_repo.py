@@ -42,6 +42,7 @@ REQUIRED_FILES = (
     ".github/rulesets/master-protection.json",
     ".github/workflows/pr-check.yml",
     "docs/README.md",
+    "docs/STANDARDS.md",
     ARCHITECTURE_MAP,
     "docs/adr/0001-branch-and-pr-governance.md",
     "docs/adr/0016-minimal-docker-compose-self-hosting.md",
@@ -156,6 +157,11 @@ LOCAL_PATH_MARKERS = (
     re.compile(r"file://[^\s)`>]+", re.IGNORECASE),
     re.compile(r"codex://[^\s)`>]+", re.IGNORECASE),
 )
+VALID_FRONTMATTER_MAINTENANCE = frozenset({"frozen", "living", "normative"})
+VALID_FRONTMATTER_STATUS = frozenset({"open", "partial", "done", "blocked", "closed"})
+FRONTMATTER_STATUS_REQUIRING_NOTE = frozenset({"partial", "blocked"})
+VALID_FRONTMATTER_AUTHORITY = frozenset({"reference"})
+FRONTMATTER_KEY_LINE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*):(.*)$")
 
 
 def run_git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -312,6 +318,82 @@ def check_markdown(files: list[Path], errors: list[str]) -> None:
                 errors.append(
                     f"Markdown 链接目标不存在: {rendered}: {match.group(1)}"
                 )
+
+
+def parse_doc_frontmatter(text: str) -> dict[str, str] | None:
+    if not text.startswith("---\n"):
+        return None
+    lines = text.split("\n")
+    closing_index: int | None = None
+    for index in range(1, len(lines)):
+        if lines[index] == "---":
+            closing_index = index
+            break
+    if closing_index is None:
+        return None
+
+    fields: dict[str, str] = {}
+    for line in lines[1:closing_index]:
+        match = FRONTMATTER_KEY_LINE.match(line)
+        if not match:
+            continue
+        key = match.group(1)
+        raw_value = match.group(2).strip()
+        is_quoted = len(raw_value) >= 2 and (
+            (raw_value[0] == '"' and raw_value[-1] == '"')
+            or (raw_value[0] == "'" and raw_value[-1] == "'")
+        )
+        if is_quoted:
+            value = raw_value[1:-1].strip()
+        elif raw_value == "~" or raw_value.lower() == "null":
+            value = ""
+        else:
+            value = raw_value
+        fields[key] = value
+    return fields
+
+
+def check_doc_frontmatter(files: list[Path], errors: list[str]) -> None:
+    for relative in files:
+        if relative.suffix.lower() != ".md" or relative.parts[:1] != ("docs",):
+            continue
+        document = REPO_ROOT / relative
+        text = document.read_text(encoding="utf-8")
+        fields = parse_doc_frontmatter(text)
+        if fields is None:
+            continue
+        rendered = relative.as_posix()
+
+        if "maintenance" in fields and fields["maintenance"] not in VALID_FRONTMATTER_MAINTENANCE:
+            errors.append(
+                f"文档 frontmatter maintenance 取值无效: {rendered}: {fields['maintenance']!r}"
+            )
+
+        if "status" in fields:
+            status = fields["status"]
+            if status not in VALID_FRONTMATTER_STATUS:
+                errors.append(
+                    f"文档 frontmatter status 取值无效: {rendered}: {status!r}"
+                )
+            elif status in FRONTMATTER_STATUS_REQUIRING_NOTE and not fields.get("statusNote"):
+                errors.append(
+                    f"文档 frontmatter status={status!r} 时必须提供非空 statusNote: {rendered}"
+                )
+
+        if "statusNote" in fields:
+            if "status" not in fields:
+                errors.append(
+                    f"文档 frontmatter 存在 statusNote 时必须同时声明 status: {rendered}"
+                )
+            if not fields["statusNote"]:
+                errors.append(
+                    f"文档 frontmatter statusNote 不能为空: {rendered}"
+                )
+
+        if "authority" in fields and fields["authority"] not in VALID_FRONTMATTER_AUTHORITY:
+            errors.append(
+                f"文档 frontmatter authority 取值无效: {rendered}: {fields['authority']!r}"
+            )
 
 
 def check_agent_mirrors(errors: list[str]) -> None:
@@ -561,6 +643,7 @@ def main(argv: list[str] | None = None) -> int:
     check_text_files(files, errors)
     check_json(files, errors)
     check_markdown(files, errors)
+    check_doc_frontmatter(files, errors)
     check_architecture_map(errors)
     try:
         sync_architecture_map.sync(REPO_ROOT)

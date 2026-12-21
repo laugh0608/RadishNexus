@@ -26,6 +26,7 @@
 | 分支、PR、CI 和 Ruleset | [仓库治理](docs/governance/repository-governance.md)、[ADR 0001](docs/adr/0001-branch-and-pr-governance.md) |
 | Agent 协作、工作区和交接 | [Agent 协作与执行规则](docs/governance/agent-collaboration.md) |
 | 文档职责、ADR 和记录归位 | [文档治理](docs/governance/documentation-governance.md) |
+| 文档编写标准、元数据与 A/B/C 同步 | [文档编写标准](docs/STANDARDS.md) |
 | 工程、代码、测试和依赖 | [工程规范](docs/development/engineering-standards.md) |
 | 许可证、第三方材料和分发 | [许可与分发策略](docs/licensing-strategy.md) |
 
