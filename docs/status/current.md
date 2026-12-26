@@ -9,16 +9,17 @@ maintenance: living
 - **继续沿正式 Web 入口处理实际阻断。** 优先处理越权展示、草稿丢失、重复写入和主流程故障。分页专项已收尾，其他体验问题随页面处理。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
 - **沿用「我的工单」承接指派。** 合成成员可查待办、回查来源并结单，指派回执丢失后的交错重试已验证。若出现漏接、重复或过期待办，再评审[指派行动项](../topics.md#assignment-attention)。[双角色工单交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
 - **沿用停止线。** 无新故障证据时暂不扩展提醒、通用 Timeline、完整聊天或生产容量。真人持续使用与独立操作者观察分别判断。
-- **下一步复核同名项目的决策入口。** 从工作台进入「查看项目决策」，用两个同名项目核对筛选、翻页和撤权时项目身份是否清楚。优先复用[已有配置读取](../adr/0026-foundation-configuration-and-membership.md)，沿用[停止线](#停止线)。
+- **下一步复核「我的工单」。** 让同一成员在同名项目中各有一条同标题待办，核对能否在打开前区分，撤权后是否只移除失权项目的工单。若需扩展[待办响应](../adr/0052-workspace-my-tickets.md)，先评审契约。
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
-| 2026-12-26 | 工作台按名称和 key 区分同名项目，配置和工单页可核对。配置失权清空原选择 | [ADR-0067](../adr/0067-project-discovery-key.md) · [同名项目验收](reviews/2026-12-26-project-discovery-key.md) |
-| 2026-12-26 | `d1deb45` 验证项目、Initiative 和组件的跨页发现，修复组件重试、页面恢复与失权清理 | [普通成员入口验收](reviews/2026-12-26-member-discovery.md) |
-| 2026-12-26 | `beca2ab` 用 032 补齐 Initiative 事件归属。双角色 HTTPS 验证按名称选人选团队、创建、流转、跨页只读、冲突及重试，空库恢复核对回执与 Activity | [验收记录](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
-| 2026-12-20 | 接通 Initiative 首片的 Workspace 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
+| 2026-12-26 | 同名项目决策页补显 key，复验筛选、翻页和失权清理 | [决策页验收](reviews/2026-12-26-project-decision-heading.md) |
+| 2026-12-26 | `0e08e3f` 在工作台、配置和工单页按 key 区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [同名项目验收](reviews/2026-12-26-project-discovery-key.md) |
+| 2026-12-26 | `d1deb45` 验证项目、Initiative、组件跨页发现及失权清理 | [成员入口](reviews/2026-12-26-member-discovery.md) |
+| 2026-12-26 | `beca2ab` 用 032 补齐 Initiative 事件归属。验证双角色读写、冲突重试与空库恢复 | [双角色验收](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
+| 2026-12-20 | 接通 Initiative 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
 | 2026-12-20 | `cdd4468` 接通 Workspace owner 责任 Team 目录、分页重试与 Session 清理 | [Workspace owner 责任 Team 目录](reviews/2026-12-20-team-directory.md) |
 | 2026-12-20 | 补齐指派重试、Session 清理和 403 / 409 权限重读。双浏览器复核 Thread 取消、未知结果读回与 Document、staging 的 CSRF 处理 | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
 | 2026-12-20 | 复核代码、ADR、状态与架构图 | [日终收口](reviews/2026-12-20-daily-closeout.md) |

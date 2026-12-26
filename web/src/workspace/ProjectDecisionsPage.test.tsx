@@ -45,7 +45,79 @@ function pending<T>() {
   return { promise, resolve };
 }
 
+function expectProjectCleared() {
+  expect(screen.queryByText(project.name)).toBeNull();
+  expect(screen.queryByText(project.key)).toBeNull();
+  expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+}
+
 describe("Project Decisions page", () => {
+  it("resets the filter and rejects a late filtered page when switching between namesakes", async () => {
+    const api = client();
+    const west = { ...project, id: "prj_west", key: "west" };
+    const oldProject = pending<typeof project>();
+    const oldDecisions = pending<typeof page>();
+    vi.mocked(api.project)
+      .mockResolvedValueOnce(project)
+      .mockResolvedValueOnce(project)
+      .mockReturnValueOnce(oldProject.promise)
+      .mockResolvedValue(west);
+    vi.mocked(api.decisions)
+      .mockResolvedValueOnce(page)
+      .mockResolvedValueOnce(page)
+      .mockReturnValueOnce(oldDecisions.promise)
+      .mockResolvedValue({
+        items: [{ id: "dec_west", title: "First work", status: "proposed" }],
+        nextCursor: null,
+      });
+    const view = render(<ProjectDecisionsPage {...props} client={api} />);
+    const filter = () =>
+      screen.getByRole<HTMLSelectElement>("combobox", { name: "决策状态" });
+    const question = () =>
+      screen.getByRole("link", { name: "First work" }).getAttribute("href");
+    await screen.findByRole("heading", { name: "Private project · MAIN" });
+    expect(question()).toBe("/workspaces/wrk_main/decisions/dec_first");
+    fireEvent.change(filter(), { target: { value: "proposed" } });
+    fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+    expectProjectCleared();
+    const signal = vi.mocked(api.decisions).mock.calls.at(-1)![3]!;
+    expect(api.decisions).toHaveBeenLastCalledWith(
+      props.workspaceID,
+      project.id,
+      "next_page",
+      signal,
+      "proposed",
+    );
+    expect(api.project).toHaveBeenLastCalledWith(
+      props.workspaceID,
+      project.id,
+      signal,
+    );
+    view.rerender(
+      <ProjectDecisionsPage {...props} projectID={west.id} client={api} />,
+    );
+    await screen.findByRole("heading", { name: "Private project · west" });
+    expect(signal.aborted).toBe(true);
+    await act(async () => {
+      oldProject.resolve(project);
+      oldDecisions.resolve(page);
+    });
+    expect(
+      screen.getByRole("heading", { name: "Private project · west" }),
+    ).toBeDefined();
+    expect(screen.queryByText(project.key)).toBeNull();
+    expect(question()).toBe("/workspaces/wrk_main/decisions/dec_west");
+    expect(filter().value).toBe("");
+    expect(screen.getByText("第 1 页")).toBeDefined();
+    expect(api.decisions).toHaveBeenLastCalledWith(
+      props.workspaceID,
+      west.id,
+      undefined,
+      expect.any(AbortSignal),
+      undefined,
+    );
+  });
+
   it("shows long questions as plain text and labels both states without write actions", async () => {
     const api = client();
     const title =
@@ -93,7 +165,7 @@ describe("Project Decisions page", () => {
         lateProject.resolve(project);
         latePage.resolve(page);
       });
-      expect(screen.queryByText(project.name)).toBeNull();
+      expectProjectCleared();
       expect(screen.queryByText("First work")).toBeNull();
       expect(screen.queryByText("当前项目没有可显示的决策。")).toBeNull();
       const signal = vi.mocked(api.project).mock.calls.at(-1)![2]!;
@@ -112,7 +184,7 @@ describe("Project Decisions page", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "无法读取项目决策，请重试。",
     );
-    expect(screen.queryByText(project.name)).toBeNull();
+    expectProjectCleared();
     expect(screen.queryByText("First work")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重试本页决策" }));
     await screen.findByText("First work");
@@ -152,44 +224,60 @@ describe("Project Decisions page", () => {
       );
     },
   );
-  it("clears the project on a retry denied by current permissions and starts at the first page when access is restored", async () => {
-    const api = client();
-    vi.mocked(api.decisions)
-      .mockResolvedValueOnce(page)
-      .mockRejectedValueOnce(new AuthRequestError("temporary", { status: 503 }))
-      .mockRejectedValueOnce(new AuthRequestError("revoked", { status: 404 }))
-      .mockResolvedValue(page);
-    render(<ProjectDecisionsPage {...props} client={api} />);
-    await screen.findByText("First work");
-    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-    expect(screen.queryByText(project.name)).toBeNull();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "重试本页决策" }),
-    );
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "该项目已不可访问，请返回工作台。",
-    );
-    expect(api.decisions).toHaveBeenLastCalledWith(
-      "wrk_main",
-      "prj_main",
-      "next_page",
-      expect.any(AbortSignal),
-      undefined,
-    );
-    expect(screen.queryByText("First work")).toBeNull();
-    expect(screen.queryByText(project.name)).toBeNull();
-    expect(screen.queryByRole("button", { name: "重试本页决策" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "重新读取决策" }));
-    await screen.findByText("First work");
-    expect(api.decisions).toHaveBeenLastCalledWith(
-      "wrk_main",
-      "prj_main",
-      undefined,
-      expect.any(AbortSignal),
-      undefined,
-    );
-    expect(screen.getByText("第 1 页")).toBeDefined();
-  });
+  it.each(["", "proposed"] as const)(
+    "clears both reads on revoked retry and recovers at page one with filter '%s'",
+    async (status) => {
+      const api = client();
+      vi.mocked(api.decisions).mockResolvedValueOnce(page);
+      if (status) vi.mocked(api.decisions).mockResolvedValueOnce(page);
+      vi.mocked(api.decisions)
+        .mockRejectedValueOnce(
+          new AuthRequestError("temporary", { status: 503 }),
+        )
+        .mockRejectedValueOnce(new AuthRequestError("revoked", { status: 404 }))
+        .mockResolvedValue(page);
+      render(<ProjectDecisionsPage {...props} client={api} />);
+      await screen.findByText("First work");
+      const filter = screen.getByRole<HTMLSelectElement>("combobox", {
+        name: "决策状态",
+      });
+      if (status) fireEvent.change(filter, { target: { value: status } });
+      fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+      expectProjectCleared();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "重试本页决策" }),
+      );
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "该项目已不可访问，请返回工作台。",
+      );
+      expect(api.decisions).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        "next_page",
+        expect.any(AbortSignal),
+        status || undefined,
+      );
+      expect(screen.queryByText("First work")).toBeNull();
+      expectProjectCleared();
+      expect(screen.queryByRole("button", { name: "重试本页决策" })).toBeNull();
+      expect(screen.queryByRole("navigation", { name: "决策分页" })).toBeNull();
+      expect(filter.value).toBe(status);
+      fireEvent.click(screen.getByRole("button", { name: "重新读取决策" }));
+      await screen.findByText("First work");
+      expect(api.decisions).toHaveBeenLastCalledWith(
+        "wrk_main",
+        "prj_main",
+        undefined,
+        expect.any(AbortSignal),
+        status || undefined,
+      );
+      expect(filter.value).toBe(status);
+      expect(
+        screen.getByRole("heading", { name: "Private project · MAIN" }),
+      ).toBeDefined();
+      expect(screen.getByText("第 1 页")).toBeDefined();
+    },
+  );
 
   it.each([
     { action: "重试本页决策", after: "filtered", pageNumber: 2 },
@@ -230,7 +318,7 @@ describe("Project Decisions page", () => {
       fireEvent.click(screen.getByRole("button", { name: "下一页" }));
 
       const recover = await screen.findByRole("button", { name: action });
-      expect(screen.queryByText(project.name)).toBeNull();
+      expectProjectCleared();
       expect(screen.queryByRole("link", { name: "Accepted work" })).toBeNull();
       const failedSignal = vi.mocked(api.decisions).mock.calls.at(-1)![3];
       fireEvent.click(recover);
@@ -271,7 +359,7 @@ describe("Project Decisions page", () => {
       ),
     );
     await act(async () => late.resolve(page));
-    expect(screen.queryByText(project.name)).toBeNull();
+    expectProjectCleared();
     expect(screen.queryByText("First work")).toBeNull();
     act(() =>
       window.dispatchEvent(
@@ -279,7 +367,7 @@ describe("Project Decisions page", () => {
       ),
     );
     await screen.findByRole("alert");
-    expect(screen.queryByText(project.name)).toBeNull();
+    expectProjectCleared();
     expect(api.decisions).toHaveBeenLastCalledWith(
       "wrk_main",
       "prj_main",
@@ -321,13 +409,16 @@ describe("Project Decisions page", () => {
         "href",
       ),
     ).toBe("/workspaces/wrk_main/decisions/dec_first");
+    expect(
+      screen.getByRole("heading", { name: "Private project · MAIN" }),
+    ).toBeDefined();
     expect(screen.getByText(/项目已归档/)).toBeDefined();
     expect(
       (screen.getByRole("button", { name: "上一页" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-    expect(screen.queryByText("Private project")).toBeNull();
+    expectProjectCleared();
     await screen.findByText("Second work");
     expect(api.decisions).toHaveBeenLastCalledWith(
       "wrk_main",
@@ -364,7 +455,7 @@ describe("Project Decisions page", () => {
     await screen.findByText("当前项目没有可显示的决策。");
     fireEvent.click(screen.getByRole("button", { name: "刷新决策列表" }));
     await screen.findByRole("alert");
-    expect(screen.queryByText(project.name)).toBeNull();
+    expectProjectCleared();
     fireEvent.click(screen.getByRole("button", { name: "重新读取决策" }));
     await screen.findByText("First work");
   });
@@ -383,7 +474,7 @@ describe("Project Decisions page", () => {
     await screen.findByRole("alert");
     await act(async () => late.resolve(page));
     expect(screen.queryByText("First work")).toBeNull();
-    expect(screen.queryByText(project.name)).toBeNull();
+    expectProjectCleared();
   });
   it("aborts old Project/Workspace responses and resets pagination", async () => {
     const api = client();
@@ -412,6 +503,9 @@ describe("Project Decisions page", () => {
     await act(async () => late.resolve(page));
     expect(screen.queryByText("First work")).toBeNull();
     expect(screen.queryByText(project.name)).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Other project · MAIN" }),
+    ).toBeDefined();
     expect(api.decisions).toHaveBeenLastCalledWith(
       "wrk_other",
       "prj_other",
@@ -443,7 +537,7 @@ describe("Project Decisions page", () => {
       });
       await screen.findByRole("alert");
       expect(screen.queryByText("First work")).toBeNull();
-      expect(screen.queryByText(project.name)).toBeNull();
+      expectProjectCleared();
       expect(api.decisions).toHaveBeenLastCalledWith(
         "wrk_main",
         "prj_main",
@@ -478,7 +572,7 @@ describe("Project Decisions page", () => {
       fireEvent.click(screen.getByRole("button", { name: "刷新决策列表" }));
       await waitFor(() => expect(expired).toHaveBeenCalledOnce());
       expect(screen.queryByText("First work")).toBeNull();
-      expect(screen.queryByText(project.name)).toBeNull();
+      expectProjectCleared();
     },
   );
 });
@@ -517,6 +611,9 @@ it("resets on status changes, ignores a late older page, and preserves the filte
   );
   fireEvent.click(screen.getByRole("button", { name: "下一页" }));
   await screen.findByText("本页没有「已确认」决策。");
+  expect(
+    screen.getByRole("heading", { name: "Private project · MAIN" }),
+  ).toBeDefined();
   expect(api.decisions).toHaveBeenLastCalledWith(
     "wrk_main",
     "prj_main",

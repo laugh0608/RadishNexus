@@ -4,7 +4,7 @@ import {
   collaborationPagePath,
   type DecisionStatus,
 } from "../collaboration/api";
-import { PageReadError } from "./configuration-ui";
+import { ConfigurationName, PageReadError } from "./configuration-ui";
 import {
   decisionStatusLabels,
   isDecisionStatus,
@@ -175,7 +175,9 @@ function ProjectDecisions({
         />
       ) : (
         <>
-          <h2>{state.project.name}</h2>
+          <h2>
+            <ConfigurationName object={state.project} />
+          </h2>
           {state.project.status === "archived" ? (
             <p>项目已归档 · 可浏览历史决策</p>
           ) : null}
