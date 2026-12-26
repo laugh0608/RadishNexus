@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { mockPageProject } from "./test/collaboration-page";
 import { projectTicketsClient } from "./workspace/project-tickets-api";
 import {
   AuthRequestError,
@@ -611,7 +612,10 @@ describe("authenticated Web Shell", () => {
     );
   });
 
-  it("loads a canonical collaboration object only after Session bootstrap", async () => {
+  it("loads a canonical collaboration object only after Session bootstrap", async ({
+    onTestFinished,
+  }) => {
+    onTestFinished(mockPageProject());
     const collaborationClient = testCollaborationClient();
     render(
       <App
@@ -628,6 +632,10 @@ describe("authenticated Web Shell", () => {
     expect(
       screen.getByRole("link", { name: "Main Workspace 切换" }),
     ).toBeDefined();
+    expect(screen.getByText("prj_main").closest("dd")?.textContent).toContain(
+      "服务改造 · MAIN",
+    );
+    expect(screen.queryByRole("link", { name: "打开原消息" })).toBeNull();
     expect(collaborationClient.loadView).toHaveBeenCalledWith(
       "wrk_main",
       "thread",

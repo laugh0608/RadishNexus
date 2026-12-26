@@ -12,6 +12,8 @@ import {
   decisionView,
   proposedDecision,
   mockPageProject,
+  thread,
+  threadView,
   ticket,
 } from "../test/collaboration-page";
 import { CollaborationPage } from "./CollaborationPage";
@@ -28,40 +30,9 @@ import {
   type DecisionReview,
   type DecisionReviewPage,
   type DecisionCurrent,
-  type ThreadCurrent,
 } from "./api";
 
 const now = "2026-09-02T03:04:05Z";
-
-const thread: ThreadCurrent = {
-  ref: { type: "thread", id: "thr_source" },
-  project: { type: "project", id: "prj_main" },
-  originChannel: {
-    ref: { type: "channel", id: "chn_main" },
-    title: "Project Channel",
-  },
-  title: "Choose the collaboration boundary",
-  visibility: "restricted",
-  createdBy: { kind: "user", id: "usr_contributor" },
-  createdAt: now,
-  updatedAt: now,
-};
-
-const threadView: CollaborationView<ThreadCurrent> = {
-  current: thread,
-  relations: [
-    {
-      visibility: "readable",
-      direction: "outgoing",
-      relationType: "started-from",
-      target: {
-        ref: { type: "message", id: "msg_source" },
-        title: "Message",
-      },
-    },
-  ],
-  timeline: [],
-};
 
 beforeEach(mockPageProject);
 
@@ -555,6 +526,7 @@ describe("CollaborationPage", () => {
         clientOperationID: "web:stable-proposal",
         question: "Adopt the collaboration boundary?",
       },
+      expect.any(AbortSignal),
     );
     expect(proposeDecision).toHaveBeenNthCalledWith(
       2,
@@ -564,6 +536,7 @@ describe("CollaborationPage", () => {
         clientOperationID: "web:stable-proposal",
         question: "Adopt the collaboration boundary?",
       },
+      expect.any(AbortSignal),
     );
   });
 

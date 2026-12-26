@@ -6,22 +6,22 @@ maintenance: living
 
 ## 接下来的事项
 
-- **优先处理正式 Web 入口的越权展示、草稿丢失、重复写入和主流程故障。** 分页专项已收尾。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
-- **沿用「我的工单」承接指派。** 已验[双角色交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)和回执丢失后的交错重试。出现漏接、重复或过期待办时再评审[指派行动项](../topics.md#assignment-attention)。
-- **沿用停止线。** 无新故障证据时暂不扩展提醒、通用 Timeline、完整聊天或生产容量。真人持续使用与独立操作者观察分别判断。
-- **下一步只读复核讨论详情。** 查项目身份、原消息路径与撤权清理。
+- **优先处理 Web 越权展示、草稿丢失、重复写入和主流程故障。** 分页专项已收尾。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
+- **用「我的工单」承接指派。** 已验[双角色交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)及回执丢失后的交错重试。漏接、重复或过期时再评审[指派行动项](../topics.md#assignment-attention)。
+- **停止线。** 无新故障证据暂不扩展提醒、通用 Timeline、完整聊天或生产容量。真人持续使用与独立操作者观察分别判断。
+- **下一步只读复核频道页。** 查项目与频道身份、消息定位和撤权。
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
 | 2026-12-26 | `7bf6e3f` 待办、`e54b957` 工单详情显示 key | [待办](reviews/2026-12-26-my-ticket-project-key.md) · [详情](reviews/2026-12-26-ticket-project-identity.md) |
-| 2026-12-26 | `c92290f` 决策列表。详情显示 key，失权清草稿 | [列表](reviews/2026-12-26-project-decision-heading.md) · [详情](reviews/2026-12-26-decision-project-identity.md) |
+| 2026-12-26 | `c92290f` 决策列表、`6c46cb4` 决策详情与讨论详情显示 key | [列表](reviews/2026-12-26-project-decision-heading.md) · [决策](reviews/2026-12-26-decision-project-identity.md) · [讨论](reviews/2026-12-26-thread-project-identity.md) |
 | 2026-12-26 | `0e08e3f` 工作台、配置和工单页区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [验收](reviews/2026-12-26-project-discovery-key.md) |
-| 2026-12-26 | `d1deb45` 验证项目、Initiative、组件跨页发现及失权清理 | [成员入口](reviews/2026-12-26-member-discovery.md) |
-| 2026-12-26 | `beca2ab` 用 032 补齐 Initiative 事件归属。验证双角色读写、冲突重试与空库恢复 | [双角色验收](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
+| 2026-12-26 | `d1deb45` 项目、Initiative、组件翻页与撤权 | [成员入口](reviews/2026-12-26-member-discovery.md) |
+| 2026-12-26 | `beca2ab` 032 补齐 Initiative 事件归属，已验双角色、冲突重试与空库恢复 | [双角色验收](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
 | 2026-12-20 | 接通 Initiative 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
-| 2026-12-20 | `cdd4468` 接通 Workspace owner 责任 Team 目录、分页重试与 Session 清理 | [Workspace owner 责任 Team 目录](reviews/2026-12-20-team-directory.md) |
+| 2026-12-20 | `cdd4468` Workspace owner 责任 Team 目录、分页重试与会话清理 | [目录验收](reviews/2026-12-20-team-directory.md) |
 | 2026-12-20 | 补齐指派重试、Session 清理和 403 / 409 权限重读。双浏览器复核 Thread 取消、未知结果读回与 Document、staging 的 CSRF 处理 | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
 | 2026-12-20 | 复核代码、ADR、状态与架构图 | [日终收口](reviews/2026-12-20-daily-closeout.md) |
 | 2026-12-14 | 消息工单分页恢复收尾；双合成成员完成讨论 → 决策 → 指派 → 文档修订 → 结单及替代后来源回查；文档保存/恢复与决策复核精确重试及撤权已验 | [当日提交与验收](reviews/2026-12-14-daily-closeout.md#提交回顾) · [验证范围与待观察项](reviews/2026-12-14-daily-closeout.md#验证范围与待观察项) |

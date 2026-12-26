@@ -26,7 +26,6 @@ export async function readCollaborationPage(
     signal,
     entityType === "ticket" ? "ticket-page" : "summary",
   );
-  if (entityType === "thread") return { view, identity: null };
 
   // Only the authorized detail identifies the project, including on direct entry.
   signal.throwIfAborted();
@@ -47,7 +46,7 @@ export async function readCollaborationPage(
     );
     if (project.kind !== "project" || project.id !== projectID)
       throw new CollaborationRequestError("所属项目与返回的配置不一致。");
-    return { view, identity: { entityType, project } };
+    return { view, project };
   } catch (error) {
     if (!(error instanceof AuthRequestError)) throw error;
     const { status, code } = error;

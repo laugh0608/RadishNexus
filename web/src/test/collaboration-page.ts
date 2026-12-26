@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import type {
   CollaborationView,
   TicketCurrent,
+  ThreadCurrent,
   DecisionCurrent,
 } from "../collaboration/api";
 import {
@@ -29,6 +30,36 @@ export function mockPageProject() {
 }
 
 const now = "2026-09-02T03:04:05Z";
+
+export const thread: ThreadCurrent = {
+  ref: { type: "thread", id: "thr_source" },
+  project: { type: "project", id: "prj_main" },
+  originChannel: {
+    ref: { type: "channel", id: "chn_main" },
+    title: "Project Channel",
+  },
+  title: "Choose the collaboration boundary",
+  visibility: "restricted",
+  createdBy: { kind: "user", id: "usr_contributor" },
+  createdAt: now,
+  updatedAt: now,
+};
+
+export const threadView: CollaborationView<ThreadCurrent> = {
+  current: thread,
+  relations: [
+    {
+      visibility: "readable",
+      direction: "outgoing",
+      relationType: "started-from",
+      target: {
+        ref: { type: "message", id: "msg_source" },
+        title: "Message",
+      },
+    },
+  ],
+  timeline: [],
+};
 
 export const ticket: CollaborationView<TicketCurrent> = {
   current: {

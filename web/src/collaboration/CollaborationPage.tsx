@@ -99,6 +99,7 @@ function CollaborationPageContent({
   const [relationsRevision, setRelationsRevision] = useState(0);
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [question, setQuestion] = useState("");
+  const [replyBody, setReplyBody] = useState("");
   const [pendingProposal, setPendingProposal] =
     useState<PendingProposal | null>(null);
   const [proposalResult, setProposalResult] =
@@ -106,30 +107,29 @@ function CollaborationPageContent({
   const [ticketResult, setTicketResult] = useState<CreateTicketOutcome | null>(
     null,
   );
-  const [submitting, setSubmitting] = useState<
-    "proposal" | "acceptance" | "ticket" | null
-  >(null);
+  const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const activeRead = useRef<AbortController | null>(null);
-  const clearProtectedState = useCallback(() => {
+  const clearProtectedState = useCallback((message: string) => {
     activeRead.current?.abort();
     setState({
       status: "error",
-      message: "登录已失效，请重新登录。",
+      message,
       accessLost: true,
     });
     setQuestion("");
+    setReplyBody("");
     setPendingProposal(null);
     setProposalResult(null);
     setTicketResult(null);
-    setSubmitting(null);
+    setSubmitting(false);
     setActionError(null);
     setActionNotice(null);
   }, []);
   const expireSession = useCallback(() => {
-    clearProtectedState();
+    clearProtectedState("登录已失效，请重新登录。");
     onSessionExpired();
   }, [clearProtectedState, onSessionExpired]);
 
@@ -159,18 +159,25 @@ function CollaborationPageContent({
         }
         const status =
           error instanceof CollaborationRequestError ? error.status : undefined;
-        setState({
-          status: "error",
-          message: collaborationError(error),
-          accessLost: status === 403 || status === 404,
-        });
+        const message = collaborationError(error);
+        if (status === 403 || status === 404) clearProtectedState(message);
+        else setState({ status: "error", message, accessLost: false });
       },
     );
     return () => controller.abort();
-  }, [client, entityID, entityType, expireSession, reloadKey, workspaceID]);
+  }, [
+    clearProtectedState,
+    client,
+    entityID,
+    entityType,
+    expireSession,
+    reloadKey,
+    workspaceID,
+  ]);
 
   const clearView = useCallback(() => {
     activeRead.current?.abort();
+    setSubmitting(false);
     setState({ status: "loading" });
   }, []);
   const relationChanged = useCallback(() => {
@@ -178,13 +185,8 @@ function CollaborationPageContent({
     setReloadKey((k) => k + 1);
   }, [clearView]);
   const relationUnavailable = useCallback(() => {
-    activeRead.current?.abort();
-    setState({
-      status: "error",
-      message: "当前权限已变化，请重新读取。",
-      accessLost: true,
-    });
-  }, []);
+    clearProtectedState("当前权限已变化，请重新读取。");
+  }, [clearProtectedState]);
   useEffect(() => {
     const visible = () => {
       if (document.visibilityState === "visible") relationChanged();
@@ -192,20 +194,19 @@ function CollaborationPageContent({
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) relationChanged();
     };
-    const pageHide = entityType === "thread" ? relationChanged : clearView;
     window.addEventListener("focus", relationChanged);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("pageshow", restored);
     window.addEventListener("popstate", relationChanged);
-    window.addEventListener("pagehide", pageHide);
+    window.addEventListener("pagehide", clearView);
     return () => {
       window.removeEventListener("focus", relationChanged);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("pageshow", restored);
       window.removeEventListener("popstate", relationChanged);
-      window.removeEventListener("pagehide", pageHide);
+      window.removeEventListener("pagehide", clearView);
     };
-  }, [clearView, entityType, relationChanged]);
+  }, [clearView, relationChanged]);
   const decisionCurrent =
     state.status === "ready" && isDecisionCurrent(state.view.current)
       ? state.view.current
@@ -343,15 +344,7 @@ function CollaborationPageContent({
       return true;
     }
     if (error instanceof CollaborationRequestError && error.status === 404) {
-      setQuestion("");
-      setPendingProposal(null);
-      setProposalResult(null);
-      setTicketResult(null);
-      setState({
-        status: "error",
-        message: error.userMessage,
-        accessLost: true,
-      });
+      clearProtectedState(error.userMessage);
       return true;
     }
     if (
@@ -371,10 +364,17 @@ function CollaborationPageContent({
 
   const proposeDecision = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (entityType !== "thread" || state.status !== "ready") {
+    const signal = activeRead.current?.signal;
+    if (
+      entityType !== "thread" ||
+      state.status !== "ready" ||
+      submitting ||
+      !signal ||
+      signal.aborted
+    ) {
       return;
     }
-    setSubmitting("proposal");
+    setSubmitting(true);
     setActionError(null);
     setActionNotice(null);
     let operation = pendingProposal;
@@ -384,15 +384,21 @@ function CollaborationPageContent({
         setPendingProposal(operation);
       } catch (error) {
         setActionError(collaborationError(error));
-        setSubmitting(null);
+        setSubmitting(false);
         return;
       }
     }
     try {
-      const result = await client.proposeDecision(workspaceID, entityID, {
-        clientOperationID: operation.id,
-        question: operation.question,
-      });
+      const result = await client.proposeDecision(
+        workspaceID,
+        entityID,
+        {
+          clientOperationID: operation.id,
+          question: operation.question,
+        },
+        signal,
+      );
+      if (signal.aborted) return;
       setProposalResult(result);
       setQuestion("");
       setPendingProposal(null);
@@ -402,18 +408,21 @@ function CollaborationPageContent({
           : "已确认此前重试创建的同一 Decision。",
       );
     } catch (error) {
-      if (!revokeVisibleState(error)) {
+      if (!signal.aborted && !revokeVisibleState(error)) {
         setActionError(collaborationError(error));
       }
     } finally {
-      setSubmitting(null);
+      if (!signal.aborted) setSubmitting(false);
     }
   };
 
   const discussionWrite = useExecutionWrite({
     onSessionExpired: expireSession,
   });
-  const replyWrite = useExecutionWrite({ onSessionExpired: expireSession });
+  const replyWrite = useExecutionWrite({
+    onSessionExpired: expireSession,
+    onUnavailable: relationUnavailable,
+  });
   const messageWrite = useExecutionWrite({ onSessionExpired: expireSession });
   const clearMessage = messageWrite.clear;
   const clearDiscussion = discussionWrite.clear;
@@ -421,10 +430,10 @@ function CollaborationPageContent({
   useEffect(() => {
     if (state.status === "error") {
       clearDiscussion();
-      clearReply();
+      if (accessLost) clearReply();
       clearMessage();
     }
-  }, [state.status, clearDiscussion, clearReply, clearMessage]);
+  }, [state.status, accessLost, clearDiscussion, clearReply, clearMessage]);
 
   if (state.status === "loading") {
     return (
@@ -480,13 +489,7 @@ function CollaborationPageContent({
         entityType={entityType}
         entityID={entityID}
         onSessionExpired={expireSession}
-        onUnavailable={() =>
-          setState({
-            status: "error",
-            message: "当前无法访问这个协作对象。",
-            accessLost: true,
-          })
-        }
+        onUnavailable={() => clearProtectedState("当前无法访问这个协作对象。")}
       />
       {userID &&
       isThreadCurrent(current) &&
@@ -495,7 +498,7 @@ function CollaborationPageContent({
           scope={{ workspace: workspaceID, kind: "thread", id: entityID }}
           userID={userID}
           onSessionExpired={expireSession}
-          onChanged={() => setReloadKey((k) => k + 1)}
+          onChanged={relationChanged}
           onLeft={() => navigate?.("/")}
         />
       ) : null}
@@ -516,19 +519,11 @@ function CollaborationPageContent({
           <strong>{currentStatus(current)}</strong>
         </div>
         <dl className="collaboration-meta">
-          {state.identity ? (
-            <CollaborationProjectIdentity
-              workspaceID={workspaceID}
-              {...state.identity}
-            />
-          ) : (
-            <div>
-              <dt>Project</dt>
-              <dd>
-                <code>{current.project.id}</code>
-              </dd>
-            </div>
-          )}
+          <CollaborationProjectIdentity
+            workspaceID={workspaceID}
+            entityType={entityType}
+            project={state.project}
+          />
           <div>
             <dt>Created by</dt>
             <dd>
@@ -579,9 +574,12 @@ function CollaborationPageContent({
               channel={current.originChannel.ref.id}
               thread={entityID}
               onSessionExpired={expireSession}
+              body={replyBody}
+              setBody={setReplyBody}
               write={replyWrite}
               messageWrite={messageWrite}
               onChanged={relationChanged}
+              onUnavailable={relationUnavailable}
             />
           )}
           {isThreadCurrent(current) && (
@@ -687,7 +685,7 @@ function CollaborationPageContent({
               <label>
                 <span>Decision 问题</span>
                 <textarea
-                  disabled={submitting !== null}
+                  disabled={submitting}
                   onChange={(event) => {
                     const value = event.target.value;
                     setQuestion(value);
@@ -704,12 +702,10 @@ function CollaborationPageContent({
               </label>
               <button
                 className="primary-button"
-                disabled={submitting !== null || question.trim() === ""}
+                disabled={submitting || question.trim() === ""}
                 type="submit"
               >
-                {submitting === "proposal"
-                  ? "正在提案…"
-                  : "创建 Proposed Decision"}
+                {submitting ? "正在提案…" : "创建 Proposed Decision"}
               </button>
             </form>
           ) : isDecisionCurrent(current) ? (

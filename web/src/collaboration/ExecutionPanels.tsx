@@ -588,40 +588,57 @@ export function ExecutionReplies({
   workspace,
   channel,
   thread,
+  body,
+  setBody,
   onSessionExpired,
   write,
   messageWrite,
   onChanged,
+  onUnavailable,
 }: {
   workspace: string;
   channel: string;
   thread: string;
+  body: string;
+  setBody: (body: string) => void;
   onSessionExpired: () => void;
   write: ExecutionWrite;
   messageWrite: ExecutionWrite;
   onChanged: () => void;
+  onUnavailable: () => void;
 }) {
   const [before, setBefore] = useState<string>();
   const [reload, setReload] = useState(0);
-  const [body, setBody] = useState("");
+  const clearReply = write.clear;
   const load = useCallback(
-    (signal: AbortSignal) => {
+    async (signal: AbortSignal) => {
       void reload;
-      return executionClient.replies(
+      const page = await executionClient.replies(
         workspace,
         thread,
         channel,
         before,
         signal,
       );
+      if (!signal.aborted && !page.canReply) {
+        clearReply();
+        setBody("");
+      }
+      return page;
     },
-    [workspace, thread, channel, before, reload],
+    [workspace, thread, channel, before, reload, clearReply, setBody],
   );
-  const { data, error } = useExecutionRead(load, onSessionExpired, true, () => {
-    write.clear();
-    messageWrite.clear();
-    setBody("");
-  });
+  const { data, error } = useExecutionRead(
+    load,
+    onSessionExpired,
+    true,
+    (status) => {
+      clearReply();
+      messageWrite.clear();
+      setBody("");
+      if (status !== 401) onUnavailable();
+    },
+  );
   return (
     <section className="collaboration-panel" aria-label="讨论回复">
       <h2>讨论回复</h2>
@@ -707,7 +724,7 @@ export function ExecutionReplies({
       ) : (
         <p role="status">正在读取回复…</p>
       )}
-      {!error && <OperationStatus write={write} />}
+      {data?.canReply && <OperationStatus write={write} />}
     </section>
   );
 }
