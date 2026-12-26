@@ -216,15 +216,38 @@ export function csrfTokenFromCookie(cookie: string): string | null {
   return null;
 }
 
-async function responseError(response: Response): Promise<AuthRequestError> {
-  let code: string | undefined;
+export async function responseErrorCode(
+  response: Response,
+): Promise<string | undefined> {
   try {
     const payload = record(await response.json(), "error response");
     const error = record(payload.error, "error response.error");
-    code = string(error.code, "error response.error.code");
+    return string(error.code, "error response.error.code");
   } catch {
-    code = undefined;
+    return undefined;
   }
+}
+
+export function requireWorkspaceAuthentication(
+  workspaceID: string,
+  error: unknown,
+): boolean {
+  if (
+    !(error instanceof AuthRequestError) ||
+    error.status !== 403 ||
+    error.code !== "workspace_authentication_required"
+  )
+    return false;
+  window.dispatchEvent(
+    new CustomEvent("radishnexus-workspace-authentication", {
+      detail: workspaceID,
+    }),
+  );
+  return true;
+}
+
+async function responseError(response: Response): Promise<AuthRequestError> {
+  const code = await responseErrorCode(response);
   return new AuthRequestError(authErrorMessage(response.status, code), {
     code,
     status: response.status,

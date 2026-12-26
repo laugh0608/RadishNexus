@@ -1,4 +1,8 @@
-import { AuthRequestError, csrfTokenFromCookie } from "../auth/api";
+import {
+  AuthRequestError,
+  csrfTokenFromCookie,
+  responseErrorCode,
+} from "../auth/api";
 import { validPathID } from "./api";
 
 export type StagingTarget = {
@@ -34,6 +38,7 @@ export type StagingClient = {
     workspace: string,
     ciRun: string,
     input: StagingInput,
+    signal?: AbortSignal,
   ): Promise<StagingResult>;
 };
 function fields(v: unknown, names: string[]): Record<string, unknown> {
@@ -102,6 +107,24 @@ function path(workspace: string, ciRun: string) {
     throw new AuthRequestError("构建地址无效。");
   return `/api/v1/workspaces/${encodeURIComponent(workspace)}/ci-runs/${encodeURIComponent(ciRun)}`;
 }
+function failureMessage(
+  status: number,
+  code: string | undefined,
+  recording: boolean,
+) {
+  if (status === 401) return "会话已失效，请重新登录。";
+  if (code === "csrf_failed") return "安全校验失败，请刷新页面后重试。";
+  if (code === "workspace_authentication_required")
+    return "此工作区需要重新认证。";
+  if (status === 403) return "当前没有记录该环境的权限。";
+  if (status === 404) return "构建或环境不可用。";
+  if (!recording) return "无法读取可选环境，请重试。";
+  if (status === 409)
+    return "记录冲突：该构建可能已有环境记录，或当前目标状态不允许记录。";
+  if (status === 400) return "记录内容无效，请检查确认信息与时间。";
+  return "未能确认记录结果，请重试。";
+}
+
 async function request(
   url: string,
   input?: StagingInput,
@@ -137,47 +160,27 @@ async function request(
     );
   }
   if (!response.ok) {
-    let code: string | undefined;
-    if (response.status === 403) {
-      const payload = await response.json().catch(() => null);
-      const value =
-        payload && typeof payload === "object" && !Array.isArray(payload)
-          ? (payload as { error?: unknown }).error
-          : undefined;
-      const candidate =
-        value && typeof value === "object" && !Array.isArray(value)
-          ? (value as { code?: unknown }).code
-          : undefined;
-      code = typeof candidate === "string" ? candidate : undefined;
-    }
-    throw new AuthRequestError(
-      response.status === 401
-        ? "会话已失效，请重新登录。"
-        : code === "csrf_failed"
-          ? "安全校验失败，请刷新页面后重试。"
-          : response.status === 403
-            ? "当前没有记录该环境的权限。"
-            : response.status === 404
-              ? "构建或环境不可用。"
-              : response.status === 409
-                ? "记录冲突：该构建可能已有环境记录，或当前目标状态不允许记录。"
-                : response.status === 400
-                  ? "记录内容无效，请检查确认信息与时间。"
-                  : "未能确认记录结果，请重试。",
-      { code, status: response.status },
-    );
+    const code =
+      response.status === 403 ? await responseErrorCode(response) : undefined;
+    throw new AuthRequestError(failureMessage(response.status, code, !!input), {
+      code,
+      status: response.status,
+    });
   }
+  const invalidResponse = input
+    ? "服务响应格式不正确，尚不能确认结果。"
+    : "环境列表不符合当前协议，请重新读取。";
   if (
     !response.headers
       .get("Content-Type")
       ?.toLowerCase()
       .includes("application/json")
   )
-    throw new AuthRequestError("服务响应格式不正确，尚不能确认结果。");
+    throw new AuthRequestError(invalidResponse);
   try {
     return await response.json();
   } catch {
-    throw new AuthRequestError("服务响应格式不正确，尚不能确认结果。");
+    throw new AuthRequestError(invalidResponse);
   }
 }
 export const stagingClient: StagingClient = {
@@ -195,10 +198,11 @@ export const stagingClient: StagingClient = {
       throw new AuthRequestError("环境列表不符合当前协议，请重新读取。");
     }
   },
-  async record(workspace, ciRun, input) {
+  async record(workspace, ciRun, input, signal) {
     const value = await request(
       path(workspace, ciRun) + "/staging-deployments",
       input,
+      signal,
     );
     try {
       return parseStagingResult(value);

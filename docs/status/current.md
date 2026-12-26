@@ -9,7 +9,7 @@ maintenance: living
 - **优先处理 Web 越权展示、草稿丢失、重复写入和主流程故障。** 分页专项已收尾。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
 - **「我的工单」承接指派。** 已验[双角色交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)及回执丢失后的交错重试。漏接、重复或过期再评审[指派行动项](../topics.md#assignment-attention)。
 - **停止线。** 无新故障证据暂不扩展提醒、通用 Timeline、完整聊天或生产容量。真人持续使用与独立操作者观察分别判断。
-- **另行复核构建恢复读权后的 staging 草稿。**
+- **只读复核 staging 环境撤权与恢复。**
 
 ## 近期交付摘要
 
@@ -17,15 +17,15 @@ maintenance: living
 | --- | --- | --- |
 | 2026-12-26 | `7bf6e3f` 待办、`e54b957` 工单详情、`c92290f` 决策列表、`6c46cb4` 详情、`848827f` 讨论、`22303ae` 频道、`8d5232d` 文档显示项目 key | [待办](reviews/2026-12-26-my-ticket-project-key.md) · [工单详情](reviews/2026-12-26-ticket-project-identity.md) · [列表](reviews/2026-12-26-project-decision-heading.md) · [决策](reviews/2026-12-26-decision-project-identity.md) · [讨论](reviews/2026-12-26-thread-project-identity.md) · [频道](reviews/2026-12-26-channel-project-identity.md) · [文档](reviews/2026-12-26-document-project-identity.md) |
 | 2026-12-26 | `0e08e3f` 工作台、配置与工单区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [验收](reviews/2026-12-26-project-discovery-key.md) |
-| 2026-12-26 | `d1deb45` 目录、`f254eb5` 仓库、`2abdd3b` 工单组件、本轮构建关联 | [目录](reviews/2026-12-26-member-discovery.md) · [仓库](reviews/2026-12-26-repository-access.md) · [工单](reviews/2026-12-26-ticket-components.md) · [构建](reviews/2026-12-26-ticket-ci-runs.md) |
+| 2026-12-26 | `d1deb45` 目录、`f254eb5` 仓库、`2abdd3b` 工单组件、`1b04c0d` 构建关联。本轮修复 staging 表单 | [目录](reviews/2026-12-26-member-discovery.md) · [仓库](reviews/2026-12-26-repository-access.md) · [工单](reviews/2026-12-26-ticket-components.md) · [构建](reviews/2026-12-26-ticket-ci-runs.md) · [表单](reviews/2026-12-26-staging-recovery.md) |
 | 2026-12-26 | `beca2ab` 032 补齐 Initiative 事件归属，已验双角色、冲突重试与空库恢复 | [双角色验收](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
 | 2026-12-20 | 接通 Initiative 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
 | 2026-12-20 | `cdd4468` Workspace owner 责任 Team 目录、分页重试与会话清理 | [目录验收](reviews/2026-12-20-team-directory.md) |
-| 2026-12-20 | 指派重试、Session 清理、403 / 409 重读。双浏览器复核 Thread 取消、未知结果读回和 Document、staging 的 CSRF | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
+| 2026-12-20 | 双浏览器复核 Session 清理、指派重试、403 / 409 重读、Thread 取消与 CSRF | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
 | 2026-12-20 | 复核代码、ADR、状态与架构图 | [日终收口](reviews/2026-12-20-daily-closeout.md) |
 | 2026-12-14 | 消息工单分页恢复收尾；双合成成员完成讨论 → 决策 → 指派 → 文档修订 → 结单及替代后来源回查；文档保存/恢复与决策复核精确重试及撤权已验 | [当日提交与验收](reviews/2026-12-14-daily-closeout.md#提交回顾) · [验证范围与待观察项](reviews/2026-12-14-daily-closeout.md#验证范围与待观察项) |
 | 2026-12-10 | 工作台、协作关系、工单 Activity、候选与标签管理、文档列表与历史补齐失败页恢复入口；详情按路由分包，主 JS 降至 476.69 kB | [当日提交与技术验收](reviews/2026-12-10-daily-closeout.md#提交回顾) · [分页与分包验收](reviews/2026-12-10-daily-closeout.md#验证范围) |
-| 2026-12-09 | 组件/代码库/工单/staging 详情列表与执行讨论选择器补齐重试恢复；staging 登记来源失权清除与未知结果精确重试已验 | [当日提交与验收](reviews/2026-12-09-daily-closeout.md) |
+| 2026-12-09 | 详情列表与执行讨论选择器可重试。staging 来源失权清理与精确重试已验 | [当日提交与验收](reviews/2026-12-09-daily-closeout.md) |
 | 2026-12-06 | 讨论按标题查工单、沿工单活动查决策复核并逐层追溯构建与已有 staging 部署；关联读回与环境选择恢复已验 | [12 月 6 日提交与逐项验收](reviews/2026-12-06-daily-closeout.md) |
 | 2026-11-29 | staging 环境查已有部署、组件/代码库查来源构建、活动回查来源/版本及文档写入口按权展示 | [当日回顾](reviews/2026-11-29-daily-closeout.md) |
 | 2026-11-23 | 工单 Activity 分页、频道/讨论/原消息导航、决策状态筛选与替代候选、复核证据/执行讨论选择（九笔提交） | [当日提交与技术验证](reviews/2026-11-23-daily-closeout.md) |

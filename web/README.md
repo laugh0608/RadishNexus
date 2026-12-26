@@ -188,15 +188,15 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 ## staging 部署结果记录
 
-成功 CI Run 的正式页面提供“记录 staging 部署结果”，用于登记已在外部完成的部署。表单读取当前用户已获授权的 staging 环境，要求选择实际结果、填写外部完成时间并确认摘要；不预选成功，也不复用构建时间作为部署时间。记录成功后进入既有 Deployment 页面。
+成功 CI Run 可登记外部已完成的 staging 部署。选择已授权环境，填写实际结果、完成时间，核对摘要后确认。结果和时间无默认值，记录成功后进入 Deployment 详情。
 
-用“上一页环境”和“下一页环境”逐页查找目标，或点“重新读取环境”回到首页。每次都按当前授权重读目标列表。表单会清除环境选择和确认，保留已填的部署结果与时间。取消后重新打开则从空白表单和环境首页开始。[目标环境分页验收](../docs/status/reviews/2026-12-06-staging-target-back-navigation.md)
+环境翻页、重新读取或切回页面时，清除目标选择和确认，保留结果与时间。“重新读取环境”返回首页，取消后再打开从空白表单开始。[环境分页](../docs/status/reviews/2026-12-06-staging-target-back-navigation.md)
 
-读取环境列表暂时失败时，可以保留构建详情和表单草稿，用“重新读取环境”从首页重读。若列表返回 404，页面清除构建摘要、关联工单、已有部署链接和登记表单。重新读取构建并通过当前权限校验后，可从空白登记表单重新开始。 [来源失权与读取重试验收](../docs/status/reviews/2026-12-09-staging-target-source-access.md)
+构建读取返回 403 / 404 或环境读取返回 404 时，清空详情、草稿和重试材料。恢复读权后需重新填写。工作区要求重新认证时保留全局登录。[来源失权](../docs/status/reviews/2026-12-09-staging-target-source-access.md) · [恢复验收](../docs/status/reviews/2026-12-26-staging-recovery.md)
 
-首次提交被明确拒绝后，表单重新读取获授权目标。来源构建仍可读时，保留已填写的结果和时间，要求重新选择环境并确认。若目标读取也返回 404，复用构建详情的失权处理。 [提交恢复验收](../docs/status/reviews/2026-12-09-staging-submission-recovery.md)
+首次提交被 CSRF 校验拒绝时保留选择，需重新确认。其他明确拒绝后重读目标，来源仍可读时保留结果与时间。[提交恢复](../docs/status/reviews/2026-12-09-staging-submission-recovery.md)
 
-若网络或响应异常导致结果未知，表单保留原操作 ID 和请求内容，用户可显式“重试原请求”。本次重试被拒时，先前提交仍可能已写入。刷新或放弃本地重试不会撤销可能已经写入的事实。每次提交时服务端重新校验权限。 [ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)
+回执未知时仅可手动重试原操作 ID 和内容。重试遇 404 须先核对来源，失败可点“重新核对来源构建”。每次提交都重新核权。整页刷新或放弃重试不撤销可能已写入的记录。[ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)
 
 隔离浏览器 fixture 可在仓库根设置 `RADISHNEXUS_BROWSER_STAGING=1` 后运行 `scripts/run-authenticated-web-browser-fixture.sh`：通过正式 service 准备成功 CI Run，跳过预置 Deployment，返回 `ci_run_path` 供页面真实记录验收。需要事先授权启动测试服务；fixture 的 Go 后端与 HTTPS 入口仅绑定 loopback，结束后按 stop 文件清理。
 

@@ -1,7 +1,7 @@
 import { CIRunTracePanels } from "./CIRunTracePanels";
 import { StagingDeploymentForm } from "./StagingDeploymentForm";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AuthRequestError } from "../auth/api";
+import { AuthRequestError, requireWorkspaceAuthentication } from "../auth/api";
 import { loadCIRun, type CIRunLoader } from "./ci-run-api";
 import { NexusView } from "./NexusView";
 import type { NexusViewState } from "./model";
@@ -19,24 +19,24 @@ export function CIRunPage({
   load?: CIRunLoader;
   navigate?: (path: string) => void;
 }) {
-  const [state, setState] = useState<NexusViewState>({ status: "loading" });
+  const [state, setState] = useState<
+    NexusViewState & { sourceSignal?: AbortSignal }
+  >({ status: "loading" });
   const [requestKey, setRequestKey] = useState(0);
   const [stagingFormVersion, setStagingFormVersion] = useState(0);
   const activeRead = useRef<AbortController | undefined>(undefined);
-  const clearProtectedState = useCallback(() => {
+  const clearProtectedState = useCallback((message: string) => {
     activeRead.current?.abort();
-    setState({ status: "error", message: "会话已失效，请重新登录。" });
+    setState({ status: "error", message });
     setStagingFormVersion((version) => version + 1);
   }, []);
   const expireSession = useCallback(() => {
-    clearProtectedState();
+    clearProtectedState("会话已失效，请重新登录。");
     onSessionExpired();
   }, [clearProtectedState, onSessionExpired]);
   const onUnavailable = useCallback(() => {
-    activeRead.current?.abort();
-    setState({ status: "error", message: "当前无法访问此构建，请重新读取。" });
-    setStagingFormVersion((version) => version + 1);
-  }, []);
+    clearProtectedState("当前无法访问此构建，请重新读取。");
+  }, [clearProtectedState]);
   useEffect(() => {
     const forget = () => {
       activeRead.current?.abort();
@@ -48,12 +48,21 @@ export function CIRunPage({
       activeRead.current = current;
       void load(workspaceID, ciRunID, current.signal).then(
         (data) => {
-          if (!current.signal.aborted) setState({ status: "ready", data });
+          if (!current.signal.aborted)
+            setState({ status: "ready", data, sourceSignal: current.signal });
         },
         (error: unknown) => {
           if (current.signal.aborted) return;
           if (error instanceof AuthRequestError && error.status === 401) {
             expireSession();
+            return;
+          }
+          if (
+            error instanceof AuthRequestError &&
+            (error.status === 403 || error.status === 404)
+          ) {
+            clearProtectedState(error.userMessage);
+            requireWorkspaceAuthentication(workspaceID, error);
             return;
           }
           setState({
@@ -82,7 +91,14 @@ export function CIRunPage({
       window.removeEventListener("pagehide", forget);
       window.removeEventListener("pageshow", restored);
     };
-  }, [workspaceID, ciRunID, load, expireSession, requestKey]);
+  }, [
+    workspaceID,
+    ciRunID,
+    load,
+    clearProtectedState,
+    expireSession,
+    requestKey,
+  ]);
   return (
     <div className="ci-run-page">
       <header className="document-toolbar">
@@ -99,6 +115,7 @@ export function CIRunPage({
         key={`${workspaceID}/${ciRunID}/${stagingFormVersion}`}
         workspaceID={workspaceID}
         ciRunID={ciRunID}
+        sourceSignal={state.sourceSignal}
         available={
           state.status === "ready" &&
           state.data.current.entityType === "ci-run" &&

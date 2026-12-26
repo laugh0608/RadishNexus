@@ -1,4 +1,4 @@
-import { AuthRequestError } from "../auth/api";
+import { AuthRequestError, responseErrorCode } from "../auth/api";
 import {
   array,
   canonicalRef,
@@ -71,7 +71,13 @@ export const loadCIRun: CIRunLoader = async (workspaceID, ciRunID, signal) => {
         : response.status === 404
           ? "CI Run 不可用，请返回工作区查看可访问的内容。"
           : "CI Run 读取失败，请稍后重试。",
-      { status: response.status },
+      {
+        status: response.status,
+        code:
+          response.status === 403
+            ? await responseErrorCode(response)
+            : undefined,
+      },
     );
   try {
     if (

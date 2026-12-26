@@ -1,4 +1,8 @@
-import { AuthRequestError, csrfTokenFromCookie } from "../auth/api";
+import {
+  AuthRequestError,
+  csrfTokenFromCookie,
+  requireWorkspaceAuthentication,
+} from "../auth/api";
 import { object, requireID, validCursor } from "./api";
 
 export type ProjectRole = "viewer" | "contributor" | "decider" | "admin";
@@ -100,15 +104,7 @@ export async function request(
       signal,
     );
   } catch (e) {
-    if (
-      e instanceof AuthRequestError &&
-      e.code === "workspace_authentication_required"
-    )
-      window.dispatchEvent(
-        new CustomEvent("radishnexus-workspace-authentication", {
-          detail: workspace,
-        }),
-      );
+    if (!signal?.aborted) requireWorkspaceAuthentication(workspace, e);
     throw e;
   }
 }

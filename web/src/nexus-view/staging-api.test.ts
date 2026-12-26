@@ -85,6 +85,18 @@ describe("staging API", () => {
       "协议",
     );
   });
+  it("reports an HTTP target read failure without implying a write", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 503 })),
+    );
+    await expect(
+      stagingClient.targets("wrk_main", "cir_one"),
+    ).rejects.toMatchObject({
+      status: 503,
+      message: "无法读取可选环境，请重试。",
+    });
+  });
   it("preserves the CSRF error code from a rejected record", async () => {
     Object.defineProperty(document, "cookie", {
       configurable: true,

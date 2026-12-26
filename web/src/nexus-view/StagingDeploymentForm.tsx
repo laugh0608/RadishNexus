@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AuthRequestError } from "../auth/api";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { AuthRequestError, requireWorkspaceAuthentication } from "../auth/api";
 import {
   stagingClient,
   type StagingClient,
@@ -12,6 +19,7 @@ export function StagingDeploymentForm({
   workspaceID,
   ciRunID,
   available,
+  sourceSignal,
   navigate,
   onSessionExpired,
   onUnavailable,
@@ -20,6 +28,7 @@ export function StagingDeploymentForm({
   workspaceID: string;
   ciRunID: string;
   available: boolean;
+  sourceSignal?: AbortSignal;
   navigate: (path: string) => void;
   onSessionExpired: () => void;
   onUnavailable: () => void;
@@ -38,33 +47,28 @@ export function StagingDeploymentForm({
   const [error, setError] = useState(""),
     [pending, setPending] = useState<StagingInput | null>(null),
     [busy, setBusy] = useState(false);
-  const [recordFailure, setRecordFailure] = useState<{
-    message: string;
-    status?: number;
-    code?: string;
-  } | null>(null);
+  const [recordFailure, setRecordFailure] = useState("");
   const [targetLabel, setTargetLabel] = useState("");
-  const recheckSource = pending !== null && recordFailure?.status === 404;
-  const inFlight = useRef(false),
-    alive = useRef(true),
+  const [needsSourceCheck, setNeedsSourceCheck] = useState(false);
+  const inFlight = useRef<AbortController | null>(null),
     heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    alive.current = true;
+  useLayoutEffect(() => {
+    // A new read can restore the draft, but cannot authorize an old navigation.
     return () => {
-      alive.current = false;
+      if (!inFlight.current) return;
+      inFlight.current.abort();
+      inFlight.current = null;
+      setBusy(false);
     };
-  }, []);
+  }, [available, sourceSignal]);
   useEffect(() => {
     if (open) heading.current?.focus();
   }, [open]);
-  useEffect(() => {
-    if (
-      !open ||
-      !available ||
-      recordFailure?.code === "csrf_failed" ||
-      (pending && !recheckSource)
-    )
-      return;
+  // A write outcome alone never requests another target page. Only an
+  // explicit read, a source refresh or a rejection that resets the cursor can.
+  const shouldReadTargets = useEffectEvent(() => !pending || needsSourceCheck);
+  useLayoutEffect(() => {
+    if (!open || !available || !shouldReadTargets()) return;
     const controller = new AbortController();
     const after = cursors.at(-1);
     const refresh = () => {
@@ -76,24 +80,28 @@ export function StagingDeploymentForm({
       setError("");
       void client.targets(workspaceID, ciRunID, after, controller.signal).then(
         (page) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || sourceSignal?.aborted) return;
           if (page.next_cursor === after && after) {
             setError("环境分页没有前进，请重新读取。");
             setLoading(false);
             return;
           }
+          setNeedsSourceCheck(false);
           setItems(page.items);
           setNext(page.next_cursor);
           setLoading(false);
         },
         (e: unknown) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || sourceSignal?.aborted) return;
           setLoading(false);
           if (e instanceof AuthRequestError && e.status === 401) {
             onSessionExpired();
             return;
           }
-          if (e instanceof AuthRequestError && e.status === 404) {
+          if (
+            requireWorkspaceAuthentication(workspaceID, e) ||
+            (e instanceof AuthRequestError && e.status === 404)
+          ) {
             onUnavailable();
             return;
           }
@@ -110,17 +118,14 @@ export function StagingDeploymentForm({
     open,
     available,
     cursors,
-    pending,
-    recheckSource,
-    recordFailure?.code,
+    sourceSignal,
     onSessionExpired,
     onUnavailable,
   ]);
   function change(update: () => void) {
     update();
     setConfirmed(false);
-    setError("");
-    setRecordFailure(null);
+    setRecordFailure("");
   }
   function toUTC(value: string): string | null {
     if (!value) return null;
@@ -138,6 +143,7 @@ export function StagingDeploymentForm({
     (!start || !end || start <= end);
   function clearProtectedState() {
     setOpen(false);
+    setLoading(false);
     setItems([]);
     setNext(null);
     setCursors([]);
@@ -148,30 +154,48 @@ export function StagingDeploymentForm({
     setConfirmed(false);
     setError("");
     setPending(null);
-    setRecordFailure(null);
+    setNeedsSourceCheck(false);
+    setRecordFailure("");
     setTargetLabel("");
   }
   async function send(input: StagingInput, retry = false) {
-    if (inFlight.current) return;
-    inFlight.current = true;
+    if (
+      inFlight.current ||
+      !available ||
+      sourceSignal?.aborted ||
+      loading ||
+      needsSourceCheck
+    )
+      return;
+    const controller = new AbortController();
+    inFlight.current = controller;
     setBusy(true);
     setError("");
-    setRecordFailure(null);
+    setRecordFailure("");
     try {
-      const result = await client.record(workspaceID, ciRunID, input);
-      if (alive.current)
+      const result = await client.record(
+        workspaceID,
+        ciRunID,
+        input,
+        controller.signal,
+      );
+      if (!controller.signal.aborted && !sourceSignal?.aborted)
         navigate(
           `/workspaces/${encodeURIComponent(workspaceID)}/deployments/${encodeURIComponent(result.deployment.id)}`,
         );
     } catch (e) {
-      if (!alive.current) return;
+      if (controller.signal.aborted || sourceSignal?.aborted) return;
       const status = e instanceof AuthRequestError ? e.status : undefined;
-      const code = e instanceof AuthRequestError ? e.code : undefined;
       const csrfFailed =
         e instanceof AuthRequestError && e.code === "csrf_failed";
       if (status === 401) {
         clearProtectedState();
         onSessionExpired();
+        return;
+      }
+      if (requireWorkspaceAuthentication(workspaceID, e)) {
+        clearProtectedState();
+        onUnavailable();
         return;
       }
       const message =
@@ -183,18 +207,23 @@ export function StagingDeploymentForm({
         status === 409
       ) {
         if (retry) {
-          if (status === 403 || status === 404) setTargetLabel("");
-          if (status === 404) setCursors([]);
-          setRecordFailure({
-            message: `${message} 先前提交的结果仍未确认。`,
-            status,
-          });
+          if ((status === 403 && !csrfFailed) || status === 404)
+            setTargetLabel("");
+          if (status === 404) {
+            setNeedsSourceCheck(true);
+            setCursors([]);
+          }
+          setRecordFailure(
+            csrfFailed
+              ? "本次重试未通过安全校验。先前提交的结果仍未确认。"
+              : `${message} 先前提交的结果仍未确认。`,
+          );
           return;
         }
         if (csrfFailed) {
           setPending(null);
           setConfirmed(false);
-          setRecordFailure({ message, status, code });
+          setRecordFailure(message);
           return;
         }
         setPending(null);
@@ -205,16 +234,19 @@ export function StagingDeploymentForm({
         setTargetLabel("");
         setCursors([]);
       }
-      setRecordFailure({ message, status });
+      setRecordFailure(message);
     } finally {
-      inFlight.current = false;
-      if (alive.current) setBusy(false);
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        setBusy(false);
+      }
     }
   }
   function submit(event: FormEvent) {
     event.preventDefault();
     if (
       !available ||
+      sourceSignal?.aborted ||
       pending ||
       !valid ||
       !confirmed ||
@@ -235,17 +267,7 @@ export function StagingDeploymentForm({
     void send(input);
   }
   function close() {
-    if (busy) return;
-    setOpen(false);
-    setPending(null);
-    setConfirmed(false);
-    setError("");
-    setRecordFailure(null);
-    setCursors([]);
-    setEnvironment("");
-    setStatus("");
-    setStarted("");
-    setCompleted("");
+    if (!busy) clearProtectedState();
   }
   if (!available) return null;
   if (!open)
@@ -268,7 +290,7 @@ export function StagingDeploymentForm({
       <p className="staging-source">来源构建：{ciRunID}</p>
       {(recordFailure || error) && (
         <p role="alert">
-          {recordFailure?.message} {error}
+          {recordFailure} {error}
         </p>
       )}
       {pending ? (
@@ -292,10 +314,18 @@ export function StagingDeploymentForm({
               ? "正在记录，请稍候。"
               : "本次请求已冻结，结果可能已写入。重试会使用同一请求，避免重复记录。"}
           </p>
+          {needsSourceCheck &&
+            (loading ? (
+              <p role="status">正在核对来源构建…</p>
+            ) : (
+              <button type="button" onClick={() => setCursors([])}>
+                重新核对来源构建
+              </button>
+            ))}
           {!busy && (
             <button
               type="button"
-              disabled={loading}
+              disabled={loading || needsSourceCheck}
               onClick={() => void send(pending, true)}
             >
               重试原请求
