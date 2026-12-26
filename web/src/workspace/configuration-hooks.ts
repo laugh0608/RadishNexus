@@ -125,12 +125,14 @@ export function usePage<
   load: (after: string | undefined, signal: AbortSignal) => Promise<Page>,
   onSessionExpired: () => void,
   {
+    enabled = true,
     refreshOnFocus = true,
     refreshKey,
     restartOnCursorConflict = false,
     refreshOnRestore = false,
     onUnavailable,
   }: {
+    enabled?: boolean;
     refreshOnFocus?: boolean;
     refreshKey?: number;
     restartOnCursorConflict?: boolean;
@@ -156,6 +158,7 @@ export function usePage<
   }, []);
   const retry = useCallback(() => setRevision((v) => v + 1), []);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     void load(cursor, controller.signal).then(
       (page) => {
@@ -194,6 +197,7 @@ export function usePage<
     );
     return () => controller.abort();
   }, [
+    enabled,
     load,
     cursor,
     revision,
@@ -225,6 +229,7 @@ export function usePage<
     };
   }, [refresh, refreshOnRestore]);
   const current =
+    enabled &&
     state.loader === load &&
     state.cursor === cursor &&
     state.refreshKey === refreshKey &&

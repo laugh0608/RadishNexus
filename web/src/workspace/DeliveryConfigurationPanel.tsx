@@ -12,6 +12,7 @@ import {
   deliveryConfigurationClient,
   environmentPagePath,
   componentTypes,
+  type AuthorizationMember,
   type DeliveryConfigurationClient,
   type DeliveryKind,
   type DeliveryObject,
@@ -389,6 +390,11 @@ export function ObjectDetail(
   const standalone = props.standalone === true;
   const stagingPage = standalone && kind === "environment";
   const { revision, refresh, suspended } = useDetailRefresh(standalone);
+  const [managementDenied, setManagementDenied] = useState(false);
+  const denyManagement = useCallback(() => {
+    setManagementDenied(true);
+    refresh();
+  }, [refresh]);
   useEffect(() => {
     if (suspended) return;
     const controller = new AbortController();
@@ -396,7 +402,10 @@ export function ObjectDetail(
       (data) => {
         if (controller.signal.aborted) return;
         if (stagingPage && data.category !== "staging") onUnavailable();
-        else setState({ value: data, revision });
+        else {
+          if (stagingPage && !data.canManage) setManagementDenied(false);
+          setState({ value: data, revision });
+        }
       },
       (e) => {
         if (controller.signal.aborted) return;
@@ -410,7 +419,9 @@ export function ObjectDetail(
           onUnavailable();
         else
           setState((previous) => ({
-            value: kind === "component" ? previous.value : undefined,
+            // A transient detail failure hides the editor without discarding a pending operation.
+            value:
+              stagingPage || kind === "component" ? previous.value : undefined,
             error: e instanceof Error ? e.message : "无法读取配置。",
             revision,
           }));
@@ -439,6 +450,7 @@ export function ObjectDetail(
     </div>
   );
   if (!value) return fallback;
+  const checking = suspended || revision !== state.revision;
   const detail = (
     <section className="configuration-panel" aria-label="交付对象详情">
       <h4>{value.name}</h4>
@@ -461,7 +473,19 @@ export function ObjectDetail(
             />
           )}
           {props.isOwner && (!stagingPage || value.canManage) ? (
-            <AuthorizationManager {...props} environment={value} />
+            managementDenied ? (
+              <button type="button" onClick={() => setManagementDenied(false)}>
+                重新核对授权管理
+              </button>
+            ) : (
+              <AuthorizationManager
+                {...props}
+                environment={value}
+                checked={!checking && !error}
+                refreshKey={state.revision}
+                onUnavailable={denyManagement}
+              />
+            )
           ) : (
             <p>授权管理由当前 Workspace owner 操作。</p>
           )}
@@ -480,7 +504,6 @@ export function ObjectDetail(
     </section>
   );
   if (!standalone && kind === "environment") return detail;
-  const checking = suspended || revision !== state.revision;
   return (
     <>
       {checking ? (
@@ -493,7 +516,12 @@ export function ObjectDetail(
   );
 }
 function AuthorizationManager(
-  props: Context & { environment: DeliveryObject; onUnavailable: () => void },
+  props: Context & {
+    environment: DeliveryObject;
+    checked: boolean;
+    refreshKey: number;
+    onUnavailable: () => void;
+  },
 ) {
   const { client, workspaceID, environment, onSessionExpired } = props;
   const load = useCallback(
@@ -512,12 +540,32 @@ function AuthorizationManager(
       ),
     [workspaceID],
   );
-  const grants = usePage(load, onSessionExpired);
-  const candidates = usePage(candidatesLoad, onSessionExpired);
+  // The parent rechecks the environment on focus, visibility and page restoration.
+  const directoryOptions = {
+    enabled: props.checked,
+    refreshOnFocus: false,
+    refreshKey: props.refreshKey,
+    onUnavailable: props.onUnavailable,
+  };
+  const grants = usePage(load, onSessionExpired, directoryOptions);
+  const candidates = usePage(
+    candidatesLoad,
+    onSessionExpired,
+    directoryOptions,
+  );
   const [selected, setSelected] = useState("");
   const [candidate, setCandidate] = useState("");
-  const refreshGrants = grants.refresh;
-  const changed = useCallback(() => refreshGrants(), [refreshGrants]);
+  const [locked, setLocked] = useState(false);
+  // Single-member reads run after the directory, so use the freshest result for that row.
+  const [observed, setObserved] = useState<AuthorizationMember | null>(null);
+  const selectMember = (id: string) => {
+    if (locked) return;
+    if (id === selected) grants.retry();
+    else {
+      setObserved(null);
+      setSelected(id);
+    }
+  };
   return (
     <section aria-label="环境授权管理">
       <h4>环境授权管理</h4>
@@ -536,20 +584,31 @@ function AuthorizationManager(
         <p>尚未授予任何成员记录权。</p>
       ) : (
         <ul className="configuration-members">
-          {grants.page.items.map((m) => (
-            <li key={m.id}>
-              <span>
-                {m.name} · {m.id} ·{" "}
-                {m.authorization?.status === "active" ? "已授予" : "已撤销"}
-                {!m.eligible ? " · 当前不可授予" : ""}
-              </span>
-              {environment.canRevoke ? (
-                <button type="button" onClick={() => setSelected(m.id)}>
-                  查看并配置授权
-                </button>
-              ) : null}
-            </li>
-          ))}
+          {grants.page.items.map((row) => {
+            const m =
+              observed?.id === row.id && row.id === selected ? observed : row;
+            return (
+              <li key={m.id}>
+                <span>
+                  {m.name} · {m.id} ·{" "}
+                  {m.authorization?.status === "active" ? "已授予" : "已撤销"}
+                  {!m.eligible ? " · 当前不可授予" : ""}
+                </span>
+                {environment.canRevoke ? (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() => {
+                      setCandidate("");
+                      selectMember(m.id);
+                    }}
+                  >
+                    查看并配置授权
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
       {environment.canGrant && !grants.error ? (
@@ -557,7 +616,13 @@ function AuthorizationManager(
           <Field label="授予记录权的成员">
             <select
               value={candidate}
-              onChange={(e) => setCandidate(e.target.value)}
+              disabled={locked}
+              onChange={(e) => {
+                if (locked) return;
+                setCandidate(e.target.value);
+                setObserved(null);
+                setSelected("");
+              }}
             >
               <option value="">请选择工作区成员</option>
               {candidates.page?.items.map((m) => (
@@ -573,16 +638,17 @@ function AuthorizationManager(
           <button
             type="button"
             disabled={
+              locked ||
               !candidate ||
               !candidates.page?.items.some((m) => m.id === candidate)
             }
-            onClick={() => setSelected(candidate)}
+            onClick={() => selectMember(candidate)}
           >
             检查所选成员授权
           </button>
         </section>
       ) : null}
-      {selected && !grants.error ? (
+      {selected ? (
         <EnvironmentAuthorizationEditor
           key={selected}
           workspaceID={workspaceID}
@@ -591,7 +657,10 @@ function AuthorizationManager(
           userID={selected}
           currentUserID={props.userID}
           client={client}
-          onChanged={changed}
+          available={props.checked && !!grants.page}
+          onPendingChange={setLocked}
+          onObserved={setObserved}
+          onChanged={grants.refresh}
           onSessionExpired={onSessionExpired}
           onUnavailable={props.onUnavailable}
         />
