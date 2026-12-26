@@ -318,6 +318,8 @@ describe("CI Run reverse trace", () => {
     fireEvent.change(screen.getByLabelText("部署结果"), {
       target: { value: "failed" },
     });
+    const traceSignal = deployments.mock.calls[1]?.[3];
+    expect(traceSignal?.aborted).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "上一页环境" }));
 
     await screen.findByText("当前无法访问此构建，请重新读取。");
@@ -327,7 +329,7 @@ describe("CI Run reverse trace", () => {
       screen.queryByRole("region", { name: "已记录的 staging 部署" }),
     ).toBeNull();
     expect(screen.queryByText("记录 staging 部署结果")).toBeNull();
-    expect(deployments.mock.calls[1]?.[3]?.aborted).toBe(true);
+    await waitFor(() => expect(traceSignal?.aborted).toBe(true));
     await act(async () =>
       finishTrace({ items: [deployment], nextCursor: null }),
     );
