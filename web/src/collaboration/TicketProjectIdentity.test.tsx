@@ -7,13 +7,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
-import { ticket, ticketProject } from "../test/ticket-page";
-import { projectTicketsClient } from "../workspace/project-tickets-api";
+import { ticket, pageProject } from "../test/collaboration-page";
+import { configurationClient } from "../workspace/configuration-api";
 import { CollaborationPage } from "./CollaborationPage";
 import { browserCollaborationClient, CollaborationRequestError } from "./api";
 
-const east = ticketProject("prj_east", "east");
-const west = ticketProject("prj_west", "west");
+const east = pageProject("prj_east", "east");
+const west = pageProject("prj_west", "west");
 const view = (project = east) => ({
   ...ticket,
   current: {
@@ -30,9 +30,7 @@ const view = (project = east) => ({
 
 function setup() {
   const loadView = vi.fn().mockResolvedValue(view());
-  const project = vi
-    .spyOn(projectTicketsClient, "project")
-    .mockResolvedValue(east);
+  const project = vi.spyOn(configurationClient, "read").mockResolvedValue(east);
   const empty = { items: [], nextCursor: null };
   const client = {
     ...browserCollaborationClient,
@@ -101,6 +99,7 @@ it("shows the current project and returns to its own list after switching same-t
   await expectProject(east);
   expect(project).toHaveBeenCalledWith(
     "wrk_main",
+    "project",
     east.id,
     loadView.mock.calls[0]![3],
   );
@@ -112,7 +111,7 @@ it("shows the current project and returns to its own list after switching same-t
   );
   fireEvent.focus(window);
   await waitFor(() => expect(project).toHaveBeenCalledTimes(2));
-  const signal = project.mock.calls[1]![2]!;
+  const signal = project.mock.calls[1]![3]!;
   expectCleared();
   loadView.mockResolvedValueOnce(view(west));
   project.mockResolvedValueOnce({ ...west, status: "archived" });
@@ -142,7 +141,7 @@ it("never requests a project from a late ticket response after navigation", asyn
   await expectProject(west);
   await act(async () => finish(view()));
   expect(project).toHaveBeenCalledOnce();
-  expect(project.mock.calls[0]![1]).toBe(west.id);
+  expect(project.mock.calls[0]![2]).toBe(west.id);
   await expectProject(west);
 });
 

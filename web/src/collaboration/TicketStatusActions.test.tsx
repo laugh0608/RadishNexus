@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { mockTicketProject } from "../test/ticket-page";
+import { mockPageProject } from "../test/collaboration-page";
 import { AuthRequestError } from "../auth/api";
 import { CollaborationPage } from "./CollaborationPage";
 import {
@@ -19,7 +19,7 @@ vi.mock("./TicketComponents", () => ({ TicketComponents: () => null }));
 vi.mock("../document/useTicketDocumentCreation", () => ({
   useTicketDocumentCreation: () => null,
 }));
-beforeEach(mockTicketProject);
+beforeEach(mockPageProject);
 
 const current: TicketCurrent = {
   ref: { type: "ticket", id: "tkt_one" },

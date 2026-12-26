@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   CollaborationRequestError,
   validRejectionReason,
@@ -72,7 +72,8 @@ export function useDecisionActions({
       setMessage(null);
     }
   }
-  useEffect(
+  // Retire the old request before the refreshed retry button can be used.
+  useLayoutEffect(
     () => () => {
       active.current?.abort();
       active.current = null;

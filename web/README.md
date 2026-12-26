@@ -80,11 +80,11 @@ npm run dev
 
 ## Project 决策只读发现
 
-`workspace/ProjectDecisionsPage.tsx` 与 `project-decisions-api.ts` 实现 [ADR-0040](../docs/adr/0040-project-decision-discovery.md)。点击「查看项目决策」进入 `/workspaces/{workspace_id}/projects/{project_id}/decisions`。支持直接访问、刷新和重新登录恢复。问题按原文展示，状态沿用 ADR-0048 / 0049 的待确认、已确认、已拒绝和已被替代。
+[项目决策列表](../docs/adr/0040-project-decision-discovery.md)位于 `/workspaces/{workspace_id}/projects/{project_id}/decisions`，支持直达、刷新和登录后恢复。问题以纯文本显示，状态为待确认、已确认、已拒绝或已被替代。
 
-列表默认展示全部。切换筛选或刷新时读取所选状态的首页。前后翻页、原页重试、返回首页和恢复权限后重读均保留筛选。详情按所属项目返回列表时恢复全部状态。客户端校验 ref、问题文本、状态、顺序和分页，按纯文本显示问题。接受、拒绝与来源读取沿用详情入口。[ADR-0063](../docs/adr/0063-project-decision-status-filter.md)
+[筛选](../docs/adr/0063-project-decision-status-filter.md)默认全部，切换或刷新回首页。翻页、失败重试、回首页和恢复权限均保留筛选。校验 ref、问题、状态、顺序和分页。[详情](../docs/status/reviews/2026-12-26-decision-project-identity.md)按决策所属项目 ID 读取配置，显示名称、key、ID 及归档提示。「查看项目决策」返回该项目全部状态首页。
 
-项目配置与列表均成功后按 [ADR-0068](../docs/adr/0068-project-decision-heading.md) 显示名称、key 和归档提示。任一失败清空项目身份和决策链接。401 返回登录，404 提示不可访问。游标仅存于内存。focus、恢复可见、popstate 和缓存恢复时重读首页，pagehide 清空旧内容。[原列表验证](../docs/status/reviews/2026-10-18-project-decision-discovery.md) · [状态筛选验证](../docs/status/reviews/2026-11-23-project-decision-status-filter.md) · [同名项目验收](../docs/status/reviews/2026-12-26-project-decision-heading.md)
+按 [ADR-0068](../docs/adr/0068-project-decision-heading.md)，[列表](../docs/status/reviews/2026-12-26-project-decision-heading.md)显示项目名称、key 与归档提示。配置或对象读取失败时清空页面，401 回登录，404 提示不可访问。pagehide 取消读取，聚焦、恢复可见、popstate 和缓存恢复时重新核权。详情临时失败时隐藏草稿，失权时按对应能力清除。[列表验证](../docs/status/reviews/2026-10-18-project-decision-discovery.md) · [筛选验证](../docs/status/reviews/2026-11-23-project-decision-status-filter.md)
 
 工单的 Activity 建单记录可直接打开来源决策。若工单来自消息，只有当前历史中的可读消息与详情返回的消息 ID 相符时，才提供“打开原消息”。频道消息定位到原频道，回复定位到所属讨论。执行讨论的关联与解除记录都可打开当前仍可读的讨论。决策的 Activity 可打开提案的原讨论或替代关系另一端的决策。[活动来源导航验收](../docs/status/reviews/2026-11-29-activity-source-navigation.md)
 

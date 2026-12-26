@@ -9,7 +9,7 @@ maintenance: frozen
 ## 本次改动
 
 - [详情读取](../../../web/src/collaboration/collaboration-page-read.ts)先获取工单，再按工单返回的项目 ID 读取[已有项目配置](../../../web/src/workspace/configuration-api.ts)。只有两次读取都成功且项目 ID 一致时，才显示工单并启动子面板读取。每次成功读取工单多一次串行 GET，沿用当前权限和 HTTP 契约。两次读取各自核权，未共享数据库快照。
-- [所属项目](../../../web/src/collaboration/TicketProjectIdentity.tsx)显示名称、key、稳定 ID 和归档提示。依照 [ADR-0038](../../adr/0038-project-ticket-discovery.md#4-页面入口与状态生命周期)，「查看项目工单」只按当前工作区和项目 ID 返回列表首页。
+- [所属项目](../../../web/src/collaboration/CollaborationProjectIdentity.tsx)显示名称、key、稳定 ID 和归档提示。依照 [ADR-0038](../../adr/0038-project-ticket-discovery.md#4-页面入口与状态生命周期)，「查看项目工单」只按当前工作区和项目 ID 返回列表首页。
 - [协作详情页](../../../web/src/collaboration/CollaborationPage.tsx)对工单的两次读取共用取消信号。工单页离开时取消并清空，缓存恢复、重新聚焦或恢复可见时重新核权。讨论和决策页沿用原有逻辑。
 
 ## 回环 HTTPS 对照

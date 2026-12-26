@@ -1,6 +1,9 @@
 import { usePage } from "../workspace/configuration-hooks";
 import { PageReadError } from "../workspace/configuration-ui";
-import { readCollaborationPage } from "./collaboration-page-read";
+import {
+  readCollaborationPage,
+  type DecisionRevocations,
+} from "./collaboration-page-read";
 import { ThreadDelivery } from "./ThreadDelivery";
 import { TicketCIRuns } from "./TicketCIRuns";
 import { TicketClassificationPanel } from "./TicketClassificationPanel";
@@ -19,12 +22,11 @@ import { ticketPriorityLabels } from "./ticket-priority";
 import { useTicketAssignmentActions } from "./TicketAssignmentActions";
 import { ManagementPanel } from "../workspace/ManagementPanel";
 import { ContextSourceNotice } from "../ContextSourceNotice";
-import { projectDecisionsPath } from "../workspace/project-decisions-api";
 import { useTicketStatusActions } from "./TicketStatusActions";
 import { ticketStatusLabels } from "./ticket-status";
 import { TicketComponents } from "./TicketComponents";
 import { componentPagePath } from "./ticket-component-api";
-import { TicketProjectIdentity } from "./TicketProjectIdentity";
+import { CollaborationProjectIdentity } from "./CollaborationProjectIdentity";
 import { useTicketDocumentCreation } from "../document/useTicketDocumentCreation";
 import { documentPath } from "../document/api";
 import {
@@ -92,6 +94,7 @@ function CollaborationPageContent({
   createOperationID = newCollaborationOperationID,
   onSessionExpired,
 }: CollaborationPageProps) {
+  const [revoked, setRevoked] = useState<DecisionRevocations>();
   const [reloadKey, setReloadKey] = useState(0);
   const [relationsRevision, setRelationsRevision] = useState(0);
   const [state, setState] = useState<PageState>({ status: "loading" });
@@ -139,6 +142,7 @@ function CollaborationPageContent({
       entityType,
       entityID,
       controller.signal,
+      setRevoked,
     ).then(
       (page) => {
         if (!controller.signal.aborted) {
@@ -188,7 +192,7 @@ function CollaborationPageContent({
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) relationChanged();
     };
-    const pageHide = entityType === "ticket" ? clearView : relationChanged;
+    const pageHide = entityType === "thread" ? relationChanged : clearView;
     window.addEventListener("focus", relationChanged);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("pageshow", restored);
@@ -202,32 +206,38 @@ function CollaborationPageContent({
       window.removeEventListener("pagehide", pageHide);
     };
   }, [clearView, entityType, relationChanged]);
-  const decisionActions = useDecisionActions({
+  const decisionCurrent =
+    state.status === "ready" && isDecisionCurrent(state.view.current)
+      ? state.view.current
+      : undefined;
+  const accessLost = state.status === "error" && state.accessLost;
+  const ticketCreationUnavailable =
+    accessLost || revoked?.ticketCreation === true;
+  if (ticketResult && ticketCreationUnavailable) setTicketResult(null);
+  const actionContext = {
     workspaceID,
-    decisionID: entityID,
-    current:
-      state.status === "ready" && isDecisionCurrent(state.view.current)
-        ? state.view.current
-        : undefined,
-    canDecide:
-      state.status === "ready" && state.view.capabilities?.accept === true,
-    canRetry:
-      state.status === "ready" &&
-      state.view.capabilities?.retryDecision === true,
-    unavailable: state.status === "error",
+    current: decisionCurrent,
     client,
     createOperationID,
     onRefresh: relationChanged,
     onUnavailable: relationUnavailable,
     onSessionExpired: expireSession,
+  };
+  const decisionContext = {
+    ...actionContext,
+    canRetry:
+      state.status === "ready" &&
+      state.view.capabilities?.retryDecision === true,
+    unavailable: accessLost || revoked?.decision === true,
+  };
+  const decisionActions = useDecisionActions({
+    ...decisionContext,
+    decisionID: entityID,
+    canDecide:
+      state.status === "ready" && state.view.capabilities?.accept === true,
   });
-  const decisionCurrent =
-    state.status === "ready" && isDecisionCurrent(state.view.current)
-      ? state.view.current
-      : undefined;
   const decisionReviews = useDecisionReviews({
-    workspaceID,
-    current: decisionCurrent,
+    ...decisionContext,
     originalEvidenceIDs:
       decisionCurrent && state.status === "ready"
         ? state.view.relations.flatMap((relation) =>
@@ -240,47 +250,22 @@ function CollaborationPageContent({
         : [],
     canReview:
       state.status === "ready" && state.view.capabilities?.review === true,
-    canRetry:
-      state.status === "ready" &&
-      state.view.capabilities?.retryDecision === true,
-    unavailable: entityType === "decision" && state.status === "error",
-    client,
-    createOperationID,
-    onRefresh: relationChanged,
-    onUnavailable: relationUnavailable,
-    onSessionExpired: expireSession,
   });
   const decisionTicketCreation = useDecisionTicketCreation({
-    workspaceID,
-    current: decisionCurrent,
+    ...actionContext,
     canCreate:
       state.status === "ready" &&
       state.view.capabilities?.createTicket === true,
     canRetry:
       state.status === "ready" &&
       state.view.capabilities?.retryTicketCreation === true,
-    unavailable: state.status === "error",
-    client,
-    createOperationID,
-    onRefresh: relationChanged,
-    onUnavailable: relationUnavailable,
-    onSessionExpired: expireSession,
+    unavailable: ticketCreationUnavailable,
     onCreated: setTicketResult,
   });
   const decisionSupersession = useDecisionSupersession({
-    workspaceID,
-    current: decisionCurrent,
+    ...decisionContext,
     canSupersede:
       state.status === "ready" && state.view.capabilities?.supersede === true,
-    canRetry:
-      state.status === "ready" &&
-      state.view.capabilities?.retryDecision === true,
-    unavailable: state.status === "error",
-    client,
-    createOperationID,
-    onRefresh: relationChanged,
-    onUnavailable: relationUnavailable,
-    onSessionExpired: expireSession,
   });
   const ticketStatusActions = useTicketStatusActions({
     workspaceID,
@@ -310,7 +295,7 @@ function CollaborationPageContent({
       state.status === "ready"
         ? state.view.capabilities?.createDocument === true
         : undefined,
-    accessLost: state.status === "error" && state.accessLost,
+    accessLost,
     onRecheck: relationChanged,
     onCreated: () => setRelationsRevision((revision) => revision + 1),
     onUnavailable: relationUnavailable,
@@ -531,23 +516,16 @@ function CollaborationPageContent({
           <strong>{currentStatus(current)}</strong>
         </div>
         <dl className="collaboration-meta">
-          {state.ticketProject ? (
-            <TicketProjectIdentity
+          {state.identity ? (
+            <CollaborationProjectIdentity
               workspaceID={workspaceID}
-              project={state.ticketProject}
+              {...state.identity}
             />
           ) : (
             <div>
               <dt>Project</dt>
               <dd>
                 <code>{current.project.id}</code>
-                {current.ref.type === "decision" ? (
-                  <a
-                    href={projectDecisionsPath(workspaceID, current.project.id)}
-                  >
-                    查看项目决策
-                  </a>
-                ) : null}
               </dd>
             </div>
           )}

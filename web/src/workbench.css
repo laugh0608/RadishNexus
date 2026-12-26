@@ -238,7 +238,7 @@
   }
 }
 
-.ticket-project-identity {
+.collaboration-project-identity {
   display: grid;
   justify-items: start;
   gap: 6px;

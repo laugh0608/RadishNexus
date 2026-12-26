@@ -7,7 +7,13 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockTicketProject, ticket } from "../test/ticket-page";
+import {
+  acceptedDecision,
+  decisionView,
+  proposedDecision,
+  mockPageProject,
+  ticket,
+} from "../test/collaboration-page";
 import { CollaborationPage } from "./CollaborationPage";
 import { AuthRequestError } from "../auth/api";
 import { documentClient, DocumentError } from "../document/api";
@@ -41,32 +47,6 @@ const thread: ThreadCurrent = {
   updatedAt: now,
 };
 
-const proposedDecision: DecisionCurrent = {
-  decisionRevision: 1,
-  ref: { type: "decision", id: "dec_choice" },
-  project: { type: "project", id: "prj_main" },
-  question: "Adopt the collaboration boundary?",
-  status: "proposed",
-  outcome: null,
-  rationale: null,
-  rejectionReason: null,
-  proposer: { kind: "user", id: "usr_contributor" },
-  deciders: [],
-  decidedAt: null,
-  createdAt: now,
-  updatedAt: now,
-};
-
-const acceptedDecision: DecisionCurrent = {
-  ...proposedDecision,
-  status: "accepted",
-  decisionRevision: 2,
-  outcome: "Use the Session boundary.",
-  rationale: "It preserves current authority.",
-  deciders: [{ kind: "user", id: "usr_decider" }],
-  decidedAt: now,
-};
-
 const threadView: CollaborationView<ThreadCurrent> = {
   current: thread,
   relations: [
@@ -83,22 +63,7 @@ const threadView: CollaborationView<ThreadCurrent> = {
   timeline: [],
 };
 
-const decisionView: CollaborationView<DecisionCurrent> = {
-  current: proposedDecision,
-  capabilities: {
-    accept: true,
-    reject: true,
-    createTicket: false,
-    supersede: false,
-    retryDecision: true,
-    review: false,
-    retryTicketCreation: false,
-  },
-  relations: [{ visibility: "restricted" }],
-  timeline: [],
-};
-
-beforeEach(mockTicketProject);
+beforeEach(mockPageProject);
 
 describe("CollaborationPage", () => {
   it.each([
@@ -671,26 +636,25 @@ describe("CollaborationPage", () => {
       .fn()
       .mockReturnValueOnce("web:accept")
       .mockReturnValueOnce("web:ticket");
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(decisionView)
+      .mockResolvedValue({
+        ...decisionView,
+        current: acceptedDecision,
+        capabilities: {
+          ...decisionView.capabilities,
+          accept: false,
+          reject: false,
+          createTicket: true,
+          retryTicketCreation: true,
+        },
+      });
     renderPage(
       "decision",
       "dec_choice",
       testClient({
-        loadView: vi
-          .fn()
-          .mockResolvedValueOnce(decisionView)
-          .mockResolvedValue({
-            ...decisionView,
-            current: acceptedDecision,
-            capabilities: {
-              accept: false,
-              reject: false,
-              createTicket: true,
-              supersede: false,
-              retryDecision: true,
-              review: false,
-              retryTicketCreation: true,
-            },
-          }),
+        loadView,
         acceptDecision,
         createTicket,
       }),
@@ -745,6 +709,17 @@ describe("CollaborationPage", () => {
         .getByRole("link", { name: "打开 canonical Ticket" })
         .getAttribute("href"),
     ).toBe("/workspaces/wrk_main/tickets/tkt_work");
+    loadView.mockRejectedValueOnce(
+      new CollaborationRequestError("决策已不可读", { status: 404 }),
+    );
+    fireEvent.focus(window);
+    await screen.findByText("决策已不可读");
+    fireEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    await screen.findByText("已确认结论");
+    expect(
+      screen.queryByRole("link", { name: "打开 canonical Ticket" }),
+    ).toBeNull();
+    expect(screen.queryByText("Implement collaboration UI")).toBeNull();
   });
 
   it("preserves the exact rejected operation across an unknown result and focus refresh", async () => {
@@ -798,11 +773,21 @@ describe("CollaborationPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "拒绝 Decision" }));
     await screen.findByRole("button", { name: "重试原决定操作" });
     expect(screen.queryByLabelText("拒绝提案")).toBeNull();
-    fireEvent.focus(window);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "重试原决定操作" }),
-    );
-    await screen.findByRole("heading", { name: "已拒绝" });
+    // Retry as soon as the refreshed button is available, before passive cleanup.
+    const observer = new MutationObserver(() => {
+      const retry = screen.queryByRole("button", { name: "重试原决定操作" });
+      if (!retry) return;
+      observer.disconnect();
+      fireEvent.click(retry);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      fireEvent.focus(window);
+      await screen.findByRole("heading", { name: "已拒绝" });
+    } finally {
+      observer.disconnect();
+    }
+    expect(rejectDecision.mock.calls[1]![3].aborted).toBe(false);
     expect(id).toHaveBeenCalledOnce();
     expect(rejectDecision).toHaveBeenCalledTimes(2);
     for (const call of rejectDecision.mock.calls)
