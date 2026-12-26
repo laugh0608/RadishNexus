@@ -7,7 +7,8 @@ import { MyTicketsPage } from "./workspace/MyTicketsPage";
 import { myTicketsLocation } from "./workspace/my-tickets-api";
 import { repositoryLocation } from "./workspace/repository-ci-runs-api";
 import { CIRunPage } from "./nexus-view/CIRunPage";
-import { ciRunLocation, ciRunPagePath } from "./nexus-view/ci-run-api";
+import { DeploymentPage } from "./nexus-view/DeploymentPage";
+import { ciRunLocation } from "./nexus-view/ci-run-api";
 import { WorkbenchShell } from "./WorkbenchShell";
 import { ComponentPage } from "./workspace/ComponentPage";
 import { StagingEnvironmentPage } from "./workspace/DeliveryConfigurationPanel";
@@ -64,7 +65,6 @@ import {
   type CollaborationEntityType,
 } from "./collaboration/api";
 import {
-  DeploymentNexusViewLoadError,
   deploymentNexusViewLocation,
   loadDeploymentNexusViewData,
   type DeploymentNexusViewLoader,
@@ -699,7 +699,7 @@ function SignedInShell({
           onSessionExpired={onSignedOut}
         />
       ) : route.kind === "deployment" ? (
-        <LiveDeploymentApp
+        <DeploymentPage
           key={`${route.workspaceID}/${route.deploymentID}`}
           workspaceID={route.workspaceID}
           deploymentID={route.deploymentID}
@@ -793,72 +793,6 @@ class DetailPageBoundary extends Component<
       </Suspense>
     );
   }
-}
-
-function LiveDeploymentApp({
-  workspaceID,
-  deploymentID,
-  loadDeployment,
-  onSessionExpired,
-}: {
-  workspaceID: string;
-  deploymentID: string;
-  loadDeployment: DeploymentNexusViewLoader;
-  onSessionExpired: () => void;
-}) {
-  const [requestKey, setRequestKey] = useState(0);
-  const [state, setState] = useState<NexusViewState>({ status: "loading" });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadDeployment(workspaceID, deploymentID, controller.signal).then(
-      (data) => {
-        if (!controller.signal.aborted) {
-          setState({ status: "ready", data });
-        }
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        if (
-          error instanceof DeploymentNexusViewLoadError &&
-          error.status === 401
-        ) {
-          onSessionExpired();
-          return;
-        }
-        setState({ status: "error", message: deploymentErrorMessage(error) });
-      },
-    );
-    return () => controller.abort();
-  }, [deploymentID, loadDeployment, onSessionExpired, requestKey, workspaceID]);
-
-  const sourcePath =
-    state.status === "ready" && state.data.current.entityType === "deployment"
-      ? ciRunPagePath(
-          workspaceID,
-          state.data.current.ciRun.entityRef.slice("entity://ci-run/".length),
-        )
-      : null;
-  return (
-    <>
-      {sourcePath ? (
-        <nav className="document-toolbar" aria-label="交付来源">
-          <a href="/">工作区</a>
-          <a href={sourcePath}>查看来源 CI Run</a>
-        </nav>
-      ) : null}
-      <NexusView
-        state={state}
-        workspaceID={workspaceID}
-        onRetry={() => {
-          setState({ status: "loading" });
-          setRequestKey((key) => key + 1);
-        }}
-      />
-    </>
-  );
 }
 
 function NotFoundView() {
@@ -957,10 +891,4 @@ function authErrorMessage(error: unknown): string {
   return error instanceof AuthRequestError
     ? error.userMessage
     : "认证服务暂不可用，请稍后重试。";
-}
-
-function deploymentErrorMessage(error: unknown): string {
-  return error instanceof DeploymentNexusViewLoadError
-    ? error.userMessage
-    : "服务没有返回可用的 Nexus View，请稍后重试。";
 }

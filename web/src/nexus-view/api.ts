@@ -1,3 +1,4 @@
+import { AuthRequestError, responseErrorCode } from "../auth/api";
 import type {
   DeploymentStatus,
   NexusRelation,
@@ -63,15 +64,14 @@ export type DeploymentNexusViewLoader = (
   signal?: AbortSignal,
 ) => Promise<NexusViewData>;
 
-export class DeploymentNexusViewLoadError extends Error {
-  readonly status?: number;
-  readonly userMessage: string;
-
-  constructor(userMessage: string, status?: number, options?: ErrorOptions) {
-    super(userMessage, options);
+export class DeploymentNexusViewLoadError extends AuthRequestError {
+  constructor(
+    userMessage: string,
+    status?: number,
+    options?: { cause?: unknown; code?: string },
+  ) {
+    super(userMessage, { ...options, status });
     this.name = "DeploymentNexusViewLoadError";
-    this.status = status;
-    this.userMessage = userMessage;
   }
 }
 
@@ -180,10 +180,13 @@ export async function loadDeploymentNexusViewData(
     throw new DeploymentNexusViewLoadError(
       response.status === 401
         ? "当前会话已失效，请重新登录后再试。"
-        : response.status === 404
+        : response.status === 403 || response.status === 404
           ? "该 Deployment 不存在，或你没有读取它的权限。"
           : "服务没有返回可用的 Nexus View，请稍后重试。",
       response.status,
+      response.status === 403
+        ? { code: await responseErrorCode(response) }
+        : undefined,
     );
   }
 

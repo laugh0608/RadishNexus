@@ -128,6 +128,44 @@ describe("CI Run reverse trace", () => {
       />,
     );
   }
+  it("separates deployment and environment links for identical names, times and outcomes", async () => {
+    const twin = {
+      ...deployment,
+      id: "dpl_twin",
+      environment: { ...deployment.environment, id: "env_twin" },
+    };
+    vi.spyOn(ciRunTraceClient, "runTickets").mockResolvedValue({
+      items: [],
+      nextCursor: null,
+    });
+    vi.spyOn(ciRunTraceClient, "deployments").mockResolvedValue({
+      items: [deployment, twin],
+      nextCursor: null,
+    });
+    open();
+    const region = within(
+      await screen.findByRole("region", { name: "已记录的 staging 部署" }),
+    );
+    const rows = await region.findAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    for (const [i, item] of [deployment, twin].entries()) {
+      const scope = within(rows[i]!);
+      const { id, name } = item.environment;
+      expect(
+        scope
+          .getByRole("link", { name: "部署 " + item.id })
+          .getAttribute("href"),
+      ).toBe("/workspaces/wrk_main/deployments/" + item.id);
+      expect(
+        scope
+          .getByRole("link", { name: name + " · " + id })
+          .getAttribute("href"),
+      ).toBe("/workspaces/wrk_main/environments/" + id);
+      expect(rows[i]!.textContent).toContain(id);
+      expect(rows[i]!.textContent).toContain(item.id);
+      expect(rows[i]!.textContent).toContain("成功");
+    }
+  });
   it("keeps same-title tickets paired with their projects and updates both links on page retry", async () => {
     const offline = new AuthRequestError("暂时不可用", { status: 503 });
     const matches = [restricted, ticket, { ...ticket, id: "tkt_second" }];
@@ -187,7 +225,7 @@ describe("CI Run reverse trace", () => {
     fireEvent.click(
       await staged.findByRole("button", { name: "重试本页部署" }),
     );
-    await staged.findByRole("link", { name: deployment.environment.name });
+    await staged.findByRole("link", { name: "部署 dpl_second" });
     expect(work.getAllByRole("listitem")).toHaveLength(matches.length);
     fireEvent.click(work.getByRole("button", { name: "上一页" }));
     fireEvent.click(await work.findByRole("button", { name: "下一页" }));
@@ -201,9 +239,7 @@ describe("CI Run reverse trace", () => {
       `/workspaces/wrk_main/tickets/${ticket.id}`,
       `/workspaces/wrk_main/projects/${ticket.projectID}/tickets`,
     ]);
-    expect(
-      staged.getByRole("link", { name: deployment.environment.name }),
-    ).toBeTruthy();
+    expect(staged.getByRole("link", { name: "部署 dpl_second" })).toBeTruthy();
     expect(tickets.mock.calls.map((c) => c[2])).toEqual([
       undefined,
       "tickets-next",
@@ -286,7 +322,7 @@ describe("CI Run reverse trace", () => {
       await screen.findByRole("link", {
         name:
           status === 403
-            ? deployment.environment.name
+            ? "部署 dpl_second"
             : `项目 ${ticket.projectID} 的工单`,
       });
       fireEvent.click(
@@ -350,7 +386,7 @@ describe("CI Run reverse trace", () => {
       await screen.findByRole("region", { name: "已记录的 staging 部署" }),
     );
     expect(
-      await staged.findByRole("link", { name: deployment.environment.name }),
+      await staged.findByRole("link", { name: "部署 dpl_second" }),
     ).toBeTruthy();
     await screen.findByRole("link", {
       name: `${ticket.title} · ${ticket.id}（项目 ${ticket.projectID}）`,
@@ -380,9 +416,7 @@ describe("CI Run reverse trace", () => {
     await act(async () =>
       finishTrace({ items: [deployment], nextCursor: null }),
     );
-    expect(
-      screen.queryByRole("link", { name: deployment.environment.name }),
-    ).toBeNull();
+    expect(screen.queryByRole("link", { name: "部署 dpl_second" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "重新载入" }));
     await screen.findByRole("heading", { name: "CI Run" });
@@ -422,7 +456,7 @@ describe("CI Run reverse trace", () => {
       nextCursor: null,
     });
     open();
-    await screen.findByRole("link", { name: deployment.environment.name });
+    await screen.findByRole("link", { name: "部署 dpl_second" });
     fireEvent.click(
       screen.getByRole("button", { name: "记录 staging 部署结果" }),
     );
@@ -442,9 +476,7 @@ describe("CI Run reverse trace", () => {
     await screen.findByText("当前无法访问此构建，请重新读取。");
     expect(screen.queryByRole("heading", { name: "CI Run" })).toBeNull();
     expect(screen.queryByRole("region", { name: "关联工单" })).toBeNull();
-    expect(
-      screen.queryByRole("link", { name: deployment.environment.name }),
-    ).toBeNull();
+    expect(screen.queryByRole("link", { name: "部署 dpl_second" })).toBeNull();
     expect(screen.queryByText("记录 staging 部署结果")).toBeNull();
     expect(targets).toHaveBeenCalledTimes(2);
     expect(record).toHaveBeenCalledOnce();

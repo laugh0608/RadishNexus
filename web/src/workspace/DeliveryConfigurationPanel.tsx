@@ -451,6 +451,7 @@ export function ObjectDetail(
   );
   if (!value) return fallback;
   const checking = suspended || revision !== state.revision;
+  const checked = !checking && !error;
   const detail = (
     <section className="configuration-panel" aria-label="交付对象详情">
       <h4>{value.name}</h4>
@@ -468,6 +469,8 @@ export function ObjectDetail(
             <EnvironmentDeploymentHistory
               workspace={workspaceID}
               environment={id}
+              checked={checked}
+              refreshKey={state.revision}
               onSessionExpired={onSessionExpired}
               onUnavailable={onUnavailable}
             />
@@ -481,7 +484,7 @@ export function ObjectDetail(
               <AuthorizationManager
                 {...props}
                 environment={value}
-                checked={!checking && !error}
+                checked={checked}
                 refreshKey={state.revision}
                 onUnavailable={denyManagement}
               />

@@ -439,12 +439,129 @@ it("does not load privileged directories for ordinary members", async () => {
   expect(panel.queryByRole("link", { name: "部署 dpl_second" })).toBeNull();
   await screen.findByText("当前环境不可读取。");
   expect(screen.queryByText("Stage")).toBeNull();
-  expect(history.mock.calls[2]?.[2]).toBeUndefined();
+  expect(history.mock.calls[2]?.[2]).toBe("next");
   expect(c.authorizations).not.toHaveBeenCalled();
   expect(members).not.toHaveBeenCalled();
   expect(
     screen.queryByRole("button", { name: "创建 staging Environment" }),
   ).toBeNull();
+});
+it.each(["focus", "visibilitychange", "pageshow"])(
+  "rechecks the current history cursor after %s and a configuration failure",
+  async (event) => {
+    const c = client();
+    const row = {
+      id: "dpl_first",
+      runID: "cir_first",
+      status: "succeeded" as const,
+      completedAt: "2026-12-25T16:00:00Z",
+    };
+    const first = { items: [row], nextCursor: "history-next" };
+    const history = vi
+      .spyOn(ciRunTraceClient, "environmentDeployments")
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({
+        items: [{ ...row, id: "dpl_old" }],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce({
+        items: [{ ...row, id: "dpl_current", runID: "cir_current" }],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce(first);
+    render(
+      <StagingEnvironmentPage
+        workspaceID="wrk_main"
+        workspaceName="Main"
+        userID="usr_reader"
+        isOwner={false}
+        environmentID="env_stage"
+        client={c}
+        onSessionExpired={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+    await screen.findByRole("link", { name: "部署 dpl_old" });
+    c.read.mockRejectedValueOnce(
+      new AuthRequestError("环境暂不可用", { status: 503 }),
+    );
+    if (event === "focus") fireEvent.focus(window);
+    else if (event === "visibilitychange")
+      fireEvent(document, new Event("visibilitychange"));
+    else
+      fireEvent(
+        window,
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    await screen.findByText("环境暂不可用");
+    expect(history).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('a[href*="/deployments/"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "刷新对象配置" }));
+    await screen.findByRole("link", { name: "部署 dpl_current" });
+    expect(
+      screen
+        .getByRole("link", { name: "来源构建 cir_current" })
+        .getAttribute("href"),
+    ).toBe("/workspaces/wrk_main/ci-runs/cir_current");
+    expect(screen.queryByText("部署 dpl_old")).toBeNull();
+    expect(screen.getByRole("button", { name: "上一页" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "刷新部署历史" }));
+    await screen.findByRole("link", { name: "部署 dpl_first" });
+    expect(screen.queryByRole("button", { name: "上一页" })).toBeNull();
+    expect(history.mock.calls.map(([, , after]) => after)).toEqual([
+      undefined,
+      "history-next",
+      "history-next",
+      undefined,
+    ]);
+  },
+);
+it("aborts the pending history on hide and discards a late result after losing access", async () => {
+  const c = client();
+  type HistoryPage = Awaited<
+    ReturnType<typeof ciRunTraceClient.environmentDeployments>
+  >;
+  let finish!: (page: HistoryPage) => void;
+  const late = new Promise<HistoryPage>((resolve) => {
+    finish = resolve;
+  });
+  const history = vi
+    .spyOn(ciRunTraceClient, "environmentDeployments")
+    .mockReturnValueOnce(late);
+  render(
+    <StagingEnvironmentPage
+      workspaceID="wrk_main"
+      workspaceName="Main"
+      userID="usr_reader"
+      isOwner={false}
+      environmentID="env_stage"
+      client={c}
+      onSessionExpired={vi.fn()}
+    />,
+  );
+  await waitFor(() => expect(history).toHaveBeenCalledOnce());
+  fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+  expect(history.mock.calls[0]?.[3].aborted).toBe(true);
+  c.read.mockRejectedValueOnce(
+    new AuthRequestError("环境不可用", { status: 404 }),
+  );
+  fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+  await screen.findByText("当前环境不可读取。");
+  await act(async () =>
+    finish({
+      items: [
+        {
+          id: "dpl_late",
+          runID: "cir_late",
+          status: "failed",
+          completedAt: "2026-12-25T16:00:00Z",
+        },
+      ],
+      nextCursor: null,
+    }),
+  );
+  expect(history).toHaveBeenCalledOnce();
+  expect(document.body.textContent).not.toMatch(/dpl_late|cir_late/);
 });
 it("retries the failed environment history page, returns home on request and clears revoked access", async () => {
   const c = client();

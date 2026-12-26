@@ -52,6 +52,37 @@ function renderDelivery() {
 
 afterEach(() => vi.restoreAllMocks());
 
+it("keeps same-name environment and deployment destinations distinct in thread delivery", async () => {
+  const otherDeployment = {
+    ...deployment,
+    id: "dpl_second",
+    environment: { ...deployment.environment, id: "env_second" },
+  };
+  vi.spyOn(threadDeliveryClient, "tickets").mockResolvedValue(page([ticket]));
+  vi.spyOn(threadDeliveryClient, "runs").mockResolvedValue(page([run]));
+  vi.spyOn(threadDeliveryClient, "deployments").mockResolvedValue(
+    page([deployment, otherDeployment]),
+  );
+  renderDelivery();
+  for (const name of ["展开构建", "展开部署"])
+    fireEvent.click(await screen.findByRole("button", { name }));
+  const stage = within(
+    screen.getByRole("region", { name: run.id + " 的部署" }),
+  );
+  const rows = await stage.findAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  for (const [index, item] of [deployment, otherDeployment].entries()) {
+    const links = within(rows[index]!);
+    expect(
+      links.getByRole("link", { name: "部署 " + item.id }).getAttribute("href"),
+    ).toBe("/workspaces/wrk_test/deployments/" + item.id);
+    expect(
+      links
+        .getByRole("link", { name: "Staging A · " + item.environment.id })
+        .getAttribute("href"),
+    ).toBe("/workspaces/wrk_test/environments/" + item.environment.id);
+  }
+});
 it("retries the failed Ticket, build and deployment pages without navigating their parents", async () => {
   const unavailable = new AuthRequestError("暂时无法读取", { status: 503 });
   const tickets = vi
@@ -94,12 +125,12 @@ it("retries the failed Ticket, build and deployment pages without navigating the
   await click(deploymentsPanel, "下一页");
   await click(deploymentsPanel, "重试本页部署");
   await within(deploymentsPanel).findByText("该构建暂无可读的部署记录。");
-  expect(screen.queryByText(deployment.environment.name)).toBeNull();
+  expect(screen.queryByRole("link", { name: "部署 dpl_first" })).toBeNull();
   await click(deploymentsPanel, "上一页");
   await click(deploymentsPanel, "下一页");
   await click(deploymentsPanel, "返回本层首页");
   await within(deploymentsPanel).findByRole("link", {
-    name: deployment.environment.name,
+    name: "部署 dpl_first",
   });
   expect(tickets.mock.calls.map((call) => call[2])).toEqual([
     undefined,

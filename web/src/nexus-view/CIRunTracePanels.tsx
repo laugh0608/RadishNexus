@@ -4,8 +4,8 @@ import { collaborationPagePath } from "../collaboration/api";
 import { ticketStatusLabels } from "../collaboration/ticket-status";
 import { usePage } from "../workspace/configuration-hooks";
 import { projectTicketsPath } from "../workspace/project-tickets-api";
-import { deploymentNexusViewPagePath } from "./api";
-import { buildStatusLabels, ciRunTraceClient } from "./ci-run-trace-api";
+import { DeploymentTraceRow } from "./DeploymentTraceRow";
+import { ciRunTraceClient } from "./ci-run-trace-api";
 
 export function CIRunTracePanels({
   workspace,
@@ -65,15 +65,7 @@ export function CIRunTracePanels({
           retryPage={{ label: "重试本页部署", retry: deployments.retry }}
           empty="该构建暂无可读的 staging 部署记录。"
           row={(deployment) => (
-            <>
-              <a href={deploymentNexusViewPagePath(workspace, deployment.id)!}>
-                {deployment.environment.name}
-              </a>{" "}
-              · {buildStatusLabels[deployment.status]} ·{" "}
-              <time dateTime={deployment.completedAt}>
-                {new Date(deployment.completedAt).toLocaleString()}
-              </time>
-            </>
+            <DeploymentTraceRow workspace={workspace} deployment={deployment} />
           )}
         />
       </section>

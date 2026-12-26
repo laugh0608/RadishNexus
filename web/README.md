@@ -41,7 +41,7 @@ npm run dev
 - 首页每页项目请求 [`include=key`](../docs/adr/0067-project-discovery-key.md)，按名称与短标识区分项目，导航仍用 ID。项目和频道可[分别重试或回首页](../docs/status/reviews/2026-12-10-workspace-discovery-page-retry.md)。频道重试保留项目选择，项目配置或频道目录失权则清空选择并重读。可查工单、决策、文档及频道讨论。从环境历史或 CI Run 打开 staging 部署。次级 ID 入口支持 `dpl_`、`cir_`、`chn_`、`thr_`、`dec_` 和 `tkt_`。
 - Initiative 支持列表分页和失败页重试。owner 可按名称和 ID 选择负责人及责任团队，只有展开时才加载对应目录。创建确认后若目标不在当前页，可直接打开详情。只读成员看到责任归属 ID。
 - Initiative 写入使用同源 Session、CSRF、Origin 和 `client_operation_id`。元数据编辑与状态流转各自核对版本。结果未知时只允许重试原请求，冲突后重读并核对草稿，401 清理会话，详情 404 清除对象。首片不含关系写入、提醒、Timeline 和 Project 范围的 `.nexus` 导出。[ADR-0066](../docs/adr/0066-initiative-minimum-metadata-and-discovery.md)
-- canonical Deployment 页面只调用同源 `/api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view`，使用 `credentials: same-origin`、`cache: no-store`、显式公开 DTO 和运行时校验；未知形状不会被当成成功页面。
+- `DeploymentPage.tsx` 通过同源 `GET /api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view` 读取并校验 DTO，使用 `credentials: same-origin` 和 `cache: no-store`。隐藏时清空，切回后重读。工作区重认证保留全局登录。
 - [频道页](../docs/status/reviews/2026-12-26-channel-project-identity.md)等同源 EventSource 的 `ready` 后，读历史并依次读取频道、所属项目配置。三者匹配后显示频道名、项目名、key 和 ID。期间缓冲 `message.created`，按消息 ID 去重。正文未改时复用 `client_operation_id`，重试不重复追加（ADR-0018 / 0020 / 0026）。
 - 「查看讨论」按需读标题与链接，未创建和不可读显示同一空态。回复可打开父讨论或查它发起的子讨论。仅来源失权时重读冲突的历史，保留频道草稿。[ADR-0060](../docs/adr/0060-message-started-thread-lookup.md)
 - 「频道讨论」按源消息、目标讨论的读权分页。失败可重试本页或回首页，保留阅读位置与草稿。[ADR-0061](../docs/adr/0061-channel-thread-discovery.md)
@@ -182,7 +182,7 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 `nexus-view/ci-run-api.ts` 校验 [ADR-0029](../docs/adr/0029-session-scoped-ci-run-nexus-view.md) 的字段白名单、终态、受控时间和一致的 Component / Timeline，并消费同源无缓存 GET。`CIRunPage.tsx` 复用已登录工作台与 Nexus View 组件，提供主动重读、失败重试、焦点复权、401 退出与 404 清空；取消或迟到响应不能覆盖更新后的视图。空开始时间显示“未提供”。
 
-正式路径为 `/workspaces/{workspace_id}/ci-runs/{ci_run_id}`。首页次级 ID 工具支持 `cir_`，Deployment 页可跳转来源 CI Run。工作台的组件目录也提供入口：点击组件名，在“组件构建”按运行 ID 分页查阅终态与完成时间。点击某次运行可进入详情，再点组件名返回。页面说明构建成功不代表已经部署，不公开 Jenkins 外部地址；成功构建的显式记录入口见下节，失败 / 取消构建不提供该动作。静态代表数据仍只服务原型和测试。
+正式路径为 `/workspaces/{workspace_id}/ci-runs/{ci_run_id}`。首页 ID 工具支持 `cir_`，Deployment 可打开来源构建。组件目录可按运行 ID 分页查阅终态与完成时间，进入构建后可点组件名返回。构建成功不代表已部署。仅成功构建提供记录入口，不公开 Jenkins 外部地址。静态数据仅用于原型和测试。
 
 组件构建列表暂时读取失败时，可重试当前页或从后续页返回首页。工单里的构建选择器共用此行为，读回结果后仍需选择具体运行并确认关联。组件失去读权时，详情和旧构建链接会清除。 [组件构建重试验收](../docs/status/reviews/2026-12-09-component-build-page-retry.md)
 
@@ -204,7 +204,7 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 首页“组件、环境与代码库”由 `workspace/DeliveryConfigurationPanel.tsx` 承载。组件与环境可原页重试或回首页。页面恢复重读目录，项目、组件或环境目录拒绝访问时清空同区入口并复核会话。仅 owner 可选 Team 创建 active Component 或 staging Environment，创建不自动授权。[成员入口验收](../docs/status/reviews/2026-12-26-member-discovery.md)
 
-staging 环境详情可分页查阅部署及来源构建。失败后可“重试本页部署历史”或“返回本层首页”。每次读取都复核读权。单独撤销记录权仍可查历史，环境失权会清除详情和追溯链接。[部署历史验收](../docs/status/reviews/2026-12-09-environment-deployment-history-retry.md)
+切回 staging 环境页先核对环境，再按原游标重读部署历史。读取失败可“重试本页部署历史”或“返回本层首页”。撤销记录权仍可读，环境失权清空详情和链接。[原页重试](../docs/status/reviews/2026-12-09-environment-deployment-history-retry.md) · [恢复验收](../docs/status/reviews/2026-12-26-deployment-recovery.md)
 
 owner 在 `EnvironmentAuthorizationEditor.tsx` 核对成员、授权 ID 与状态后确认授予或撤销，给本人授权也需确认。切回页面重新核对，不能沿用旧勾选。重授产生新 ID。归档 staging 只可撤销，其他分类只读。回执未知时锁定成员，核权后可手动重试原请求或放弃并刷新。失权清空管理区。[授权恢复验收](../docs/status/reviews/2026-12-26-environment-authorization.md) · [ADR-0032](../docs/adr/0032-component-environment-configuration-and-authorization.md)
 
@@ -286,13 +286,13 @@ CI Run 页只读反查关联工单。用工单 ID 区分同题事项，标题链
 
 工单的“构建关联历史”可重试当前失败页或返回首页。关联构建、涉及组件和 Activity 保持各自位置。历史在每条动作下方显示完整关联 ID，可跨页核对同一关系的建立和解除，并用新关联 ID 区分重新关联。仅失去 Project 写权时仍可查阅历史，失去工单读权时清除详情与列表。 [关联历史原页重试验收](../docs/status/reviews/2026-12-09-ticket-build-history-page-retry.md) · [关联历史跨页核对验收](../docs/status/reviews/2026-12-06-ticket-build-link-history.md)
 
-构建详情中的“关联工单”和“已记录的 staging 部署”各自保存阅读位置。暂时读取失败时，可重试该列表当前页，也可从后续页返回本层首页。重试会按当前权限筛选工单。这两个列表读到来源构建不可访问时，页面清除构建详情、两个列表和部署登记入口。[构建反向追溯验收](../docs/status/reviews/2026-12-06-ci-run-trace-page-retry.md)
+构建的“关联工单”和“已记录的 staging 部署”独立翻页，可按当前权限重试原页或返回首页。来源失权清空详情、列表和登记入口。构建和讨论的部署行分别链接部署 ID 与环境名称、ID，便于区分同名环境。[构建反查](../docs/status/reviews/2026-12-06-ci-run-trace-page-retry.md)
 
-在工作区首页展开“组件、环境与代码库”，选择 Environment 并点击 staging 环境名，进入 `/workspaces/{workspace_id}/environments/{environment_id}`。这里可以按完成时间翻页、打开部署或来源构建。在 Deployment 详情点击环境名可回到同一地址；直接访问、刷新和在新标签页中打开均按当前读权读取首页。[ADR-0064](../docs/adr/0064-staging-environment-deployment-history.md)
+首页“组件、环境与代码库” → Environment → staging 环境名打开 `/workspaces/{workspace_id}/environments/{environment_id}`，可按完成时间查部署和来源构建。从 Deployment 点环境名返回、手动刷新历史、整页重载和新标签均重读首页。[ADR-0064](../docs/adr/0064-staging-environment-deployment-history.md)
 
 ### 从原讨论追踪交付
 
-Thread 的“执行与交付”列出当前可读的工单及其来源。展开工单查阅构建，再展开构建查看已有 staging 记录，各层可独立翻页，链接打开原对象。某层读取失败时，可重试该层当前页，在后续页也可选“返回本层首页”。点击“重新读取执行与交付”从工单首页重新核对整条路径。若关联在重试前已解除，页面清除失效的子列表并重读父层。[ADR-0057](../docs/adr/0057-thread-delivery-trace.md) · [分层原页重试验收](../docs/status/reviews/2026-12-06-thread-delivery-page-retry.md)
+Thread 的“执行与交付”按可读工单及来源展开构建和部署。各层可独立翻页、重试当前页或返回本层首页。“重新读取执行与交付”从工单首页复核路径。若关联已解除，清除失效子列表并重读父层。[ADR-0057](../docs/adr/0057-thread-delivery-trace.md) · [分层重试](../docs/status/reviews/2026-12-06-thread-delivery-page-retry.md)
 
 ### 协作 Nexus View 关系分页
 

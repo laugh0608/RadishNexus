@@ -11,11 +11,15 @@ import { usePage } from "./configuration-hooks";
 export function EnvironmentDeploymentHistory({
   workspace,
   environment,
+  checked,
+  refreshKey,
   onSessionExpired,
   onUnavailable,
 }: {
   workspace: string;
   environment: string;
+  checked: boolean;
+  refreshKey: number;
   onSessionExpired: () => void;
   onUnavailable: () => void;
 }) {
@@ -29,9 +33,13 @@ export function EnvironmentDeploymentHistory({
       ),
     [workspace, environment],
   );
+  // The parent checks the environment first. Keep the cursor for a fresh
+  // read on return, reserving the first-page reset for an explicit refresh.
   const page = usePage(load, onSessionExpired, {
     onUnavailable,
-    refreshOnRestore: true,
+    enabled: checked,
+    refreshKey,
+    refreshOnFocus: false,
   });
   return (
     <section aria-label="部署历史">

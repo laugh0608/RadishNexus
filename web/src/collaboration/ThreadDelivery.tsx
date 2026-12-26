@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { deploymentNexusViewPagePath } from "../nexus-view/api";
+import { DeploymentTraceRow } from "../nexus-view/DeploymentTraceRow";
 import { ciRunPagePath } from "../nexus-view/ci-run-api";
 import {
   buildStatusLabels,
@@ -218,17 +218,7 @@ function DeliveryDeployments({
         retryPage={{ label: "重试本页部署", retry: deployments.retry }}
         empty="该构建暂无可读的部署记录。"
         row={(deployment) => (
-          <>
-            <a href={deploymentNexusViewPagePath(workspace, deployment.id)!}>
-              {deployment.environment.name}
-            </a>
-            <p>
-              {buildStatusLabels[deployment.status]} ·{" "}
-              <time dateTime={deployment.completedAt}>
-                {new Date(deployment.completedAt).toLocaleString()}
-              </time>
-            </p>
-          </>
+          <DeploymentTraceRow workspace={workspace} deployment={deployment} />
         )}
       />
     </section>
