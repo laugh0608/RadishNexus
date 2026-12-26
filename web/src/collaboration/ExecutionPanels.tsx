@@ -449,11 +449,12 @@ export function ExecutionDiscussions({
             {data.items.map((row) => (
               <li key={row.id}>
                 <a href={workPath(workspace, targetKind, row.id)}>
-                  {row.title}
+                  {row.title} · <code>{row.id}</code>
                 </a>
                 {row.canUnlink && row.linkID && (
                   <button
                     type="button"
+                    aria-label={`解除关联 ${row.title} · ${row.id}`}
                     disabled={!!write.pending}
                     onClick={() => {
                       setChoose(false);
@@ -556,7 +557,9 @@ export function ExecutionDiscussions({
               (row) => row.linkID === selected.link && row.canUnlink,
             ) && (
               <div>
-                <p>确认解除“{selected.title}”？</p>
+                <p>
+                  确认解除“{selected.title} · {selected.id}”？
+                </p>
                 <button type="button" onClick={() => confirm(selected)}>
                   确认解除关联
                 </button>
@@ -565,14 +568,19 @@ export function ExecutionDiscussions({
                 </button>
               </div>
             )}
-          <button type="button" onClick={() => changeRelationPage(refresh)}>
+          <button
+            type="button"
+            onClick={() =>
+              changeRelationPage(kind === "thread" ? onChanged : refresh)
+            }
+          >
             刷新关联
           </button>
         </>
       ) : (
         <p role="status">正在读取关联…</p>
       )}
-      {!error && <OperationStatus write={write} />}
+      {data && <OperationStatus write={write} />}
     </section>
   );
 }

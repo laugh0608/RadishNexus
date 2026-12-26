@@ -325,6 +325,60 @@ function relationPage(
   };
 }
 
+it.each([
+  ["thread", "tickets", "tkt"],
+  ["ticket", "threads", "thr"],
+] as const)(
+  "distinguishes same-title %s targets in both links and unlink prompts",
+  async (kind, path, prefix) => {
+    const items = ["east", "west"].map((key) => ({
+      id: `${prefix}_${key}`,
+      title: "相同标题",
+      linkID: `lnk_${key}`,
+      canUnlink: true,
+    }));
+    vi.spyOn(executionClient, "list").mockResolvedValue({
+      items,
+      nextCursor: null,
+      canWrite: true,
+    });
+    const unlink = vi.spyOn(executionClient, "discussion");
+    render(<DiscussionHarness kind={kind} />);
+    for (const { id } of items) {
+      const name = `相同标题 · ${id}`;
+      const link = await screen.findByRole("link", { name });
+      expect(link.getAttribute("href")).toBe(
+        `/workspaces/wrk_one/${path}/${id}`,
+      );
+      fireEvent.click(screen.getByRole("button", { name: `解除关联 ${name}` }));
+      expect(screen.getByText(`确认解除“${name}”？`)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "返回" }));
+    }
+    expect(unlink).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["thread", "ticket"] as const)(
+  "refreshes the whole thread or only the ticket relation list from %s",
+  async (kind) => {
+    const list = vi
+      .spyOn(executionClient, "list")
+      .mockResolvedValueOnce(relationPage("初始", null))
+      .mockResolvedValueOnce(relationPage("更新", null));
+    const changed = vi.fn();
+    render(<DiscussionHarness kind={kind} onChanged={changed} />);
+    fireEvent.click(await screen.findByRole("button", { name: "刷新关联" }));
+    if (kind === "thread") {
+      expect(changed).toHaveBeenCalledOnce();
+      expect(list).toHaveBeenCalledOnce();
+    } else {
+      await screen.findByRole("link", { name: "更新 · target" });
+      expect(changed).not.toHaveBeenCalled();
+      expect(list).toHaveBeenCalledTimes(2);
+    }
+  },
+);
+
 it.each(["thread", "ticket"] as const)(
   "rereads previous %s relations and clears the pending unlink on navigation",
   async (kind) => {
@@ -339,19 +393,20 @@ it.each(["thread", "ticket"] as const)(
     const write = vi.spyOn(executionClient, "discussion");
     render(<DiscussionHarness kind={kind} />);
     const button = (name: string) => screen.getByRole("button", { name });
-    const row = (name: string) => screen.findByRole("link", { name });
+    const row = (name: string) =>
+      screen.findByRole("link", { name: name + " · target" });
     await row("首页");
     expect(screen.queryByRole("button", { name: "上一页关联" })).toBeNull();
     fireEvent.click(button("下一页关联"));
     await row("第二页");
     fireEvent.click(button("下一页关联"));
     await row("第三页");
-    fireEvent.click(button("解除关联"));
+    fireEvent.click(button("解除关联 第三页 · target"));
     expect(button("确认解除关联")).toBeTruthy();
     fireEvent.click(button("上一页关联"));
     expect(screen.queryByRole("button", { name: "确认解除关联" })).toBeNull();
     await row("重读第二页");
-    expect(screen.queryByRole("button", { name: "解除关联" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^解除关联 / })).toBeNull();
     expect(
       screen.queryByRole("button", {
         name: kind === "thread" ? "关联项目工单" : "关联已有讨论",
@@ -388,14 +443,14 @@ it("retries a failed return at the same cursor and can go back from an empty pag
     fireEvent.click(await screen.findByRole("button", { name }));
   await click("下一页关联");
   await click("下一页关联");
-  await screen.findByRole("link", { name: "第三页" });
+  await screen.findByRole("link", { name: "第三页 · target" });
   await click("上一页关联");
   await screen.findByText("关联工单读取失败，请重新读取。");
   expect(screen.queryByRole("link")).toBeNull();
   await click("重试本页关联工单");
   await screen.findByText("当前没有可访问的关联。");
   await click("上一页关联");
-  await screen.findByRole("link", { name: "最新首页" });
+  await screen.findByRole("link", { name: "最新首页 · target" });
   expect(list.mock.calls.map(([, , after]) => after)).toEqual([
     undefined,
     "second",
@@ -418,8 +473,10 @@ it.each([401, 403, 404])(
     const write = vi.spyOn(executionClient, "discussion");
     render(<DiscussionHarness onUnavailable={unavailable} />);
     fireEvent.click(await screen.findByRole("button", { name: "下一页关联" }));
-    await screen.findByRole("link", { name: "待解除的关联" });
-    fireEvent.click(screen.getByRole("button", { name: "解除关联" }));
+    await screen.findByRole("link", { name: "待解除的关联 · target" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "解除关联 待解除的关联 · target" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "上一页关联" }));
     await waitFor(() =>
       expect(
@@ -464,20 +521,19 @@ it("uses Project discovery to link a work item and removes the exact relation", 
   );
   expect(write).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "确认关联工单" }));
-  await screen.findByRole("link", { name: "Selectable work" });
+  const name = "Selectable work · tkt_selected";
+  await screen.findByRole("link", { name });
   expect(write.mock.calls[0]?.slice(0, 4)).toEqual([
     "wrk_one",
     "tkt_selected",
     "thr_one",
     undefined,
   ]);
-  fireEvent.click(screen.getByRole("button", { name: "解除关联" }));
+  fireEvent.click(screen.getByRole("button", { name: "解除关联 " + name }));
   fireEvent.click(screen.getByRole("button", { name: "确认解除关联" }));
   await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
   expect(write.mock.calls[1]?.[3]).toBe("lnk_one");
-  await waitFor(() =>
-    expect(screen.queryByRole("link", { name: "Selectable work" })).toBeNull(),
-  );
+  await waitFor(() => expect(screen.queryByRole("link", { name })).toBeNull());
 });
 
 function projectTicket(id: string, title: string) {

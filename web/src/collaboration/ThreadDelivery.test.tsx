@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   act,
   fireEvent,
@@ -40,13 +41,21 @@ const page = <T,>(items: T[], nextCursor: string | null = null) => ({
 });
 
 function renderDelivery() {
-  return render(
+  return render(<DeliveryHarness />);
+}
+
+function DeliveryHarness() {
+  const [check, setCheck] = useState<{ ticket?: string }>({});
+  return (
     <ThreadDelivery
+      key={check.ticket}
+      buildsFor={check.ticket}
+      onRecheck={(ticket) => setCheck({ ticket })}
       workspace="wrk_test"
       thread="thr_test"
       onUnavailable={vi.fn()}
       onSessionExpired={vi.fn()}
-    />,
+    />
   );
 }
 
@@ -64,10 +73,13 @@ it("keeps same-name environment and deployment destinations distinct in thread d
     page([deployment, otherDeployment]),
   );
   renderDelivery();
-  for (const name of ["展开构建", "展开部署"])
+  for (const name of [
+    "展开构建 · tkt_first",
+    "展开部署 · tkt_first · cir_first",
+  ])
     fireEvent.click(await screen.findByRole("button", { name }));
   const stage = within(
-    screen.getByRole("region", { name: run.id + " 的部署" }),
+    screen.getByRole("region", { name: "tkt_first · cir_first 的部署" }),
   );
   const rows = await stage.findAllByRole("listitem");
   expect(rows).toHaveLength(2);
@@ -110,17 +122,17 @@ it("retries the failed Ticket, build and deployment pages without navigating the
   const root = screen.getByRole("region", { name: "执行与交付" });
   await click(root, "下一页");
   await click(root, "重试本页交付工单");
-  await screen.findByRole("link", { name: other.title });
-  await click(root, "展开构建");
+  await screen.findByRole("link", { name: "Second delivery · tkt_second" });
+  await click(root, "展开构建 · tkt_second");
   const runsPanel = screen.getByRole("region", {
-    name: other.title + "的构建",
+    name: "Second delivery · tkt_second 的构建",
   });
   await click(runsPanel, "下一页");
   await click(runsPanel, "重试本页构建");
   await within(runsPanel).findByRole("link", { name: run.id });
-  await click(runsPanel, "展开部署");
+  await click(runsPanel, "展开部署 · tkt_second · cir_first");
   const deploymentsPanel = screen.getByRole("region", {
-    name: run.id + " 的部署",
+    name: "tkt_second · cir_first 的部署",
   });
   await click(deploymentsPanel, "下一页");
   await click(deploymentsPanel, "重试本页部署");
@@ -176,9 +188,11 @@ it("pages each level independently and aborts a pending deployment retry when th
     .mockRejectedValueOnce(new AuthRequestError("读取中断", { status: 503 }))
     .mockReturnValueOnce(pending);
   renderDelivery();
-  fireEvent.click(await screen.findByRole("button", { name: "展开构建" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "展开构建 · tkt_first" }),
+  );
   const runsPanel = await screen.findByRole("region", {
-    name: /First delivery的构建/,
+    name: "First delivery · tkt_first 的构建",
   });
   fireEvent.click(
     await within(runsPanel).findByRole("button", { name: "下一页" }),
@@ -192,9 +206,13 @@ it("pages each level independently and aborts a pending deployment retry when th
   ]);
   expect(tickets).toHaveBeenCalledTimes(1);
   expect(deployments).not.toHaveBeenCalled();
-  fireEvent.click(within(runsPanel).getByRole("button", { name: "展开部署" }));
+  fireEvent.click(
+    within(runsPanel).getByRole("button", {
+      name: "展开部署 · tkt_first · cir_first",
+    }),
+  );
   const deploymentPanel = await within(runsPanel).findByRole("region", {
-    name: "cir_first 的部署",
+    name: "tkt_first · cir_first 的部署",
   });
   fireEvent.click(
     await within(deploymentPanel).findByRole("button", { name: "下一页" }),
@@ -214,7 +232,7 @@ it("pages each level independently and aborts a pending deployment retry when th
   ]);
   expect(builds).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-  await screen.findByRole("link", { name: other.title });
+  await screen.findByRole("link", { name: "Second delivery · tkt_second" });
   expect(tickets.mock.calls[1]![2]).toBe("ticket-next");
   expect(deployments.mock.calls[2]![5].aborted).toBe(true);
   await act(async () =>
@@ -245,8 +263,14 @@ it("rechecks the parent after a deployment retry loses its path", async () => {
     .mockRejectedValueOnce(new AuthRequestError("读取中断", { status: 503 }))
     .mockRejectedValueOnce(new AuthRequestError("已失去路径", { status: 404 }));
   renderDelivery();
-  fireEvent.click(await screen.findByRole("button", { name: "展开构建" }));
-  fireEvent.click(await screen.findByRole("button", { name: "展开部署" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "展开构建 · tkt_first" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "展开部署 · tkt_first · cir_first",
+    }),
+  );
   fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
   fireEvent.click(await screen.findByRole("button", { name: "重试本页部署" }));
   await screen.findByText("该工单暂无可读的构建关联。");
@@ -254,5 +278,78 @@ it("rechecks the parent after a deployment retry loses its path", async () => {
   expect(builds).toHaveBeenCalledTimes(2);
   expect(builds.mock.calls[1]![3]).toBeUndefined();
   expect(screen.queryByRole("link", { name: "cir_first" })).toBeNull();
-  expect(screen.getByRole("link", { name: ticket.title })).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "First delivery · tkt_first" }),
+  ).toBeTruthy();
+});
+
+it("distinguishes equal titles, equal component names and the same run under two Tickets", async () => {
+  const twin = { ...ticket, id: other.id };
+  const secondRun = {
+    ...run,
+    id: "cir_second",
+    component: { ...run.component, id: "cmp_other" },
+  };
+  vi.spyOn(threadDeliveryClient, "tickets").mockResolvedValue(
+    page([ticket, twin]),
+  );
+  vi.spyOn(threadDeliveryClient, "runs").mockResolvedValue(
+    page([run, secondRun]),
+  );
+  const deps = vi
+    .spyOn(threadDeliveryClient, "deployments")
+    .mockResolvedValue(page([deployment]));
+  renderDelivery();
+  for (const item of [ticket, twin]) {
+    const title = item.title + " · " + item.id;
+    const link = await screen.findByRole("link", { name: title });
+    expect(link.textContent).toBe(title);
+    expect(link).toHaveProperty(
+      "pathname",
+      "/workspaces/wrk_test/tickets/" + item.id,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "展开构建 · " + item.id }),
+    );
+    const builds = within(
+      screen.getByRole("region", { name: title + " 的构建" }),
+    );
+    for (const build of [run, secondRun]) {
+      const { name, id } = build.component;
+      const component = await builds.findByRole("link", {
+        name: name + " · " + id,
+      });
+      expect(component).toHaveProperty(
+        "pathname",
+        "/workspaces/wrk_test/components/" + id,
+      );
+      expect(component.textContent).toBe(name + " · " + id);
+      expect(builds.getByRole("link", { name: build.id })).toHaveProperty(
+        "pathname",
+        "/workspaces/wrk_test/ci-runs/" + build.id,
+      );
+    }
+    const source = item.id + " · " + run.id;
+    fireEvent.click(
+      screen.getByRole("button", { name: "展开部署 · " + source }),
+    );
+    const panel = screen.getByRole("region", { name: source + " 的部署" });
+    await within(panel).findByRole("link", { name: "部署 " + deployment.id });
+    expect(
+      screen.getByRole("button", { name: "收起部署 · " + source }),
+    ).toBeTruthy();
+  }
+  expect(deps.mock.calls.map((c) => c.slice(2, 4))).toEqual([
+    [ticket.id, run.id],
+    [twin.id, run.id],
+  ]);
+  fireEvent.click(
+    screen.getByRole("button", { name: "收起构建 · " + ticket.id }),
+  );
+  expect(
+    screen.queryByRole("region", { name: "tkt_first · cir_first 的部署" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("region", { name: "tkt_second · cir_first 的部署" }),
+  ).toBeTruthy();
 });

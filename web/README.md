@@ -262,7 +262,7 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 工单候选读取失败时可在当前标题查询中重试原页或返回查询首页。恢复前重读讨论的关联能力，恢复后重新选择并确认。讨论或项目失权时关闭选择器。[工单候选分页恢复验收](../docs/status/reviews/2026-12-10-thread-ticket-picker-page-retry.md)
 
-查看已有的“关联工单”或“执行讨论”时，可点击“上一页关联”逐页返回，也可直接返回关联首页。翻页会关闭选择器和待确认操作。暂时读取失败时，点击面板内的重试按钮可重新读取同一页，各项链接与操作权限随读取结果更新。[双向关联分页验收](../docs/status/reviews/2026-12-06-execution-relation-pages.md)
+“关联工单”和“执行讨论”按标题与 ID 区分目标。可回上页或首页，翻页关闭选择器和待确认操作。原页重试会重查链接与权限。[双向关联分页验收](../docs/status/reviews/2026-12-06-execution-relation-pages.md)
 
 ### 工单分类与项目内查找
 
@@ -292,7 +292,7 @@ CI Run 页只读反查关联工单。用工单 ID 区分同题事项，标题链
 
 ### 从原讨论追踪交付
 
-Thread 的“执行与交付”按可读工单及来源展开构建和部署。各层可独立翻页、重试当前页或返回本层首页。“重新读取执行与交付”从工单首页复核路径。若关联已解除，清除失效子列表并重读父层。[ADR-0057](../docs/adr/0057-thread-delivery-trace.md) · [分层重试](../docs/status/reviews/2026-12-06-thread-delivery-page-retry.md)
+讨论的“执行与交付”按 ID 区分工单、组件、构建和部署。各层可翻页、原页重试或返回首页。深层拒绝或手动刷新时重查讨论、项目和两组关联，从工单首页开始。失权后清空草稿。[ADR-0057](../docs/adr/0057-thread-delivery-trace.md) · [追溯与撤权](../docs/status/reviews/2026-12-26-thread-delivery.md)
 
 ### 协作 Nexus View 关系分页
 

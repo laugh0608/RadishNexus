@@ -1,3 +1,4 @@
+import { useCollaborationVisibility } from "./useCollaborationVisibility";
 import { usePage } from "../workspace/configuration-hooks";
 import { PageReadError } from "../workspace/configuration-ui";
 import {
@@ -68,7 +69,9 @@ interface CollaborationPageProps {
 type PageState =
   | { status: "loading" }
   | { status: "error"; message: string; accessLost: boolean }
-  | ({ status: "ready" } & Awaited<ReturnType<typeof readCollaborationPage>>);
+  | ({ status: "ready"; buildsFor?: string } & Awaited<
+      ReturnType<typeof readCollaborationPage>
+    >);
 
 interface PendingProposal {
   id: string;
@@ -112,9 +115,13 @@ function CollaborationPageContent({
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const activeRead = useRef<AbortController | null>(null);
-  const suspended = useRef(false);
+  const suspended = useRef(
+    entityType === "thread" && document.visibilityState === "hidden",
+  );
+  const recheckBuilds = useRef<string | undefined>(undefined);
   const clearProtectedState = useCallback((message: string) => {
     activeRead.current?.abort();
+    recheckBuilds.current = undefined;
     setState({
       status: "error",
       message,
@@ -136,6 +143,8 @@ function CollaborationPageContent({
 
   useEffect(() => {
     if (suspended.current) return;
+    const buildsFor = recheckBuilds.current;
+    recheckBuilds.current = undefined;
     const controller = new AbortController();
     activeRead.current = controller;
     void readCollaborationPage(
@@ -148,7 +157,7 @@ function CollaborationPageContent({
     ).then(
       (page) => {
         if (!controller.signal.aborted) {
-          setState({ status: "ready", ...page });
+          setState({ status: "ready", buildsFor, ...page });
         }
       },
       (error: unknown) => {
@@ -179,44 +188,24 @@ function CollaborationPageContent({
 
   const clearView = useCallback(() => {
     activeRead.current?.abort();
+    recheckBuilds.current = undefined;
     setSubmitting(false);
     setState({ status: "loading" });
   }, []);
-  const relationChanged = useCallback(() => {
-    if (suspended.current) return;
-    clearView();
-    setReloadKey((k) => k + 1);
-  }, [clearView]);
+  const recheckPath = useCallback(
+    (ticket?: string) => {
+      if (suspended.current) return;
+      clearView();
+      recheckBuilds.current = ticket;
+      setReloadKey((key) => key + 1);
+    },
+    [clearView],
+  );
+  const relationChanged = useCallback(() => recheckPath(), [recheckPath]);
   const relationUnavailable = useCallback(() => {
     clearProtectedState("当前权限已变化，请重新读取。");
   }, [clearProtectedState]);
-  useEffect(() => {
-    const pause = () => {
-      suspended.current = true;
-      clearView();
-    };
-    const visible = () => {
-      if (document.visibilityState === "visible") {
-        suspended.current = false;
-        relationChanged();
-      } else if (entityType === "ticket") pause();
-    };
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) visible();
-    };
-    window.addEventListener("focus", relationChanged);
-    document.addEventListener("visibilitychange", visible);
-    window.addEventListener("pageshow", restored);
-    window.addEventListener("popstate", relationChanged);
-    window.addEventListener("pagehide", pause);
-    return () => {
-      window.removeEventListener("focus", relationChanged);
-      document.removeEventListener("visibilitychange", visible);
-      window.removeEventListener("pageshow", restored);
-      window.removeEventListener("popstate", relationChanged);
-      window.removeEventListener("pagehide", pause);
-    };
-  }, [clearView, entityType, relationChanged]);
+  useCollaborationVisibility(entityType, suspended, clearView, relationChanged);
   const decisionCurrent =
     state.status === "ready" && isDecisionCurrent(state.view.current)
       ? state.view.current
@@ -443,13 +432,16 @@ function CollaborationPageContent({
   const clearMessage = messageWrite.clear;
   const clearDiscussion = discussionWrite.clear;
   const clearReply = replyWrite.clear;
+  // A temporary Thread read failure does not resolve an unknown receipt.
+  const forgetExecution =
+    entityType === "thread" ? accessLost : state.status === "error";
   useEffect(() => {
-    if (state.status === "error") {
+    if (forgetExecution) {
       clearDiscussion();
-      if (accessLost) clearReply();
+      clearReply();
       clearMessage();
     }
-  }, [state.status, accessLost, clearDiscussion, clearReply, clearMessage]);
+  }, [forgetExecution, clearDiscussion, clearReply, clearMessage]);
 
   if (state.status === "loading") {
     return (
@@ -600,6 +592,8 @@ function CollaborationPageContent({
           )}
           {isThreadCurrent(current) && (
             <ThreadDelivery
+              onRecheck={recheckPath}
+              buildsFor={state.buildsFor}
               workspace={workspaceID}
               thread={entityID}
               onSessionExpired={expireSession}

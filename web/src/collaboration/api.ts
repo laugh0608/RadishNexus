@@ -13,7 +13,12 @@ import {
   maxTicketStatusRevision,
   type TicketStatus,
 } from "./ticket-status";
-import { csrfTokenFromCookie } from "../auth/api";
+import {
+  AuthRequestError,
+  csrfTokenFromCookie,
+  requireWorkspaceAuthentication,
+  responseErrorCode,
+} from "../auth/api";
 
 export type CollaborationEntityType = "thread" | "decision" | "ticket";
 export type ThreadVisibility = "project" | "restricted";
@@ -518,7 +523,14 @@ async function loadView(
       cache: "no-store",
       signal,
     },
-  );
+  ).catch((error: unknown) => {
+    if (!signal?.aborted && error instanceof CollaborationRequestError)
+      requireWorkspaceAuthentication(
+        workspaceID,
+        new AuthRequestError(error.userMessage, error),
+      );
+    throw error;
+  });
   if (response.status !== 200) {
     throw contractError("协作服务返回了意外的读取状态。", response.status);
   }
@@ -2099,7 +2111,10 @@ async function collaborationFetch(
     );
   }
   if (!response.ok) {
-    throw await publicResponseError(response);
+    const status = response.status;
+    const code = await responseErrorCode(response);
+    const message = collaborationErrorMessage(status, code);
+    throw new CollaborationRequestError(message, { code, status });
   }
   return response;
 }
@@ -2146,23 +2161,6 @@ async function responseJSON(
       error,
     );
   }
-}
-
-async function publicResponseError(
-  response: Response,
-): Promise<CollaborationRequestError> {
-  let code: string | undefined;
-  try {
-    const payload = record(await response.json(), "error response");
-    const error = record(payload.error, "error response.error");
-    code = string(error.code, "error response.error.code");
-  } catch {
-    code = undefined;
-  }
-  return new CollaborationRequestError(
-    collaborationErrorMessage(response.status, code),
-    { code, status: response.status },
-  );
 }
 
 function collaborationErrorMessage(status: number, code?: string): string {

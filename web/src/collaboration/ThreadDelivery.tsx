@@ -7,12 +7,12 @@ import {
 } from "../nexus-view/ci-run-trace-api";
 import { usePage } from "../workspace/configuration-hooks";
 import { collaborationPagePath } from "./api";
-import { requestStatus } from "./execution-write";
 import {
   threadDeliveryClient,
   deliveryOriginLabels,
   type DeliveryTicket,
 } from "./thread-delivery-api";
+import { componentPagePath } from "./ticket-component-api";
 import { ticketStatusLabels } from "./ticket-status";
 import { TraceList } from "./TicketCIRuns";
 
@@ -20,51 +20,44 @@ type ThreadScope = {
   workspace: string;
   thread: string;
   onSessionExpired: () => void;
-  onUnavailable: () => void;
+  onRecheck: (ticket?: string) => void;
 };
 
 type TicketScope = ThreadScope & { ticket: string };
-
-function pathUnavailable(error: unknown, signal: AbortSignal) {
-  const status = requestStatus(error);
-  return !signal.aborted && (status === 403 || status === 404);
-}
 
 export function ThreadDelivery({
   workspace,
   thread,
   onSessionExpired,
   onUnavailable,
-}: ThreadScope) {
+  onRecheck,
+  buildsFor,
+}: ThreadScope & { onUnavailable: () => void; buildsFor?: string }) {
   const load = useCallback(
-    async (after: string | undefined, signal: AbortSignal) => {
-      try {
-        return await threadDeliveryClient.tickets(
-          workspace,
-          thread,
-          after,
-          signal,
-        );
-      } catch (error) {
-        if (pathUnavailable(error, signal)) onUnavailable();
-        throw error;
-      }
-    },
-    [workspace, thread, onUnavailable],
+    (after: string | undefined, signal: AbortSignal) =>
+      threadDeliveryClient.tickets(workspace, thread, after, signal),
+    [workspace, thread],
   );
-  // The enclosing Thread handles focus, visibility and history and remounts the
-  // entire tree on a fresh read.
-  const tickets = usePage(load, onSessionExpired, { refreshOnFocus: false });
+  const tickets = usePage(load, onSessionExpired, {
+    refreshOnFocus: false,
+    onUnavailable,
+  });
+  const [reopen, setReopen] = useState(buildsFor);
+  // Reopen only on the initial page of the verified Thread.
+  const next = () => {
+    setReopen(undefined);
+    tickets.next();
+  };
   return (
     <section className="collaboration-panel" aria-label="执行与交付">
       <h2>执行与交付</h2>
       {tickets.page && (
-        <button type="button" onClick={tickets.refresh}>
+        <button type="button" onClick={() => onRecheck()}>
           重新读取执行与交付
         </button>
       )}
       <TraceList
-        state={tickets}
+        state={{ ...tickets, next }}
         retryPage={{ label: "重试本页交付工单", retry: tickets.retry }}
         empty="当前讨论暂无可读的交付工单。"
         row={(item) => (
@@ -73,7 +66,8 @@ export function ThreadDelivery({
             thread={thread}
             item={item}
             onSessionExpired={onSessionExpired}
-            onUnavailable={tickets.refresh}
+            onRecheck={onRecheck}
+            reopen={item.id === reopen}
           />
         )}
       />
@@ -83,13 +77,15 @@ export function ThreadDelivery({
 
 function DeliveryTicketRow({
   item,
+  reopen,
   ...scope
-}: ThreadScope & { item: DeliveryTicket }) {
-  const [expanded, setExpanded] = useState(false);
+}: ThreadScope & { item: DeliveryTicket; reopen: boolean }) {
+  const [expanded, setExpanded] = useState(reopen);
+  const action = expanded ? "收起构建" : "展开构建";
   return (
     <>
       <a href={collaborationPagePath(scope.workspace, "ticket", item.id)!}>
-        {item.title}
+        {item.title} · <code>{item.id}</code>
       </a>
       <p>
         {ticketStatusLabels[item.status]} ·{" "}
@@ -97,10 +93,11 @@ function DeliveryTicketRow({
       </p>
       <button
         type="button"
+        aria-label={`${action} · ${item.id}`}
         aria-expanded={expanded}
         onClick={() => setExpanded((visible) => !visible)}
       >
-        {expanded ? "收起构建" : "展开构建"}
+        {action}
       </button>
       {expanded && (
         <DeliveryRuns {...scope} ticket={item.id} title={item.title} />
@@ -115,28 +112,19 @@ function DeliveryRuns({
   ticket,
   title,
   onSessionExpired,
-  onUnavailable,
+  onRecheck,
 }: TicketScope & { title: string }) {
   const load = useCallback(
-    async (after: string | undefined, signal: AbortSignal) => {
-      try {
-        return await threadDeliveryClient.runs(
-          workspace,
-          thread,
-          ticket,
-          after,
-          signal,
-        );
-      } catch (error) {
-        if (pathUnavailable(error, signal)) onUnavailable();
-        throw error;
-      }
-    },
-    [workspace, thread, ticket, onUnavailable],
+    (after: string | undefined, signal: AbortSignal) =>
+      threadDeliveryClient.runs(workspace, thread, ticket, after, signal),
+    [workspace, thread, ticket],
   );
-  const runs = usePage(load, onSessionExpired, { refreshOnFocus: false });
+  const runs = usePage(load, onSessionExpired, {
+    refreshOnFocus: false,
+    onUnavailable: onRecheck,
+  });
   return (
-    <section aria-label={`${title}的构建`}>
+    <section aria-label={`${title} · ${ticket} 的构建`}>
       <TraceList
         state={runs}
         retryPage={{ label: "重试本页构建", retry: runs.retry }}
@@ -148,7 +136,7 @@ function DeliveryRuns({
             ticket={ticket}
             run={run}
             onSessionExpired={onSessionExpired}
-            onUnavailable={runs.refresh}
+            onRecheck={onRecheck}
           />
         )}
       />
@@ -161,21 +149,27 @@ function DeliveryRunRow({
   ...scope
 }: TicketScope & { run: BuildCandidate }) {
   const [expanded, setExpanded] = useState(false);
+  const action = expanded ? "收起部署" : "展开部署";
   return (
     <>
       <a href={ciRunPagePath(scope.workspace, run.id)!}>{run.id}</a>
       <p>
-        {run.component.name} · {buildStatusLabels[run.status]} ·{" "}
+        <a href={componentPagePath(scope.workspace, run.component.id)}>
+          {run.component.name} · <code>{run.component.id}</code>
+        </a>
+        {" · "}
+        {buildStatusLabels[run.status]} ·{" "}
         <time dateTime={run.completedAt}>
           {new Date(run.completedAt).toLocaleString()}
         </time>
       </p>
       <button
         type="button"
+        aria-label={`${action} · ${scope.ticket} · ${run.id}`}
         aria-expanded={expanded}
         onClick={() => setExpanded((visible) => !visible)}
       >
-        {expanded ? "收起部署" : "展开部署"}
+        {action}
       </button>
       {expanded && <DeliveryDeployments {...scope} run={run.id} />}
     </>
@@ -188,31 +182,29 @@ function DeliveryDeployments({
   ticket,
   run,
   onSessionExpired,
-  onUnavailable,
+  onRecheck,
 }: TicketScope & { run: string }) {
   const load = useCallback(
-    async (after: string | undefined, signal: AbortSignal) => {
-      try {
-        return await threadDeliveryClient.deployments(
-          workspace,
-          thread,
-          ticket,
-          run,
-          after,
-          signal,
-        );
-      } catch (error) {
-        if (pathUnavailable(error, signal)) onUnavailable();
-        throw error;
-      }
-    },
-    [workspace, thread, ticket, run, onUnavailable],
+    (after: string | undefined, signal: AbortSignal) =>
+      threadDeliveryClient.deployments(
+        workspace,
+        thread,
+        ticket,
+        run,
+        after,
+        signal,
+      ),
+    [workspace, thread, ticket, run],
   );
+  // A missing link and lost project access both return 404. Recheck the
+  // Thread first, then reopen builds only for a freshly readable Ticket.
+  const recheck = useCallback(() => onRecheck(ticket), [onRecheck, ticket]);
   const deployments = usePage(load, onSessionExpired, {
     refreshOnFocus: false,
+    onUnavailable: recheck,
   });
   return (
-    <section aria-label={`${run} 的部署`}>
+    <section aria-label={`${ticket} · ${run} 的部署`}>
       <TraceList
         state={deployments}
         retryPage={{ label: "重试本页部署", retry: deployments.retry }}
