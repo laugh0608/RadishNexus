@@ -5,10 +5,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthRequestError } from "../auth/api";
+import { mockPageProject, pageProject } from "../test/collaboration-page";
+import { configurationClient } from "../workspace/configuration-api";
 import { DocumentList } from "./DocumentList";
 import { documentClient, DocumentError, type ListItem, type Page } from "./api";
 
+beforeEach(() => mockPageProject());
 const item = (id: string, title: string): ListItem => ({
   ref: { type: "document", id },
   title,
@@ -20,12 +24,12 @@ const first = { items: [item("doc_a", "甲")], next_cursor: "after_a" };
 const second = { items: [item("doc_b", "乙")], next_cursor: "after_b" };
 const last = { items: [item("doc_c", "丙")], next_cursor: null };
 const button = (name: string) => screen.getByRole("button", { name });
-const setup = (list: typeof documentClient.list) => {
+const setup = (list: typeof documentClient.list, projectID = "prj_one") => {
   const onSessionExpired = vi.fn();
   render(
     <DocumentList
       workspaceID="wrk_one"
-      projectID="prj_one"
+      projectID={projectID}
       client={{ ...documentClient, list }}
       onSessionExpired={onSessionExpired}
     />,
@@ -35,6 +39,132 @@ const setup = (list: typeof documentClient.list) => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("project document list", () => {
+  it.each(["east", "west"])(
+    "identifies the %s project and gives same-title, same-version rows distinct links",
+    async (key) => {
+      const project = pageProject("prj_" + key, key);
+      const read = vi
+        .mocked(configurationClient.read)
+        .mockResolvedValueOnce(project);
+      const ids = ["doc_" + key + "_a", "doc_" + key + "_b"];
+      const list = vi.fn<typeof documentClient.list>().mockResolvedValue({
+        items: ids.map((id) => item(id, "设计说明")),
+        next_cursor: null,
+      });
+      setup(list, project.id);
+      await screen.findByText(project.id);
+      expect(
+        screen.getByText(project.name).closest("strong")?.textContent,
+      ).toBe("服务改造 · " + key);
+      expect(
+        screen.getByRole("link", { name: "工作区" }).getAttribute("href"),
+      ).toBe("/");
+      for (const id of ids) {
+        const link = screen.getByRole("link", { name: "设计说明 " + id });
+        expect(link.textContent).toContain(id);
+        expect(link.getAttribute("href")).toBe(
+          "/workspaces/wrk_one/documents/" + id,
+        );
+      }
+      expect(list).toHaveBeenCalledWith(
+        "wrk_one",
+        project.id,
+        undefined,
+        expect.any(AbortSignal),
+      );
+      expect(read).toHaveBeenCalledOnce();
+      expect(read).toHaveBeenCalledWith(
+        "wrk_one",
+        "project",
+        project.id,
+        list.mock.calls[0]![3],
+      );
+    },
+  );
+  it.each([401, 404, 503])(
+    "withholds both page and project on configuration failure during pagination (%i)",
+    async (status) => {
+      const list = vi
+        .fn<typeof documentClient.list>()
+        .mockResolvedValueOnce(first)
+        .mockResolvedValue(second);
+      const expired = setup(list);
+      await screen.findByText("甲");
+      expect(screen.getByText("prj_one")).toBeTruthy();
+      vi.mocked(configurationClient.read).mockRejectedValueOnce(
+        new AuthRequestError("无法读取项目配置", { status }),
+      );
+      fireEvent.click(button("下一页文档"));
+      if (status === 401)
+        await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+      else await screen.findByRole("alert");
+      expect(document.body.textContent).not.toMatch(
+        /甲|乙|doc_a|doc_b|服务改造|prj_one/u,
+      );
+      expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+      if (status === 503) {
+        expect(screen.getByText("无法读取项目配置")).toBeTruthy();
+        fireEvent.click(button("重试本页"));
+        await screen.findByRole("link", { name: "乙 doc_b" });
+        expect(screen.getByText("prj_one")).toBeTruthy();
+        expect(list.mock.calls.map((call) => call[2])).toEqual([
+          undefined,
+          "after_a",
+          "after_a",
+        ]);
+      } else {
+        expect(screen.queryByText("重试本页")).toBeNull();
+        if (status === 404)
+          expect(
+            screen.queryByRole("navigation", { name: "文档分页" }),
+          ).toBeNull();
+      }
+    },
+  );
+  it("refuses another project's identity and only exposes a freshly verified list", async () => {
+    vi.mocked(configurationClient.read).mockResolvedValueOnce(
+      pageProject("prj_other", "other"),
+    );
+    const list = vi
+      .fn<typeof documentClient.list>()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(last);
+    setup(list);
+    await screen.findByText(/项目配置与文档所属项目不一致/u);
+    expect(document.body.textContent).not.toMatch(
+      /甲|doc_a|服务改造|prj_other/u,
+    );
+    fireEvent.click(button("重试本页"));
+    await screen.findByText("丙");
+    expect(screen.getByText("prj_one")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+  it("aborts a delayed project lookup on pagehide and ignores it after a newer denial", async () => {
+    const project = pageProject("prj_one", "east");
+    let finish!: (p: typeof project) => void;
+    const read = vi
+      .mocked(configurationClient.read)
+      .mockReturnValueOnce(
+        new Promise((done) => {
+          finish = done;
+        }),
+      )
+      .mockRejectedValueOnce(
+        new AuthRequestError("项目不可见", { status: 404 }),
+      );
+    const list = vi.fn<typeof documentClient.list>().mockResolvedValue(first);
+    setup(list);
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    expect(screen.queryByText("甲")).toBeNull();
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(read.mock.calls[0]![3]?.aborted).toBe(true);
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    await screen.findByText("当前无法读取此项目的文档列表。");
+    await act(async () => finish(project));
+    expect(document.body.textContent).not.toMatch(/甲|doc_a|服务改造|prj_one/u);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
   it("reads each visited page again in both directions and displays current metadata", async () => {
     const updated = { ...second.items[0]!, title: "乙（已修订）", revision: 2 };
     const list = vi
@@ -45,23 +175,25 @@ describe("project document list", () => {
       .mockResolvedValueOnce({ ...second, items: [updated] })
       .mockResolvedValueOnce(first);
     setup(list);
-    await screen.findByRole("link", { name: "甲" });
+    await screen.findByRole("link", { name: "甲 doc_a" });
     expect(button("上一页文档").hasAttribute("disabled")).toBe(true);
     fireEvent.click(button("下一页文档"));
-    await screen.findByRole("link", { name: "乙" });
+    await screen.findByRole("link", { name: "乙 doc_b" });
     fireEvent.click(button("下一页文档"));
-    await screen.findByRole("link", { name: "丙" });
+    await screen.findByRole("link", { name: "丙 doc_c" });
     expect(button("下一页文档").hasAttribute("disabled")).toBe(true);
     fireEvent.click(button("上一页文档"));
     expect(screen.queryByText("丙")).toBeNull();
     expect(
-      (await screen.findByRole("link", { name: updated.title })).getAttribute(
-        "href",
-      ),
+      (
+        await screen.findByRole("link", {
+          name: updated.title + " " + updated.ref.id,
+        })
+      ).getAttribute("href"),
     ).toBe("/workspaces/wrk_one/documents/doc_b");
     expect(screen.getByText("第 2 页")).toBeTruthy();
     fireEvent.click(button("上一页文档"));
-    await screen.findByRole("link", { name: "甲" });
+    await screen.findByRole("link", { name: "甲 doc_a" });
     expect(list.mock.calls.map(([, , cursor]) => cursor)).toEqual([
       undefined,
       "after_a",
@@ -105,15 +237,17 @@ describe("project document list", () => {
       .mockRejectedValueOnce(new DocumentError("连接中断", 503))
       .mockResolvedValueOnce({ ...first, items: [updated] });
     setup(list);
-    await screen.findByRole("link", { name: "甲" });
+    await screen.findByRole("link", { name: "甲 doc_a" });
     fireEvent.click(button("下一页文档"));
-    await screen.findByRole("link", { name: "乙" });
+    await screen.findByRole("link", { name: "乙 doc_b" });
     fireEvent.click(button("下一页文档"));
     await screen.findByText("连接中断");
-    expect(screen.queryByRole("link", { name: "乙" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "乙 doc_b" })).toBeNull();
     fireEvent.click(button("返回本层首页"));
 
-    const link = await screen.findByRole("link", { name: updated.title });
+    const link = await screen.findByRole("link", {
+      name: updated.title + " " + updated.ref.id,
+    });
     expect(link.getAttribute("href")).toBe(
       "/workspaces/wrk_one/documents/doc_a",
     );
@@ -133,14 +267,14 @@ describe("project document list", () => {
       .mockRejectedValueOnce(new DocumentError("连接中断", 503))
       .mockRejectedValueOnce(new DocumentError("不可访问", 404));
     setup(list);
-    await screen.findByRole("link", { name: "甲" });
+    await screen.findByRole("link", { name: "甲 doc_a" });
     fireEvent.click(button("下一页文档"));
     await screen.findByText("连接中断");
     fireEvent.click(button("返回本层首页"));
 
     await screen.findByText("当前无法读取此项目的文档列表。");
     expect(list.mock.calls.at(-1)?.[2]).toBeUndefined();
-    expect(screen.queryByRole("link", { name: "甲" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "甲 doc_a" })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "文档分页" })).toBeNull();
     expect(screen.queryByRole("button", { name: "重试本页" })).toBeNull();
     expect(screen.queryByRole("button", { name: "返回本层首页" })).toBeNull();

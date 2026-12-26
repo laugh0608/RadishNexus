@@ -335,7 +335,7 @@ describe("Project Tickets page", () => {
     const lateSignal = vi
       .mocked(api.tickets)
       .mock.calls.find((call) => call[4]?.status === "done")?.[3];
-    expect(lateSignal?.aborted).toBe(true);
+    await waitFor(() => expect(lateSignal?.aborted).toBe(true));
     await act(async () => late.resolve(page));
     expect(screen.queryByText("First work")).toBeNull();
   });

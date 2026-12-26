@@ -868,7 +868,7 @@ async function startDeniedWorkspaceCheck() {
     />,
   );
   await screen.findByText("正在核对工作区权限…");
-  expect(resolveSession).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(resolveSession).toHaveBeenCalledTimes(2));
   return { resolveSession, projects, resolve, reject };
 }
 

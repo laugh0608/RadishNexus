@@ -1,3 +1,4 @@
+import { configurationClient } from "../workspace/configuration-api";
 import { AuthRequestError, csrfTokenFromCookie } from "../auth/api";
 
 export const format = "nexus-markdown-v1";
@@ -577,3 +578,31 @@ export const documentClient = {
     ),
 };
 export type DocumentClient = typeof documentClient;
+
+export async function readDocumentProject(
+  workspaceID: string,
+  projectID: string,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  try {
+    const project = await configurationClient.read(
+      workspaceID,
+      "project",
+      projectID,
+      signal,
+    );
+    if (project.kind !== "project" || project.id !== projectID)
+      throw new DocumentError("项目配置与文档所属项目不一致，请重新读取。");
+    return project;
+  } catch (error) {
+    if (error instanceof DocumentError || !(error instanceof AuthRequestError))
+      throw error;
+    throw new DocumentError(
+      error.userMessage,
+      error.status,
+      undefined,
+      error.code,
+    );
+  }
+}

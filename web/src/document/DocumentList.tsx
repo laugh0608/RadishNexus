@@ -1,7 +1,13 @@
 import { useCallback, useState } from "react";
 import { useDetailRefresh, usePage } from "../workspace/configuration-hooks";
 import { PageReadError } from "../workspace/configuration-ui";
-import { documentClient, documentPath, type DocumentClient } from "./api";
+import { DocumentIdentity } from "./DocumentIdentity";
+import {
+  readDocumentProject,
+  documentClient,
+  documentPath,
+  type DocumentClient,
+} from "./api";
 
 interface Props {
   workspaceID: string;
@@ -43,7 +49,8 @@ function DocumentListResults({
   const load = useCallback(
     async (after: string | undefined, signal: AbortSignal) => {
       const page = await client.list(workspaceID, projectID, after, signal);
-      return { items: page.items, nextCursor: page.next_cursor };
+      const project = await readDocumentProject(workspaceID, projectID, signal);
+      return { project, items: page.items, nextCursor: page.next_cursor };
     },
     [client, workspaceID, projectID],
   );
@@ -59,6 +66,7 @@ function DocumentListResults({
   } = usePage(load, onSessionExpired, { refreshOnFocus: false, onUnavailable });
   return (
     <>
+      {page && <DocumentIdentity project={page.project} />}
       {error ? (
         <PageReadError
           message={error}
@@ -76,7 +84,9 @@ function DocumentListResults({
         <ul>
           {page.items.map((item) => (
             <li key={item.ref.id}>
-              <a href={documentPath(workspaceID, item.ref.id)}>{item.title}</a>{" "}
+              <a href={documentPath(workspaceID, item.ref.id)}>
+                <span>{item.title}</span> <code>{item.ref.id}</code>
+              </a>{" "}
               · 版本 {item.revision} ·{" "}
               <time dateTime={item.updated_at}>
                 {new Date(item.updated_at).toLocaleString()}

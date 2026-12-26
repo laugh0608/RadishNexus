@@ -5,7 +5,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import { mockPageProject } from "../test/collaboration-page";
 import { DocumentPage } from "./DocumentPage";
 import {
   documentClient,
@@ -17,6 +18,7 @@ import {
   type Page,
 } from "./api";
 import { MarkdownView } from "./MarkdownView";
+beforeEach(() => mockPageProject());
 const view = (revision = 1, canWrite = true): DocumentView => ({
   capabilities: { write_document: canWrite },
   current: {
@@ -149,7 +151,7 @@ describe("Document editing", () => {
       .mockResolvedValueOnce(own)
       .mockResolvedValue(view(3));
     vi.mocked(client.save).mockRejectedValueOnce(new DocumentError("回执丢失"));
-    const retry = await submitPendingDraft(client);
+    await submitPendingDraft(client);
     for (const revision of [2, 3]) {
       fireEvent.focus(window);
       await screen.findByText(`当前已保存版本 ${revision}`);
@@ -170,7 +172,7 @@ describe("Document editing", () => {
       expect(screen.queryByText("请比较最新版本与本地草稿")).toBeNull();
       expect(client.save).toHaveBeenCalledOnce();
     }
-    fireEvent.click(retry);
+    fireEvent.click(screen.getByRole("button", { name: "重试原操作" }));
     await screen.findByRole("heading", { name: "标题 3" });
     expect(screen.getByText("正文 3")).toBeTruthy();
     expect(screen.getByText("本次操作已保存为版本 2。")).toBeTruthy();
@@ -191,11 +193,11 @@ describe("Document editing", () => {
     vi.mocked(client.save)
       .mockRejectedValueOnce(new DocumentError("结果未知", 503))
       .mockRejectedValueOnce(new DocumentError("冲突", 409, 2));
-    const retry = await submitPendingDraft(client);
+    await submitPendingDraft(client);
     fireEvent.focus(window);
     await screen.findByText("当前已保存版本 2");
     expect(screen.queryByText("请比较最新版本与本地草稿")).toBeNull();
-    fireEvent.click(retry);
+    fireEvent.click(screen.getByRole("button", { name: "重试原操作" }));
     await screen.findByText("请比较最新版本与本地草稿");
     expect(screen.getByDisplayValue("本地草稿😀")).toHaveProperty(
       "disabled",
@@ -789,7 +791,7 @@ describe("document activity revisions", () => {
     const heading = await screen.findByRole("heading", {
       name: "历史版本 7 · 标题 7",
     });
-    expect(document.activeElement).toBe(heading);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(
       screen.getByRole("heading", { name: "当前版本 9 · 标题 9" }),
     ).toBeTruthy();
@@ -798,7 +800,7 @@ describe("document activity revisions", () => {
       screen.queryByRole("complementary", { name: "文档信息" }),
     ).toBeNull();
     expect(vi.mocked(client.revision).mock.calls).toEqual([
-      ["wrk_test", "doc_test", 7],
+      ["wrk_test", "doc_test", 7, expect.any(AbortSignal)],
     ]);
     expect(client.history).not.toHaveBeenCalled();
     expect(client.restore).not.toHaveBeenCalled();
@@ -938,10 +940,10 @@ describe("document history pagination", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     try {
       fireEvent.click(button("确认恢复为新版本"));
-      const retry = await screen.findByRole("button", { name: "重试原操作" });
+      await screen.findByRole("button", { name: "重试原操作" });
       fireEvent.focus(window);
       await screen.findByRole("heading", { name: "当前版本 5 · 标题 5" });
-      fireEvent.click(retry);
+      fireEvent.click(screen.getByRole("button", { name: "重试原操作" }));
       await screen.findByText(/当前正文版本落后/);
       expect(screen.getByText("本次操作已保存为版本 4。")).toBeTruthy();
       expect(screen.getByText("上次读取版本 5")).toBeTruthy();
@@ -1326,6 +1328,7 @@ describe("document history pagination", () => {
       "wrk_test",
       "doc_test",
       undefined,
+      expect.any(AbortSignal),
     );
     expect(screen.queryByText("正文 3")).toBeNull();
     expect(screen.queryByRole("link", { name: "关联来源工单" })).toBeNull();

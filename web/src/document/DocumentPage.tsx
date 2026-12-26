@@ -1,6 +1,13 @@
 import { ContextSourceNotice } from "../ContextSourceNotice";
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  readDocumentProject,
   documentClient,
   documentAccessDenied,
   documentErrorMessage,
@@ -16,6 +23,8 @@ import {
   type WriteInput,
 } from "./api";
 import { useDraftGuard } from "./useDraftGuard";
+import { DocumentIdentity } from "./DocumentIdentity";
+import type { ProjectConfiguration } from "../workspace/configuration-api";
 import { MarkdownView } from "./MarkdownView";
 
 function Source({ revision }: { revision: Revision }) {
@@ -85,7 +94,9 @@ export function DocumentPage({
   client?: DocumentClient;
   onSessionExpired: () => void;
 }) {
-  const [view, setView] = useState<DocumentView | null>(null),
+  const [view, setView] = useState<
+      (DocumentView & { project: ProjectConfiguration }) | null
+    >(null),
     [title, setTitle] = useState(""),
     [body, setBody] = useState(""),
     [base, setBase] = useState(0),
@@ -124,6 +135,7 @@ export function DocumentPage({
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const comparisonHeading = useRef<HTMLHeadingElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
+  const bodyInput = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (informationOpen) informationPanel.current?.focus();
   }, [informationOpen]);
@@ -147,12 +159,17 @@ export function DocumentPage({
     kind: "save" | "restore";
     input: WriteInput;
   } | null>(null);
+  const [access, setAccess] = useState<"ready" | "away" | "checking" | "retry">(
+    "ready",
+  );
   const mounted = useRef(true),
-    generation = useRef(0),
+    away = useRef(false),
+    reading = useRef<AbortController | null>(null),
+    action = useRef<{ controller: AbortController; writing: boolean } | null>(
+      null,
+    ),
     knownRevision = useRef(0),
-    busyRef = useRef(false),
-    refreshAfterAction = useRef(false),
-    previewRequest = useRef<AbortController | null>(null);
+    refreshAfterAction = useRef(false);
   const dirty =
     editing &&
     (title !== (view?.current.title ?? "") ||
@@ -165,27 +182,44 @@ export function DocumentPage({
     draftRef.current = draftState;
   }, [draftState]);
   useDraftGuard(dirty || pending !== null);
-  const clearDocument = useCallback((reason = "") => {
-    generation.current++;
-    // Keep the revision floor for this document even when access loss clears its content.
-    setAwaitingReadback(false);
-    previewRequest.current?.abort();
-    draftRef.current = "clean";
-    setInformationOpen(false);
-    setNotice("");
-    setView(null);
-    setTitle("");
-    setBody("");
-    setBase(0);
-    setEditing(false);
-    setPreview(null);
-    setHistory(null);
-    setSelected(null);
-    setRestoreConflictRevision(null);
-    setPending(null);
-    setConflict(false);
-    setReadOnlyReason(reason);
+  const cancelReads = useCallback(() => {
+    reading.current?.abort();
+    reading.current = null;
+    if (action.current && !action.current.writing) {
+      action.current.controller.abort();
+      action.current = null;
+      setBusy(false);
+      setHistory((h) => (h?.page || h?.error ? h : null));
+    }
   }, []);
+  const clearDocument = useCallback(
+    (reason = "") => {
+      cancelReads();
+      action.current?.controller.abort();
+      action.current = null;
+      refreshAfterAction.current = false;
+      setBusy(false);
+      setAccess(away.current ? "away" : "ready");
+      // Keep the revision floor for this document even when access loss clears its content.
+      setAwaitingReadback(false);
+      draftRef.current = "clean";
+      setInformationOpen(false);
+      setNotice("");
+      setView(null);
+      setTitle("");
+      setBody("");
+      setBase(0);
+      setEditing(false);
+      setPreview(null);
+      setHistory(null);
+      setSelected(null);
+      setRestoreConflictRevision(null);
+      setPending(null);
+      setConflict(false);
+      setReadOnlyReason(reason);
+    },
+    [cancelReads],
+  );
   const fail = useCallback(
     (e: unknown, fromDocumentRead = false) => {
       if (!mounted.current) return;
@@ -206,116 +240,204 @@ export function DocumentPage({
   useEffect(() => {
     baseRef.current = base;
   }, [base]);
+  // Rechecking removes the editor from the DOM. Only keep selection coordinates.
+  const selection = useRef<{
+    title: boolean;
+    base: number;
+    start: number;
+    end: number;
+    direction: "forward" | "backward" | "none";
+    scrollTop: number;
+  } | null>(null);
+  const rememberSelection = useCallback(() => {
+    const field = [titleInput.current, bodyInput.current].find(
+      (input) => input === document.activeElement,
+    );
+    if (!field) return;
+    selection.current = {
+      title: field === titleInput.current,
+      base: baseRef.current,
+      start: field.selectionStart ?? 0,
+      end: field.selectionEnd ?? 0,
+      direction: field.selectionDirection ?? "none",
+      scrollTop: field.scrollTop,
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!editing) selection.current = null;
+    const saved = selection.current;
+    if (!saved || access !== "ready") return;
+    selection.current = null;
+    const field = saved.title ? titleInput.current : bodyInput.current;
+    if (
+      !field ||
+      field.disabled ||
+      base !== saved.base ||
+      document.activeElement !== document.body
+    )
+      return;
+    field.focus();
+    field.setSelectionRange(saved.start, saved.end, saved.direction);
+    field.scrollTop = saved.scrollTop;
+  }, [access, base, editing]);
   const load = useCallback(
-    (minimumRevision = 0) => {
-      const ticket = ++generation.current;
-      return Promise.resolve()
-        .then(() => client.read(workspaceID, documentID))
-        .then(
-          (next) => {
-            if (!mounted.current || ticket !== generation.current) return false;
-            const required = Math.max(knownRevision.current, minimumRevision);
-            if (next.current.revision < required) {
-              if (!next.capabilities.write_document) clearDocument();
-              fail(
-                new DocumentError("当前正文版本落后，请重新读取最新版本。"),
-                true,
-              );
-              return false;
-            }
-            knownRevision.current = next.current.revision;
-            setAwaitingReadback(false);
-            setView(next);
-            setFailure((previous) => (previous?.clearOnRead ? null : previous));
-            setDenied(false);
-            if (!next.capabilities.write_document) {
-              previewRequest.current?.abort();
-              draftRef.current = "clean";
-              setEditing(false);
-              setPreview(null);
-              setPending(null);
-              setConflict(false);
-              setFailure(null);
-              setNotice("");
-            }
-            if (draftRef.current === "clean") {
-              setTitle(next.current.title);
-              setBody(next.current.body_markdown);
-              setBase(next.current.revision);
-            } else if (
-              draftRef.current === "dirty" &&
-              next.current.revision !== baseRef.current
-            )
-              setConflict(true);
-            return true;
-          },
-          (e) => {
-            if (ticket === generation.current) fail(e, true);
-            return false;
-          },
+    async (minimumRevision = 0) => {
+      if (away.current || !mounted.current) return false;
+      refreshAfterAction.current = false;
+      reading.current?.abort();
+      const request = new AbortController();
+      reading.current = request;
+      let checkingProject = false;
+      try {
+        const next = await Promise.resolve().then(() =>
+          client.read(workspaceID, documentID, request.signal),
         );
+        if (request.signal.aborted) return false;
+        if (
+          next.current.revision <
+          Math.max(knownRevision.current, minimumRevision)
+        ) {
+          if (!next.capabilities.write_document) clearDocument();
+          setAccess((state) => (state === "checking" ? "retry" : state));
+          fail(
+            new DocumentError("当前正文版本落后，请重新读取最新版本。"),
+            true,
+          );
+          return false;
+        }
+        knownRevision.current = next.current.revision;
+        if (!next.capabilities.write_document) {
+          // A subsequent configuration failure must not resurrect an old draft.
+          setAccess("checking");
+          draftRef.current = "clean";
+          setTitle("");
+          setBody("");
+          setEditing(false);
+          setPreview(null);
+          setPending(null);
+          setConflict(false);
+          setFailure(null);
+          setNotice("");
+        }
+        checkingProject = true;
+        const project = await readDocumentProject(
+          workspaceID,
+          next.current.project.id,
+          request.signal,
+        );
+        if (request.signal.aborted) return false;
+        if (project.status === "archived" && next.capabilities.write_document) {
+          clearDocument();
+          fail(new DocumentError("项目已归档，请重新读取当前文档权限。"), true);
+          return false;
+        }
+        setAccess("ready");
+        setAwaitingReadback(false);
+        setView({ ...next, project });
+        setFailure((previous) => (previous?.clearOnRead ? null : previous));
+        setDenied(false);
+        if (draftRef.current === "clean") {
+          setTitle(next.current.title);
+          setBody(next.current.body_markdown);
+          setBase(next.current.revision);
+        } else if (
+          draftRef.current === "dirty" &&
+          next.current.revision !== baseRef.current
+        ) {
+          setConflict(true);
+        }
+        return true;
+      } catch (e) {
+        if (!request.signal.aborted) {
+          setAccess((state) =>
+            checkingProject || state === "checking" ? "retry" : state,
+          );
+          fail(e, true);
+        }
+        return false;
+      } finally {
+        if (reading.current === request) reading.current = null;
+      }
     },
     [client, workspaceID, documentID, clearDocument, fail],
   );
+  const recheck = useCallback(() => {
+    if (away.current) return;
+    rememberSelection();
+    cancelReads();
+    setAccess("checking");
+    // An issued save/restore may have committed. Keep its receipt and
+    // recheck before exposing the result or offering the same operation.
+    if (action.current?.writing) refreshAfterAction.current = true;
+    else void load();
+  }, [cancelReads, load, rememberSelection]);
   useEffect(() => {
     mounted.current = true;
-    void load();
-    const focus = () => {
-      if (busyRef.current) refreshAfterAction.current = true;
-      else void load();
+    const pause = () => {
+      rememberSelection();
+      away.current = true;
+      setAccess("away");
+      cancelReads();
+    };
+    const resume = () => {
+      away.current = false;
+      recheck();
     };
     const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) focus();
+      if (event.persisted) resume();
     };
+    const visibility = () => (document.hidden ? pause() : resume());
+    away.current = document.hidden;
+    if (!away.current) void load();
+    window.addEventListener("pagehide", pause);
     window.addEventListener("pageshow", restored);
-    window.addEventListener("focus", focus);
-    const visible = () => {
-      if (document.visibilityState === "visible") focus();
-    };
-    document.addEventListener("visibilitychange", visible);
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       mounted.current = false;
+      reading.current?.abort();
+      action.current?.controller.abort();
+      action.current = null;
       refreshAfterAction.current = false;
+      window.removeEventListener("pagehide", pause);
       window.removeEventListener("pageshow", restored);
-      window.removeEventListener("focus", focus);
-      document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", visibility);
     };
-  }, [load]);
+  }, [load, cancelReads, recheck, rememberSelection]);
   const act = async (
-    permission: "read" | "write",
-    work: () => Promise<void>,
+    kind: "read" | "preview" | "write",
+    work: (signal: AbortSignal) => Promise<void>,
   ) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
+    if (action.current || reading.current || away.current || access !== "ready")
+      return;
+    const controller = new AbortController();
+    action.current = { controller, writing: kind === "write" };
     setBusy(true);
     setFailure(null);
     try {
-      await work();
+      await work(controller.signal);
     } catch (e) {
-      if (!mounted.current) return;
+      if (controller.signal.aborted) return;
       if (
-        permission === "write" &&
+        kind !== "read" &&
         e instanceof DocumentError &&
         e.status === 403 &&
         e.code !== "csrf_failed"
       ) {
         clearDocument(e.message);
-        refreshAfterAction.current = false;
         await load();
       } else fail(e);
     } finally {
-      busyRef.current = false;
-      if (mounted.current) {
+      if (action.current?.controller === controller) {
+        action.current = null;
         setBusy(false);
-        if (refreshAfterAction.current) {
-          refreshAfterAction.current = false;
-          void load();
-        }
+        if (refreshAfterAction.current) void load();
       }
     }
   };
   const write = async (kind: "save" | "restore") =>
-    act("write", async () => {
+    act("write", async (signal) => {
       if (!view) return;
       const operation = pending ?? {
         kind,
@@ -336,14 +458,13 @@ export function DocumentPage({
               },
       };
       setPending(operation);
-      const ticket = ++generation.current;
       try {
         const result = await client[operation.kind](
           workspaceID,
           documentID,
           operation.input,
         );
-        if (!mounted.current || ticket !== generation.current) return;
+        if (signal.aborted) return;
         setPending(null);
         setEditing(false);
         setConflict(false);
@@ -361,12 +482,14 @@ export function DocumentPage({
         setNotice(`本次操作已保存为版本 ${result.applied_revision}。`);
         await load();
       } catch (e) {
-        if (!mounted.current || ticket !== generation.current) return;
+        if (signal.aborted) return;
         if (
           e instanceof DocumentError &&
           e.status !== undefined &&
           e.status < 500
         ) {
+          // A refused retry says nothing about the first attempt's receipt.
+          if (pending && e.code === "csrf_failed") throw e;
           setPending(null);
           if (e.status === 409) {
             if (operation.kind === "restore") {
@@ -376,16 +499,21 @@ export function DocumentPage({
               await load(e.currentRevision);
               return;
             }
+            knownRevision.current = Math.max(
+              knownRevision.current,
+              e.currentRevision ?? 0,
+            );
             setConflict(true);
+            setAwaitingReadback(true);
             await load();
+            return;
           }
         }
         throw e;
       }
     });
   const loadHistory = (cursors: HistoryPage["cursors"] = [undefined]) =>
-    act("read", async () => {
-      const ticket = generation.current;
+    act("read", async (signal) => {
       setHistory({ cursors });
       setSelected(null);
       try {
@@ -393,52 +521,45 @@ export function DocumentPage({
           workspaceID,
           documentID,
           cursors.at(-1),
+          signal,
         );
-        if (mounted.current && ticket === generation.current)
-          setHistory({ cursors, page });
+        if (!signal.aborted) setHistory({ cursors, page });
       } catch (e) {
-        if (!mounted.current || ticket !== generation.current) return;
+        if (signal.aborted) return;
         if (documentAccessDenied(e)) throw e;
         setHistory({ cursors, error: documentErrorMessage(e) });
       }
     });
   const readHistory = (n: number) =>
-    act("read", async () => {
-      const ticket = generation.current;
+    act("read", async (signal) => {
       setSelected(null);
-      const result = await client.revision(workspaceID, documentID, n);
-      if (!mounted.current || ticket !== generation.current) return;
+      const result = await client.revision(workspaceID, documentID, n, signal);
+      if (signal.aborted) return;
+      if (result.project.id !== view?.current.project.id)
+        throw new DocumentError("历史版本所属项目与当前文档不一致。");
       const minimum = Math.max(
         n,
         historyHead ?? 0,
         view?.current.revision ?? 0,
         restoreConflictRevision ?? 0,
       );
-      if (!(await load(minimum)) || !mounted.current) return;
+      if (!(await load(minimum)) || signal.aborted) return;
       setInformationOpen(false);
       setRestoreConflictRevision(null);
       setSelected(result);
     });
   const getPreview = () =>
-    act("write", async () => {
+    act("preview", async (signal) => {
       if (!view) return;
-      previewRequest.current?.abort();
-      const controller = new AbortController();
-      previewRequest.current = controller;
-      try {
-        const result = await client.preview(
-          workspaceID,
-          view.current.project.id,
-          body,
-          controller.signal,
-        );
-        if (mounted.current && !controller.signal.aborted) setPreview(result);
-      } catch (e) {
-        if (!controller.signal.aborted) throw e;
-      }
+      const result = await client.preview(
+        workspaceID,
+        view.current.project.id,
+        body,
+        signal,
+      );
+      if (!signal.aborted) setPreview(result);
     });
   const change = () => {
-    previewRequest.current?.abort();
     setPreview(null);
     setNotice("");
   };
@@ -459,6 +580,25 @@ export function DocumentPage({
       setPreview(null);
     }
   };
+  if (access !== "ready") {
+    return (
+      <main className="document-workspace">
+        <nav className="document-toolbar" aria-label="文档位置">
+          <a href="/">工作区</a>
+        </nav>
+        {access === "retry" ? (
+          <section className="document-empty">
+            <p role="alert">{error}</p>
+            <button type="button" onClick={recheck}>
+              重新读取
+            </button>
+          </section>
+        ) : (
+          <p role="status">正在核对文档访问权限…</p>
+        )}
+      </main>
+    );
+  }
   return (
     <main
       className={`document-workspace${informationOpen ? " document-workspace--information" : ""}`}
@@ -475,17 +615,25 @@ export function DocumentPage({
         />
       ) : null}
       <header className="document-toolbar">
-        <nav aria-label="文档位置">
-          <a href="/">工作区</a>
-          {view ? (
-            <>
-              <span aria-hidden="true">/</span>
-              <a href={documentsPath(workspaceID, view.current.project.id)}>
-                项目文档
-              </a>
-            </>
-          ) : null}
-        </nav>
+        <div className="document-location">
+          <nav aria-label="文档位置">
+            <a href="/">工作区</a>
+            {view ? (
+              <>
+                <span aria-hidden="true">/</span>
+                <a href={documentsPath(workspaceID, view.current.project.id)}>
+                  项目文档
+                </a>
+              </>
+            ) : null}
+          </nav>
+          {view && (
+            <DocumentIdentity
+              project={view.project}
+              documentID={view.current.ref.id}
+            />
+          )}
+        </div>
         {view ? (
           <div className="document-actions">
             {!editing ? (
@@ -630,6 +778,7 @@ export function DocumentPage({
                   </button>
                 </div>
                 <textarea
+                  ref={bodyInput}
                   id="document-markdown"
                   rows={16}
                   disabled={busy || pending !== null}
@@ -650,7 +799,7 @@ export function DocumentPage({
                     <MarkdownView view={preview} />
                   </section>
                 ) : null}
-                {conflict ? (
+                {conflict && !awaitingReadback ? (
                   <section
                     className="document-panel document-conflict"
                     role="alert"
@@ -900,7 +1049,11 @@ export function DocumentPage({
               <button
                 type="button"
                 disabled={busy || pending !== null}
-                onClick={() => void load(restoreConflictRevision ?? 0)}
+                onClick={() =>
+                  void act("read", async () => {
+                    await load(restoreConflictRevision ?? 0);
+                  })
+                }
               >
                 读取最新版本
               </button>

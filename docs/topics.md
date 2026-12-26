@@ -92,6 +92,8 @@ maintenance: living
 | [编辑器与协同基础：ADR-0021](adr/0021-document-editor-and-collaboration-foundation.md) | 预研与候选边界；正式依赖、CRDT 与后续实验按原门槛 | Web 交付 |
 | [最小 Markdown：ADR-0028](adr/0028-minimal-markdown-document.md) | M0.5 最小切片与 M5 长期范围分开；[编辑与恢复验收](status/reviews/2026-09-26-markdown-document.md) · [项目文档分页验收](status/reviews/2026-11-29-project-document-pagination.md) · [项目文档列表恢复与撤权](status/reviews/2026-12-10-project-document-page-retry.md) · [版本历史分页与恢复](status/reviews/2026-11-29-document-revision-pagination.md) · [历史失败页与来源清理](status/reviews/2026-12-10-document-history-page-recovery.md) · [活动定位版本](status/reviews/2026-11-29-document-activity-revision.md) · [写操作被拒后继续阅读](status/reviews/2026-11-29-document-write-refusal.md) | [工单创建入口与读权复核](status/reviews/2026-11-29-ticket-document-creation-refusal.md) · [创建后刷新工单关联](status/reviews/2026-11-29-ticket-document-relation-refresh.md) · [首次读取文档写权限](adr/0065-document-write-capabilities.md) · 备份 / 导入 |
 
+列表和详情显示项目名称、key 与稳定 ID，同题链接含文档 ID。切回详情先核权，降权清除草稿，失权清空页面。[同名导航、撤权与双成员保存验收](status/reviews/2026-12-26-document-project-identity.md)
+
 工单交接后，成员沿工单关系进入文档。版本历史和最近活动在对比时重读正文及写权限，保存冲突保留草稿供手动合并。保存结果未知时保留原输入和基线，精确重试分别核对原操作版本与当前正文。[双角色版本回查与冲突验收](status/reviews/2026-12-14-ticket-document-handoff.md#双角色交接) · [保存回执丢失与精确重试](status/reviews/2026-12-14-document-save-receipt.md#双角色复验)
 
 恢复遇到版本冲突时保留所选历史版，读到新正文后再由成员确认。精确重试保留原恢复来源，历史和活动均可回查。保存或恢复已确认但最新正文未读回时，页面标明上次读取的版本。读回版本不得低于回执版本，也不得低于本页读过的最高正文版本，达标后再按当前写权开放编辑和恢复。[并发恢复](status/reviews/2026-12-14-document-restore-conflict.md#双角色复验) · [恢复回执与正文读回](status/reviews/2026-12-14-document-restore-receipt.md#双角色复验)

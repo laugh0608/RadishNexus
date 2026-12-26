@@ -363,3 +363,32 @@
     margin-inline: 20px;
   }
 }
+
+.document-list,
+.document-location {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.document-toolbar .document-actions {
+  flex-shrink: 0;
+}
+.document-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.document-identity strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+.document-list .document-identity {
+  margin-block: 20px 4px;
+}
+.document-list a code {
+  margin-inline-start: 6px;
+  font-size: 13px;
+}
