@@ -27,13 +27,14 @@ func TestMyTicketsCurrentAssignmentAndAccess(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO radishnexus.projects(id,workspace_id,key,name,owner_team_id,visibility,status,created_by_kind)
-		VALUES('prj_private','wrk_main','PRIVATE','Restricted project','tem_main','restricted','active','system');
+		VALUES('prj_private','wrk_main','PRIVATE','Authentication','tem_main','restricted','active','system');
 		INSERT INTO radishnexus.project_memberships(workspace_id,project_id,user_id,role)
 		VALUES('wrk_main','prj_private','usr_decider','decider'), ('wrk_main','prj_private','usr_contributor','contributor');
 		INSERT INTO radishnexus.channels(id,workspace_id,governing_project_id,name,visibility,status,created_by_kind)
 		VALUES('chn_private','wrk_main','prj_private','Restricted channel','project','active','system')`)
 	open, _ := componentTicket(t, ctx, core, "chn_project", "my-open")
 	restricted, source := componentTicket(t, ctx, core, "chn_private", "my-restricted")
+	exec(`UPDATE radishnexus.tickets SET title=$1 WHERE id=$2`, open.Title, restricted.ID)
 	_, _ = componentTicket(t, ctx, core, "chn_project", "unassigned")
 	closed, _ := componentTicket(t, ctx, core, "chn_project", "my-closed")
 	store := goldenpostgres.New(pool)
@@ -87,6 +88,7 @@ func TestMyTicketsCurrentAssignmentAndAccess(t *testing.T) {
 			Data struct {
 				Items []struct {
 					Ref      struct{ ID string }
+					Title    string
 					Project  goldenpath.DiscoveryProject
 					Status   string
 					Priority string
@@ -100,14 +102,19 @@ func TestMyTicketsCurrentAssignmentAndAccess(t *testing.T) {
 		var ids []string
 		for _, item := range response.Data.Items {
 			ids = append(ids, item.Ref.ID)
-			wantProject := goldenpath.DiscoveryProject{ID: "prj_auth", Name: "Authentication"}
-			wantStatus := "open"
+			wantID, wantKey, wantStatus := "prj_auth", "AUTH", "open"
 			if item.Ref.ID == restricted.ID {
-				wantProject = goldenpath.DiscoveryProject{ID: "prj_private", Name: "Restricted project"}
-				wantStatus = "in-progress"
+				wantID, wantKey, wantStatus = "prj_private", "PRIVATE", "in-progress"
 			}
-			if item.Project != wantProject || item.Status != wantStatus || item.Priority != "unset" {
+			if item.Title != open.Title || item.Project.ID != wantID || item.Project.Name != "Authentication" || item.Status != wantStatus || item.Priority != "unset" {
 				t.Fatal(item)
+			}
+			if strings.Contains(path, "project_key") {
+				if item.Project.Key == nil || *item.Project.Key != wantKey {
+					t.Fatal(w.Body.String())
+				}
+			} else if item.Project.Key != nil {
+				t.Fatal("unrequested project key", w.Body.String())
 			}
 		}
 		if !slices.Equal(ids, expected) || strings.Contains(w.Body.String(), source) || strings.Contains(w.Body.String(), "assignee") {
@@ -121,6 +128,11 @@ func TestMyTicketsCurrentAssignmentAndAccess(t *testing.T) {
 	if cursor == "" || list("/my-tickets?after="+cursor, ids[1]) != "" {
 		t.Fatal("unexpected pagination boundary")
 	}
+	const keyed = "/my-tickets?include=due_date,classification,project_key"
+	list(keyed, ids...)
+	if list(keyed+"&limit=1", ids[0]) != cursor || list("/my-tickets?include=project_key&after="+cursor, ids[1]) != "" {
+		t.Fatal("project key changed the pagination boundary")
+	}
 	get("wrk_main", "/my-tickets?after="+cursor, tokens[1], 400)
 	get("wrk_other", "/my-tickets?after="+cursor, tokens[0], 400)
 	get("wrk_main", "/projects/prj_auth/tickets?after="+cursor, tokens[0], 400)
@@ -131,17 +143,20 @@ func TestMyTicketsCurrentAssignmentAndAccess(t *testing.T) {
 
 	// A still-assigned restricted ticket must vanish, even when reusing the cursor.
 	exec(`DELETE FROM radishnexus.project_memberships WHERE workspace_id='wrk_main' AND project_id='prj_private' AND user_id='usr_contributor'`)
-	if list("/my-tickets?limit=1", open.ID) != "" {
+	if list("/my-tickets?limit=1", open.ID) != "" || list(keyed+"&limit=1", open.ID) != "" {
 		t.Fatal("hidden rows affected pagination")
 	}
 	if open.ID > ids[0] {
 		list("/my-tickets?after="+cursor, open.ID)
+		list(keyed+"&after="+cursor, open.ID)
 	} else {
 		list("/my-tickets?after=" + cursor)
+		list(keyed + "&after=" + cursor)
 	}
 	exec(`INSERT INTO radishnexus.project_memberships(workspace_id,project_id,user_id,role)
 		VALUES('wrk_main','prj_private','usr_contributor','viewer')`)
 	list("/my-tickets", ids...)
+	list(keyed, ids...)
 	exec(`UPDATE radishnexus.projects SET status='archived' WHERE id='prj_private'`)
 	list("/my-tickets", open.ID)
 	assign(open.ID, "usr_decider", "my-reassign")

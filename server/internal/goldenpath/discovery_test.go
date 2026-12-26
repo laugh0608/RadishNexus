@@ -76,6 +76,30 @@ func TestDiscoveryValidatesBeforeReading(t *testing.T) {
 	}
 }
 
+func TestMyTicketsProjectKeyKeepsTicketCursorAndFixedScope(t *testing.T) {
+	principal := authz.Principal{Kind: authz.PrincipalUser, ID: "usr_reader", WorkspaceID: "wrk_main"}
+	store := &discoveryStoreStub{}
+	service := NewDiscoveryService(store)
+	input := DiscoveryPageInput{Limit: 1, AfterID: "tkt_first", IncludeProjectKey: true, IncludeDueDate: true, IncludeClassification: true}
+	if _, err := service.ListProjectTickets(t.Context(), principal, "prj_main", input); !errors.Is(err, authz.ErrInvalid) {
+		t.Fatal("project ticket list accepted project key", err)
+	}
+	for _, invalid := range []DiscoveryPageInput{
+		{Limit: 1, IncludeProjectKey: true, AfterID: "prj_other"},
+		{Limit: 1, IncludeProjectKey: true, TicketFilters: TicketFilters{Assignee: "unassigned"}},
+	} {
+		if _, err := service.ListMyTickets(t.Context(), principal, invalid); !errors.Is(err, authz.ErrInvalid) {
+			t.Fatal(invalid, err)
+		}
+	}
+	if store.calls != 0 {
+		t.Fatal("invalid request reached store")
+	}
+	if _, err := service.ListMyTickets(t.Context(), principal, input); err != nil || store.calls != 1 {
+		t.Fatal("my tickets projection did not reach store", err)
+	}
+}
+
 func (store *discoveryStoreStub) ListProjectDecisions(context.Context, authz.Principal, string, DiscoveryPageInput) (DiscoveryPage, error) {
 	store.calls++
 	return DiscoveryPage{}, nil

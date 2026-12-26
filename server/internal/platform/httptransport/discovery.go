@@ -232,6 +232,17 @@ func (handler *DiscoveryHandler) list(response http.ResponseWriter, request *htt
 	}
 }
 
+func validTicketListInclude(kind, value string) bool {
+	switch value {
+	case "due_date", "classification", "due_date,classification":
+		return kind == "ticket" || kind == "my-tickets"
+	case "project_key", "due_date,project_key", "classification,project_key", "due_date,classification,project_key":
+		return kind == "my-tickets"
+	default:
+		return false
+	}
+}
+
 func parseDiscoveryQuery(raw string, scope discoveryCursor) (goldenpath.DiscoveryPageInput, error) {
 	input := goldenpath.DiscoveryPageInput{Limit: 25}
 	invalid := fmt.Errorf("%w: invalid discovery query or cursor", authz.ErrInvalid)
@@ -256,11 +267,12 @@ func parseDiscoveryQuery(raw string, scope discoveryCursor) (goldenpath.Discover
 				input.IncludeProjectKey = true
 				continue
 			}
-			if (scope.Kind != "ticket" && scope.Kind != "my-tickets") || len(values) != 1 || (values[0] != "due_date" && values[0] != "classification" && values[0] != "due_date,classification") {
+			if len(values) != 1 || !validTicketListInclude(scope.Kind, values[0]) {
 				return input, invalid
 			}
 			input.IncludeDueDate = strings.Contains(values[0], "due_date")
 			input.IncludeClassification = strings.Contains(values[0], "classification")
+			input.IncludeProjectKey = strings.Contains(values[0], "project_key")
 			continue
 		}
 		if (name != "limit" && name != "after" && !(scope.Version == 2 && scope.Kind == "ticket" && (name == "status" || name == "assignee" || name == "priority" || name == "type" || name == "labels" || name == "q")) && !(scope.Kind == "ticket-label" && name == "status")) || len(values) != 1 || values[0] == "" {
@@ -319,7 +331,7 @@ func parseDiscoveryQuery(raw string, scope discoveryCursor) (goldenpath.Discover
 func publicDiscoveryPage(page goldenpath.DiscoveryPage, input goldenpath.DiscoveryPageInput, scope discoveryCursor) (discoveryPageDTO, error) {
 	dto := discoveryPageDTO{Items: make([]discoveryItemDTO, 0, len(page.Items))}
 	invalid := errors.New("discovery application returned an invalid page")
-	if len(page.Items) > input.Limit {
+	if len(page.Items) > input.Limit || (input.IncludeProjectKey && scope.Kind != "project" && scope.Kind != "my-tickets") {
 		return dto, invalid
 	}
 	seen := make(map[string]bool, len(page.Items))
@@ -359,14 +371,10 @@ func publicDiscoveryPage(page goldenpath.DiscoveryPage, input goldenpath.Discove
 			return dto, invalid
 		}
 		row := discoveryItemDTO{Priority: item.Priority, Ref: entityRefDTO{Type: item.Ref.Type, ID: item.Ref.ID}, Title: item.Title, Status: item.Status}
-		if input.IncludeProjectKey {
-			if refKind != "project" || item.ProjectKey == nil || !validDiscoveryTitle(*item.ProjectKey) {
-				return dto, invalid
-			}
-			row.Key = item.ProjectKey
-		} else if item.ProjectKey != nil {
+		if !validDiscoveryProjectKey(item.ProjectKey, input.IncludeProjectKey && scope.Kind == "project") {
 			return dto, invalid
 		}
+		row.Key = item.ProjectKey
 		if input.IncludeClassification && refKind == "ticket" {
 			if !validClassificationSummary(item.Classification) {
 				return dto, invalid
@@ -377,6 +385,9 @@ func publicDiscoveryPage(page goldenpath.DiscoveryPage, input goldenpath.Discove
 			row.DueDate = &item.DueDate
 		}
 		if scope.Kind == "my-tickets" {
+			if !validDiscoveryProjectKey(item.Project.Key, input.IncludeProjectKey) {
+				return dto, invalid
+			}
 			row.Project = item.Project
 		} else if item.Project != nil {
 			return dto, invalid
@@ -404,6 +415,13 @@ func publicDiscoveryPage(page goldenpath.DiscoveryPage, input goldenpath.Discove
 		dto.NextCursor = &cursor
 	}
 	return dto, nil
+}
+
+func validDiscoveryProjectKey(key *string, requested bool) bool {
+	if !requested {
+		return key == nil
+	}
+	return key != nil && validDiscoveryTitle(*key)
 }
 
 func validDiscoveryTitle(title string) bool {

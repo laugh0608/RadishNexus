@@ -29,7 +29,7 @@ export async function readMyTickets(
   return parsePage(
     await request(
       workspaceID,
-      `/my-tickets${query(after)}&include=due_date,classification`,
+      `/my-tickets${query(after)}&include=due_date,classification,project_key`,
       "GET",
       undefined,
       signal,
@@ -45,7 +45,7 @@ export async function readMyTickets(
         "project",
       ]);
       const ref = object(row.ref, ["type", "id"]);
-      const project = object(row.project, ["id", "name"]);
+      const project = object(row.project, ["id", "name", "key"]);
       const status = parseTicketStatus(row.status);
       if (
         ref.type !== "ticket" ||
@@ -62,6 +62,7 @@ export async function readMyTickets(
         project: {
           id: requireID(project.id, "prj_"),
           name: text(project.name),
+          key: text(project.key),
         },
       };
     },

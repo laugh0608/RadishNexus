@@ -1,6 +1,6 @@
 # RadishNexus Web
 
-工作台的「我的工单」列出当前 Workspace 内本人负责、项目活跃且可读的 `open` 和 `in-progress` 工单。可重试失败页或从后续页返回首页。开始处理后工单仍在列表，改派给其他人或结单后重读会将其移出。降为只读且仍是负责人时，成员可回查工单，详情标明「当前不可执行」。[ADR-0052](../docs/adr/0052-workspace-my-tickets.md) · [分页恢复验收](../docs/status/reviews/2026-12-10-my-tickets-page-retry.md) · [双角色交接](../docs/status/reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
+工作台的[我的工单](../docs/adr/0052-workspace-my-tickets.md)列出活跃可读项目中本人负责的 `open` 和 `in-progress` 工单。链接显示[标题、项目名与 key](../docs/adr/0069-my-ticket-project-key.md)。改派、结单或失权后重读移除，降为只读仍可查，详情标明「当前不可执行」。[重试或回首页](../docs/status/reviews/2026-12-10-my-tickets-page-retry.md) · [双角色交接](../docs/status/reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
 
 React + TypeScript 是首个正式客户端。从工作台选择 Workspace，可发现项目、频道和阶段目标。active 成员从 `/workspaces/{workspace_id}/initiatives` 打开只读详情，Workspace owner 还可管理目标、查阅责任 Team 目录。项目内可查工单、决策和文档。消息可发起讨论，提案经人工接受后可建单。工单可关联组件或创建文档，组件可回查代码库与构建，成功构建可显式登记外部 staging 部署结果。静态原型仅在 `/prototype/nexus-view` 展示。
 

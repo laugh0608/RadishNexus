@@ -53,8 +53,9 @@ type DiscoveryItem struct {
 }
 
 type DiscoveryProject struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID   string  `json:"id"`
+	Name string  `json:"name"`
+	Key  *string `json:"key,omitempty"`
 }
 
 type DiscoveryPage struct {
@@ -126,11 +127,8 @@ func (service *DiscoveryService) ListProjectDecisions(ctx context.Context, princ
 }
 
 func (service *DiscoveryService) ListMyTickets(ctx context.Context, principal authz.Principal, input DiscoveryPageInput) (DiscoveryPage, error) {
-	if err := validateDiscoveryInput(principal, "ticket", input); err != nil {
+	if err := validateDiscoveryInput(principal, "my-tickets", input); err != nil {
 		return DiscoveryPage{}, err
-	}
-	if input.TicketFilters != (TicketFilters{}) {
-		return DiscoveryPage{}, fmt.Errorf("%w: My Tickets has a fixed scope", authz.ErrInvalid)
 	}
 	return service.store.ListMyTickets(ctx, principal, input)
 }
@@ -142,7 +140,8 @@ func validateDiscoveryInput(principal authz.Principal, kind string, input Discov
 	if input.DecisionStatus != "" && (kind != "decision" || !ValidDecisionStatus(input.DecisionStatus)) {
 		return fmt.Errorf("%w: invalid Decision status filter", authz.ErrInvalid)
 	}
-	if (input.IncludeProjectKey && kind != "project") || (kind == "project" && (input.IncludeDueDate || input.IncludeClassification)) {
+	if (input.IncludeProjectKey && kind != "project" && kind != "my-tickets") ||
+		(kind == "project" && (input.IncludeDueDate || input.IncludeClassification)) {
 		return fmt.Errorf("%w: invalid discovery projection", authz.ErrInvalid)
 	}
 	if !input.TicketFilters.Valid() || (kind != "ticket" && input.TicketFilters != (TicketFilters{})) {
@@ -152,6 +151,9 @@ func validateDiscoveryInput(principal authz.Principal, kind string, input Discov
 		return fmt.Errorf("%w: invalid discovery page size", authz.ErrInvalid)
 	}
 	if input.AfterID != "" {
+		if kind == "my-tickets" {
+			kind = "ticket"
+		}
 		if err := entityref.M0Registry().Validate(entityref.Ref{Type: kind, ID: input.AfterID}); err != nil {
 			return fmt.Errorf("%w: invalid discovery cursor ID", authz.ErrInvalid)
 		}

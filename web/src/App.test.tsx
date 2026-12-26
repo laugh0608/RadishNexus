@@ -87,7 +87,7 @@ function myTicketsResponse(
     priority: "high",
     due_date: "2032-02-29",
     classification: { ticket_type: "unset", labels: [] },
-    project: { id: "prj_main", name: "Current project" },
+    project: { id: "prj_main", name: "Current project", key: "MAIN" },
   });
   const items = [item(id, title)];
   if (nextCursor) {
@@ -124,19 +124,19 @@ describe("authenticated Web Shell", () => {
     const authClient = testAuthClient();
     try {
       const { rerender } = render(view("wrk_main"));
-      const ticket = await screen.findByRole("link", { name: "Main ticket" });
+      const ticket = await screen.findByRole("link", {
+        name: "Main ticket · Current project · MAIN",
+      });
       expect(ticket.getAttribute("href")).toBe(
         "/workspaces/wrk_main/tickets/tkt_work",
       );
-      expect(
-        screen.getByText(/Current project.*处理中.*高.*2032-02-29/u),
-      ).toBeDefined();
+      expect(screen.getByText(/处理中.*高.*2032-02-29/u)).toBeDefined();
 
       fireEvent(
         window,
         new PageTransitionEvent("pagehide", { persisted: true }),
       );
-      expect(screen.queryByRole("link", { name: "Main ticket" })).toBeNull();
+      expect(screen.queryByText(/Main ticket|Current project/u)).toBeNull();
       fireEvent(
         window,
         new PageTransitionEvent("pageshow", { persisted: true }),
@@ -149,17 +149,19 @@ describe("authenticated Web Shell", () => {
       await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
       const previousSignal = fetch.mock.calls[2]?.[1]?.signal as AbortSignal;
       rerender(view("wrk_docs"));
-      const docs = await screen.findByRole("link", { name: "Docs ticket" });
+      const docs = await screen.findByRole("link", {
+        name: "Docs ticket · Current project · MAIN",
+      });
       expect(docs.getAttribute("href")).toBe(
         "/workspaces/wrk_docs/tickets/tkt_work",
       );
       expect(fetch.mock.calls[3]?.[0]).toBe(
-        "/api/v1/workspaces/wrk_docs/my-tickets?limit=25&include=due_date,classification",
+        "/api/v1/workspaces/wrk_docs/my-tickets?limit=25&include=due_date,classification,project_key",
       );
       await act(async () => resolveOld(myTicketsResponse("Late Main ticket")));
       expect(previousSignal.aborted).toBe(true);
       expect(
-        screen.queryByRole("link", { name: "Late Main ticket" }),
+        screen.queryByRole("link", { name: /Late Main ticket/u }),
       ).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -192,14 +194,18 @@ describe("authenticated Web Shell", () => {
             authClient={testAuthClient()}
           />,
         );
-        await screen.findByRole("link", { name: "First ticket" });
+        await screen.findByRole("link", {
+          name: "First ticket · Current project · MAIN",
+        });
         fireEvent.click(screen.getByRole("button", { name: "下一页" }));
         const recover = await screen.findByRole("button", { name: action });
-        expect(screen.queryByRole("link", { name: "First ticket" })).toBeNull();
+        expect(screen.queryByText(/First ticket|Current project/u)).toBeNull();
         fireEvent.click(recover);
 
         await screen.findByRole("link", {
-          name: after ? "Current ticket" : "First ticket",
+          name: after
+            ? "Current ticket · Current project · MAIN"
+            : "First ticket · Current project · MAIN",
         });
         expect(screen.getByText(`第 ${pageNumber} 页`)).toBeDefined();
         const requests = fetch.mock.calls.map(
@@ -207,6 +213,9 @@ describe("authenticated Web Shell", () => {
         );
         expect(requests.map((url) => url.pathname)).toEqual(
           Array(3).fill("/api/v1/workspaces/wrk_main/my-tickets"),
+        );
+        expect(requests.map((url) => url.searchParams.get("include"))).toEqual(
+          Array(3).fill("due_date,classification,project_key"),
         );
         expect(requests.map((url) => url.searchParams.get("after"))).toEqual([
           null,

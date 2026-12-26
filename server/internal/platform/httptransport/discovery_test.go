@@ -225,6 +225,107 @@ func TestDiscoveryValidatesProjectKeyProjection(t *testing.T) {
 	}
 }
 
+func TestMyTicketsIncludesProjectKeyOnlyInProject(t *testing.T) {
+	const path = "/api/v1/workspaces/wrk_main/my-tickets"
+	reader := &fakeDiscoveryReader{}
+	handler := discoveryHandlerForTest(t, validMessagingSessions(), reader)
+	for _, tc := range []struct {
+		query                    string
+		due, classification, key bool
+	}{
+		{"", false, false, false},
+		{"?include=due_date", true, false, false},
+		{"?include=classification", false, true, false},
+		{"?include=due_date,classification", true, true, false},
+		{"?include=project_key", false, false, true},
+		{"?include=due_date,project_key", true, false, true},
+		{"?include=classification,project_key", false, true, true},
+		{"?include=due_date,classification,project_key", true, true, true},
+	} {
+		t.Run("GET"+tc.query, func(t *testing.T) {
+			project := &goldenpath.DiscoveryProject{ID: "prj_auth", Name: "Authentication"}
+			wantProject := `{"id":"prj_auth","name":"Authentication"}`
+			if tc.key {
+				key := "AUTH"
+				project.Key = &key
+				wantProject = `{"id":"prj_auth","name":"Authentication","key":"AUTH"}`
+			}
+			reader.page.Items = []goldenpath.DiscoveryItem{{
+				Ref: entityref.Ref{Type: "ticket", ID: "tkt_first"}, Title: "Fix", Status: "open", Priority: "unset", Project: project,
+				Classification: &goldenpath.TicketClassificationSummary{Type: "unset", Labels: []goldenpath.TicketLabel{}},
+			}}
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, messagingRequest(http.MethodGet, path+tc.query, ""))
+			want := goldenpath.DiscoveryPageInput{Limit: 25, IncludeDueDate: tc.due, IncludeClassification: tc.classification, IncludeProjectKey: tc.key}
+			if w.Code != http.StatusOK || reader.kind != "my-tickets" || reader.input != want {
+				t.Fatal(w.Code, w.Body.String(), reader.input)
+			}
+			var payload struct {
+				Data struct{ Items []map[string]json.RawMessage }
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || len(payload.Data.Items) != 1 {
+				t.Fatal(err, w.Body.String())
+			}
+			item := payload.Data.Items[0]
+			if string(item["project"]) != wantProject || item["key"] != nil || item["project_key"] != nil ||
+				(item["due_date"] != nil) != tc.due || (item["classification"] != nil) != tc.classification {
+				t.Fatal("incorrect My Tickets projection", w.Body.String())
+			}
+		})
+	}
+}
+
+func TestMyTicketsRejectsInvalidProjectKeyIncludes(t *testing.T) {
+	const base = "/api/v1/workspaces/wrk_main"
+	const mine = base + "/my-tickets?include="
+	reader := &fakeDiscoveryReader{}
+	handler := discoveryHandlerForTest(t, validMessagingSessions(), reader)
+	for _, path := range []string{
+		mine + "project_key&include=project_key", mine + "project_key,project_key", mine + "project_key,",
+		mine + "project_key,due_date", mine + "due_date,project_key,classification", mine + "classification,due_date,project_key",
+		mine + "project_key,unknown", mine + "Project_Key", mine + "key", mine + "due_date,,project_key",
+		base + "/projects?include=project_key", base + "/projects/prj_main/tickets?include=project_key",
+		base + "/projects/prj_main/tickets?include=due_date,classification,project_key",
+		base + "/projects/prj_main/decisions?include=project_key", base + "/projects/prj_main/channels?include=project_key",
+		base + "/channels/chn_main/threads?include=project_key",
+	} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, messagingRequest(http.MethodGet, path, ""))
+		if w.Code != http.StatusBadRequest || reader.calls != 0 {
+			t.Fatal(path, w.Code, reader.calls)
+		}
+	}
+}
+
+func TestMyTicketsValidatesProjectKeyProjection(t *testing.T) {
+	project := &goldenpath.DiscoveryProject{ID: "prj_auth", Name: "Authentication"}
+	page := goldenpath.DiscoveryPage{Items: []goldenpath.DiscoveryItem{{
+		Ref: entityref.Ref{Type: "ticket", ID: "tkt_first"}, Title: "Fix", Status: "open", Priority: "unset", Project: project,
+	}}}
+	input := goldenpath.DiscoveryPageInput{Limit: 1, IncludeProjectKey: true}
+	scope := discoveryCursor{Version: 1, WorkspaceID: "wrk_main", ActorID: "usr_reader", Kind: "my-tickets"}
+	if _, err := publicDiscoveryPage(page, input, scope); err == nil {
+		t.Fatal("missing nested project key accepted")
+	}
+	for _, key := range []string{"", "   ", "AUTH\x00", "\xff"} {
+		project.Key = &key
+		if _, err := publicDiscoveryPage(page, input, scope); err == nil {
+			t.Fatal("invalid nested project key accepted", key)
+		}
+	}
+	key := "AUTH"
+	project.Key = &key
+	page.Items[0].ProjectKey = &key
+	if _, err := publicDiscoveryPage(page, input, scope); err == nil {
+		t.Fatal("unexpected top-level key accepted")
+	}
+	page.Items[0].ProjectKey = nil
+	input.IncludeProjectKey = false
+	if _, err := publicDiscoveryPage(page, input, scope); err == nil {
+		t.Fatal("unexpected nested project key accepted")
+	}
+}
+
 func TestDiscoveryRejectsAmbiguousQueriesAndCrossScopeCursors(t *testing.T) {
 	scope := discoveryCursor{Version: 1, WorkspaceID: "wrk_main", Kind: "channel", ProjectID: "prj_parent"}
 	queries := []string{"limit=0", "limit=51", "limit=01", "limit=+1", "limit=1&limit=2", "limit=", "after=", "after=bad", "after=a&after=b", "unknown=1", "limit=%zz", "limit=1;after=x"}

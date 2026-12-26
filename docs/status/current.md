@@ -6,16 +6,17 @@ maintenance: living
 
 ## 接下来的事项
 
-- **继续沿正式 Web 入口处理实际阻断。** 优先处理越权展示、草稿丢失、重复写入和主流程故障。分页专项已收尾，其他体验问题随页面处理。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
-- **沿用「我的工单」承接指派。** 合成成员可查待办、回查来源并结单，指派回执丢失后的交错重试已验证。若出现漏接、重复或过期待办，再评审[指派行动项](../topics.md#assignment-attention)。[双角色工单交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
+- **优先处理正式 Web 入口的越权展示、草稿丢失、重复写入和主流程故障。** 分页专项已收尾。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
+- **沿用「我的工单」承接指派。** 已验[双角色交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)和回执丢失后的交错重试。出现漏接、重复或过期待办时再评审[指派行动项](../topics.md#assignment-attention)。
 - **沿用停止线。** 无新故障证据时暂不扩展提醒、通用 Timeline、完整聊天或生产容量。真人持续使用与独立操作者观察分别判断。
-- **下一步复核「我的工单」。** 让同一成员在同名项目中各有一条同标题待办，核对能否在打开前区分，撤权后是否只移除失权项目的工单。若需扩展[待办响应](../adr/0052-workspace-my-tickets.md)，先评审契约。
+- **下一步复核工单详情。** 从同标题待办和直达链接进入，核对项目身份、返回项目列表的路径和撤权清理。扩展响应前先评审契约。
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
-| 2026-12-26 | 同名项目决策页补显 key，复验筛选、翻页和失权清理 | [决策页验收](reviews/2026-12-26-project-decision-heading.md) |
+| 2026-12-26 | 「我的工单」按 key 区分同名项目的同标题待办 | [待办验收](reviews/2026-12-26-my-ticket-project-key.md) |
+| 2026-12-26 | `c92290f` 决策页显示项目 key，复验筛选、翻页和失权清理 | [决策页验收](reviews/2026-12-26-project-decision-heading.md) |
 | 2026-12-26 | `0e08e3f` 在工作台、配置和工单页按 key 区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [同名项目验收](reviews/2026-12-26-project-discovery-key.md) |
 | 2026-12-26 | `d1deb45` 验证项目、Initiative、组件跨页发现及失权清理 | [成员入口](reviews/2026-12-26-member-discovery.md) |
 | 2026-12-26 | `beca2ab` 用 032 补齐 Initiative 事件归属。验证双角色读写、冲突重试与空库恢复 | [双角色验收](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |

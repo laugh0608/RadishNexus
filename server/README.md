@@ -214,7 +214,7 @@ Deployment Nexus View 只读路由为：
 
 ## Workspace 我的工单
 
-`GET /api/v1/workspaces/{workspace_id}/my-tickets` 分页读取当前 Workspace 中分配给登录用户、属于活跃可读 Project 的待处理工单。响应展示工单标题、状态、优先级和所属 Project，接受 `limit / after`。筛选、游标和兼容约定见 [ADR-0052](../docs/adr/0052-workspace-my-tickets.md#http-合同)。
+`GET /api/v1/workspaces/{workspace_id}/my-tickets` 按 [ADR-0052](../docs/adr/0052-workspace-my-tickets.md#http-合同) 分页读取活跃可读项目中本人的待办。[`include=project_key`](../docs/adr/0069-my-ticket-project-key.md) 增加 `project.key`，兼容旧请求。
 
 ## Project 决策只读发现
 

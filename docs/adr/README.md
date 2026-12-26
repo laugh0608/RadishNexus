@@ -78,6 +78,7 @@ ADR 记录会长期影响多个模块、协作方式或安全边界的工程取�
 | [ADR-0066](0066-initiative-minimum-metadata-and-discovery.md) | 已接受；首片已实施 | Initiative 最小元数据与 Workspace 发现 |
 | [ADR-0067](0067-project-discovery-key.md) | 已接受 | 按需返回项目短标识以区分同名项目 |
 | [ADR-0068](0068-project-decision-heading.md) | 已接受 | 在项目决策列表标题中显示项目短标识 |
+| [ADR-0069](0069-my-ticket-project-key.md) | 已接受 | 「我的工单」按需返回所属项目短标识 |
 
 ## 新建规则
 

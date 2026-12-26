@@ -70,8 +70,9 @@ func (store *Store) ListMyTickets(ctx context.Context, principal authz.Principal
 		return page, authz.ErrNotFound
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT t.id, t.title, t.status, t.priority, project.id, project.name, to_char(t.due_date::timestamp, 'YYYY-MM-DD'),
-        CASE WHEN $5 THEN t.ticket_type END, CASE WHEN $5 THEN `+ticketLabelSummarySQL+` END
+		SELECT t.id, t.title, t.status, t.priority, project.id, project.name,
+		       CASE WHEN $6 THEN project.key END, to_char(t.due_date::timestamp, 'YYYY-MM-DD'),
+		       CASE WHEN $5 THEN t.ticket_type END, CASE WHEN $5 THEN `+ticketLabelSummarySQL+` END
 		FROM radishnexus.tickets AS t
 		JOIN radishnexus.projects AS project
 		  ON project.workspace_id = t.workspace_id AND project.id = t.governing_project_id
@@ -79,7 +80,7 @@ func (store *Store) ListMyTickets(ctx context.Context, principal authz.Principal
 		  AND t.status IN ('open', 'in-progress') AND project.status = 'active'
 		  AND `+readableProjectPredicate+`
 		ORDER BY t.id LIMIT $4
-	`, principal.WorkspaceID, principal.ID, input.AfterID, input.Limit+1, input.IncludeClassification)
+	`, principal.WorkspaceID, principal.ID, input.AfterID, input.Limit+1, input.IncludeClassification, input.IncludeProjectKey)
 	if err != nil {
 		return page, fmt.Errorf("query My Tickets: %w", err)
 	}
@@ -303,7 +304,7 @@ func scanDiscoveryPage(rows pgx.Rows, kind string, limit int) (goldenpath.Discov
 		case "my-tickets":
 			item.Ref.Type = "ticket"
 			item.Project = &goldenpath.DiscoveryProject{}
-			targets = append(targets, &item.Priority, &item.Project.ID, &item.Project.Name, &item.DueDate)
+			targets = append(targets, &item.Priority, &item.Project.ID, &item.Project.Name, &item.Project.Key, &item.DueDate)
 		}
 		if kind == "ticket" || kind == "my-tickets" {
 			targets = append(targets, &ticketType, &labels)

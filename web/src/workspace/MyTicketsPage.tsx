@@ -116,11 +116,12 @@ export function MyTicketsPage({
                       ticket.id,
                     )!}
                   >
-                    {ticket.title}
+                    {ticket.title} · {ticket.project.name} ·{" "}
+                    {ticket.project.key}
                   </a>
                   <p>
-                    {ticket.project.name} · {ticketStatusLabels[ticket.status]}{" "}
-                    · 优先级 {ticketPriorityLabels[ticket.priority]}
+                    {ticketStatusLabels[ticket.status]} · 优先级{" "}
+                    {ticketPriorityLabels[ticket.priority]}
                     {" · 截止日期 "}
                     {ticketDueDateLabel(ticket.dueDate)}
                     {" · "}
