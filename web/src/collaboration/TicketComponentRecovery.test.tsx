@@ -1,56 +1,15 @@
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
-import { ciRunTraceClient } from "../nexus-view/ci-run-trace-api";
-import { mockPageProject, ticket } from "../test/collaboration-page";
-import {
-  deliveryConfigurationClient,
-  type DeliveryObject,
-} from "../workspace/delivery-configuration-api";
-import { CollaborationPage } from "./CollaborationPage";
-import { browserCollaborationClient, CollaborationRequestError } from "./api";
-import { executionClient } from "./execution-api";
-import { ticketAssignmentClient } from "./ticket-assignee-api";
-import { ticketClassificationClient } from "./ticket-classification-api";
-import { ticketComponentClient } from "./ticket-component-api";
-import { ticketDueDateClient } from "./ticket-due-date-api";
-import { ticketPriorityClient } from "./ticket-priority-api";
-
-function component(key: string): DeliveryObject {
-  return {
-    id: "cmp_" + key,
-    kind: "component",
-    key,
-    name: "模块 " + key,
-    category: "service",
-    status: "active",
-    ownerTeamID: null,
-    canManage: false,
-    canGrant: false,
-    canRevoke: false,
-    canLinkRepository: false,
-  };
-}
-const candidate = component("billing");
-function relations(canWrite = true) {
-  return {
-    canLink: canWrite,
-    items: ["api", "worker"].map((key) => ({
-      id: "cmp_" + key,
-      target: component(key),
-      linkID: "lnk_" + key,
-      canUnlink: canWrite,
-    })),
-    nextCursor: null,
-  };
-}
+import { ticket } from "../test/collaboration-page";
+import { candidate, relations, openTicket } from "../test/ticket-relations";
+import { CollaborationRequestError } from "./api";
 const button = (name: string) => screen.getByRole("button", { name });
 const findButton = (name: string) => screen.findByRole("button", { name });
 const region = () => within(screen.getByRole("region", { name: "涉及组件" }));
@@ -67,76 +26,6 @@ function expectHidden() {
   expect(screen.queryByLabelText("选择组件")).toBeNull();
 }
 afterEach(() => vi.restoreAllMocks());
-
-async function openTicket() {
-  mockPageProject();
-  const empty = { items: [], nextCursor: null };
-  const readOnly = { revision: 1, statusRevision: 1 };
-  vi.spyOn(ticketAssignmentClient, "read").mockResolvedValue({
-    ...readOnly,
-    assignee: null,
-    canAssign: false,
-    projectRevision: "1",
-  });
-  vi.spyOn(ticketPriorityClient, "read").mockResolvedValue({
-    ...readOnly,
-    priority: "unset",
-    canSetPriority: false,
-  });
-  vi.spyOn(ticketDueDateClient, "read").mockResolvedValue({
-    ...readOnly,
-    dueDate: null,
-    canSetDueDate: false,
-  });
-  vi.spyOn(ticketClassificationClient, "read").mockResolvedValue({
-    revision: 1,
-    ticketType: "unset",
-    labels: [],
-    canSet: false,
-  });
-  vi.spyOn(executionClient, "list").mockResolvedValue({
-    ...empty,
-    canWrite: false,
-  });
-  vi.spyOn(ciRunTraceClient, "ticketRuns").mockResolvedValue({
-    ...empty,
-    canLink: false,
-  });
-  const loadView = vi.fn().mockResolvedValue(ticket);
-  const client = {
-    ...browserCollaborationClient,
-    loadView,
-    loadRelations: vi.fn().mockResolvedValue(empty),
-    loadTicketTimeline: vi.fn().mockResolvedValue(empty),
-  };
-  const candidates = vi
-    .spyOn(deliveryConfigurationClient, "list")
-    .mockResolvedValue({
-      items: [candidate],
-      nextCursor: "more-components",
-    });
-  const components = vi
-    .spyOn(ticketComponentClient, "components")
-    .mockResolvedValue(relations());
-  const link = vi
-    .spyOn(ticketComponentClient, "link")
-    .mockResolvedValue("lnk_billing");
-  const unlink = vi
-    .spyOn(ticketComponentClient, "unlink")
-    .mockResolvedValue("lnk_api");
-  const expired = vi.fn();
-  render(
-    <CollaborationPage
-      workspaceID="wrk_main"
-      entityType="ticket"
-      entityID={ticket.current.ref.id}
-      client={client}
-      onSessionExpired={expired}
-    />,
-  );
-  await screen.findByLabelText("选择组件");
-  return { loadView, candidates, components, link, unlink, expired };
-}
 
 function selectCandidate() {
   fireEvent.change(screen.getByLabelText("选择组件"), {

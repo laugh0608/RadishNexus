@@ -1,3 +1,4 @@
+import { useTicketRelationAccess } from "./useTicketRelationActions";
 import { ticketStatusLabels } from "./ticket-status";
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { AuthRequestError } from "../auth/api";
@@ -41,6 +42,7 @@ interface Context {
 export function TicketComponents(
   props: Context & {
     action: TicketComponentAction;
+    onReadOnly: (recheck: boolean) => void;
     ticketID: string;
     ticketTitle: string;
     projectID: string;
@@ -51,6 +53,7 @@ export function TicketComponents(
   const { workspaceID, ticketID, onSessionExpired, onUnavailable } = props,
     client = props.client ?? ticketComponentClient;
   const { action } = props;
+  const checkAccess = useTicketRelationAccess(props.onReadOnly);
   const { clear } = action;
   const [selection, setSelection] = useState<Removal | null>(null);
   const load = useCallback(
@@ -61,13 +64,13 @@ export function TicketComponents(
         after,
         signal,
       );
-      if (!signal.aborted && !page.canLink) {
-        clear();
-        setSelection(null);
+      if (!signal.aborted) {
+        checkAccess(page.canLink);
+        if (!page.canLink) setSelection(null);
       }
       return page;
     },
-    [client, workspaceID, ticketID, clear],
+    [client, workspaceID, ticketID, checkAccess],
   );
   const page = usePage(load, onSessionExpired, { onUnavailable });
   const canLink = page.page?.canLink === true;

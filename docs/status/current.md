@@ -7,18 +7,17 @@ maintenance: living
 ## 接下来的事项
 
 - **优先处理 Web 越权展示、草稿丢失、重复写入和主流程故障。** 分页专项已收尾。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
-- **用「我的工单」承接指派。** 已验[双角色交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)及回执丢失后的交错重试。漏接、重复或过期时再评审[指派行动项](../topics.md#assignment-attention)。
+- **「我的工单」承接指派。** 已验[双角色交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)及回执丢失后的交错重试。漏接、重复或过期再评审[指派行动项](../topics.md#assignment-attention)。
 - **停止线。** 无新故障证据暂不扩展提醒、通用 Timeline、完整聊天或生产容量。真人持续使用与独立操作者观察分别判断。
-- **下一步只读复核工单与 CI Run。** 查同名构建、双向确认及撤权。
+- **另行复核构建恢复读权后的 staging 草稿。**
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
-| 2026-12-26 | `7bf6e3f` 待办、`e54b957` 工单详情显示 key | [待办](reviews/2026-12-26-my-ticket-project-key.md) · [详情](reviews/2026-12-26-ticket-project-identity.md) |
-| 2026-12-26 | `c92290f` 决策列表、`6c46cb4` 详情、`848827f` 讨论、`22303ae` 频道、`8d5232d` 文档显示项目 key | [列表](reviews/2026-12-26-project-decision-heading.md) · [决策](reviews/2026-12-26-decision-project-identity.md) · [讨论](reviews/2026-12-26-thread-project-identity.md) · [频道](reviews/2026-12-26-channel-project-identity.md) · [文档](reviews/2026-12-26-document-project-identity.md) |
-| 2026-12-26 | `0e08e3f` 工作台、配置和工单页区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [验收](reviews/2026-12-26-project-discovery-key.md) |
-| 2026-12-26 | `d1deb45` 目录撤权，`f254eb5` 区分同名仓库，本轮区分同题工单 | [目录](reviews/2026-12-26-member-discovery.md) · [仓库](reviews/2026-12-26-repository-access.md) · [工单](reviews/2026-12-26-ticket-components.md) |
+| 2026-12-26 | `7bf6e3f` 待办、`e54b957` 工单详情、`c92290f` 决策列表、`6c46cb4` 详情、`848827f` 讨论、`22303ae` 频道、`8d5232d` 文档显示项目 key | [待办](reviews/2026-12-26-my-ticket-project-key.md) · [工单详情](reviews/2026-12-26-ticket-project-identity.md) · [列表](reviews/2026-12-26-project-decision-heading.md) · [决策](reviews/2026-12-26-decision-project-identity.md) · [讨论](reviews/2026-12-26-thread-project-identity.md) · [频道](reviews/2026-12-26-channel-project-identity.md) · [文档](reviews/2026-12-26-document-project-identity.md) |
+| 2026-12-26 | `0e08e3f` 工作台、配置与工单区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [验收](reviews/2026-12-26-project-discovery-key.md) |
+| 2026-12-26 | `d1deb45` 目录、`f254eb5` 仓库、`2abdd3b` 工单组件、本轮构建关联 | [目录](reviews/2026-12-26-member-discovery.md) · [仓库](reviews/2026-12-26-repository-access.md) · [工单](reviews/2026-12-26-ticket-components.md) · [构建](reviews/2026-12-26-ticket-ci-runs.md) |
 | 2026-12-26 | `beca2ab` 032 补齐 Initiative 事件归属，已验双角色、冲突重试与空库恢复 | [双角色验收](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
 | 2026-12-20 | 接通 Initiative 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
 | 2026-12-20 | `cdd4468` Workspace owner 责任 Team 目录、分页重试与会话清理 | [目录验收](reviews/2026-12-20-team-directory.md) |

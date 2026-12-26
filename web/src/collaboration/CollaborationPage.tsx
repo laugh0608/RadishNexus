@@ -1,4 +1,4 @@
-import { useAction, usePage } from "../workspace/configuration-hooks";
+import { usePage } from "../workspace/configuration-hooks";
 import { PageReadError } from "../workspace/configuration-ui";
 import {
   readCollaborationPage,
@@ -6,6 +6,7 @@ import {
 } from "./collaboration-page-read";
 import { ThreadDelivery } from "./ThreadDelivery";
 import { TicketCIRuns } from "./TicketCIRuns";
+import { useTicketRelationActions } from "./useTicketRelationActions";
 import { TicketClassificationPanel } from "./TicketClassificationPanel";
 import { ticketTypeLabels } from "./ticket-classification-api";
 import { requestStatus, useExecutionWrite } from "./execution-write";
@@ -24,10 +25,7 @@ import { ManagementPanel } from "../workspace/ManagementPanel";
 import { ContextSourceNotice } from "../ContextSourceNotice";
 import { useTicketStatusActions } from "./TicketStatusActions";
 import { ticketStatusLabels } from "./ticket-status";
-import {
-  TicketComponents,
-  type TicketComponentTarget,
-} from "./TicketComponents";
+import { TicketComponents } from "./TicketComponents";
 import { componentPagePath } from "./ticket-component-api";
 import { CollaborationProjectIdentity } from "./CollaborationProjectIdentity";
 import { useTicketDocumentCreation } from "../document/useTicketDocumentCreation";
@@ -224,16 +222,12 @@ function CollaborationPageContent({
       ? state.view.current
       : undefined;
   const accessLost = state.status === "error" && state.accessLost;
-  // The keyed Ticket scope outlives the panels during a permission refresh.
-  const componentAction = useAction<TicketComponentTarget>(
+  const { componentAction, buildWrite, onReadOnly } = useTicketRelationActions(
+    accessLost,
     expireSession,
     relationUnavailable,
     relationChanged,
   );
-  const clearComponentAction = componentAction.clear;
-  useEffect(() => {
-    if (accessLost) clearComponentAction();
-  }, [accessLost, clearComponentAction]);
   const ticketCreationUnavailable =
     accessLost || revoked?.ticketCreation === true;
   if (ticketResult && ticketCreationUnavailable) setTicketResult(null);
@@ -612,27 +606,31 @@ function CollaborationPageContent({
               onUnavailable={relationUnavailable}
             />
           )}
-          {entityType === "ticket" && (
-            <TicketCIRuns
-              key={`${workspaceID}/${entityID}`}
-              workspace={workspaceID}
-              ticket={entityID}
-              onSessionExpired={expireSession}
-              onUnavailable={relationUnavailable}
-            />
+          {entityType === "ticket" && "title" in current && (
+            <>
+              <TicketCIRuns
+                write={buildWrite}
+                onReadOnly={onReadOnly}
+                ticketTitle={current.title}
+                projectID={current.project.id}
+                workspace={workspaceID}
+                ticket={entityID}
+                onSessionExpired={expireSession}
+                onUnavailable={relationUnavailable}
+              />
+              <TicketComponents
+                action={componentAction}
+                onReadOnly={onReadOnly}
+                projectID={current.project.id}
+                workspaceID={workspaceID}
+                ticketID={entityID}
+                ticketTitle={current.title}
+                onSessionExpired={expireSession}
+                onChanged={relationChanged}
+                onUnavailable={relationUnavailable}
+              />
+            </>
           )}
-          {entityType === "ticket" ? (
-            <TicketComponents
-              action={componentAction}
-              projectID={current.project.id}
-              workspaceID={workspaceID}
-              ticketID={entityID}
-              ticketTitle={"title" in current ? current.title : ""}
-              onSessionExpired={expireSession}
-              onChanged={relationChanged}
-              onUnavailable={relationUnavailable}
-            />
-          ) : null}
           <section
             className="collaboration-panel"
             aria-labelledby="relations-title"

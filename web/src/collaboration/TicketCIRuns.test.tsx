@@ -11,12 +11,32 @@ import {
   ciRunTraceClient,
   type TicketRun,
 } from "../nexus-view/ci-run-trace-api";
-import { ComponentRunList, TicketCIRuns } from "./TicketCIRuns";
+import { useExecutionWrite } from "./execution-write";
+import { ComponentRunList, TicketCIRuns as BuildPanel } from "./TicketCIRuns";
 import { AuthRequestError } from "../auth/api";
 import {
+  componentLabel,
   deliveryConfigurationClient,
   type DeliveryObject,
 } from "../workspace/delivery-configuration-api";
+
+function TicketCIRuns(
+  props: Omit<
+    React.ComponentProps<typeof BuildPanel>,
+    "write" | "ticketTitle" | "projectID" | "onReadOnly"
+  >,
+) {
+  const write = useExecutionWrite(props);
+  return (
+    <BuildPanel
+      {...props}
+      ticketTitle="核对构建"
+      projectID="prj_main"
+      write={write}
+      onReadOnly={write.clear}
+    />
+  );
+}
 
 const run: TicketRun = {
   id: "cir_first",
@@ -123,7 +143,7 @@ describe("Ticket build trace", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "选择构建" }));
     fireEvent.click(
-      await screen.findByRole("button", { name: component.name }),
+      await screen.findByRole("button", { name: componentLabel(component) }),
     );
     const picker = within(screen.getByRole("region", { name: "选择 CI Run" }));
     await picker.findByRole("button", { name: "选择 cir_first" });
@@ -196,21 +216,23 @@ describe("Ticket build trace", () => {
     fireEvent.click(screen.getByRole("button", { name: "选择构建" }));
     const picker = within(screen.getByRole("region", { name: "选择组件" }));
     const failNext = async () => {
-      await picker.findByRole("button", { name: component.name });
+      await picker.findByRole("button", { name: componentLabel(component) });
       fireEvent.click(picker.getByRole("button", { name: "下一页" }));
       await picker.findByText("候选组件暂时不可读");
-      expect(picker.queryByRole("button", { name: component.name })).toBeNull();
+      expect(
+        picker.queryByRole("button", { name: componentLabel(component) }),
+      ).toBeNull();
     };
     await failNext();
     fireEvent.click(picker.getByRole("button", { name: "重试本页候选组件" }));
-    await picker.findByRole("button", { name: second.name });
+    await picker.findByRole("button", { name: componentLabel(second) });
     fireEvent.click(picker.getByRole("button", { name: "上一页" }));
     await failNext();
     fireEvent.click(picker.getByRole("button", { name: "返回本层首页" }));
-    await picker.findByRole("button", { name: component.name });
+    await picker.findByRole("button", { name: componentLabel(component) });
     fireEvent.click(picker.getByRole("button", { name: "下一页" }));
     const chooseComponent = await picker.findByRole("button", {
-      name: second.name,
+      name: componentLabel(second),
     });
     expect(screen.getByRole("link", { name: "cir_second" })).toBeTruthy();
     expect(runs.mock.calls.map(([, , after]) => after)).toEqual([
@@ -274,13 +296,15 @@ describe("Ticket build trace", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "选择构建" }));
     const picker = within(screen.getByRole("region", { name: "选择组件" }));
-    await picker.findByRole("button", { name: component.name });
+    await picker.findByRole("button", { name: componentLabel(component) });
     fireEvent.click(picker.getByRole("button", { name: "下一页" }));
     await picker.findByText("候选组件暂时不可读");
     expect(unavailable).not.toHaveBeenCalled();
     fireEvent.click(picker.getByRole("button", { name: "重试本页候选组件" }));
     await waitFor(() => expect(unavailable).toHaveBeenCalledOnce());
-    expect(picker.queryByRole("button", { name: component.name })).toBeNull();
+    expect(
+      picker.queryByRole("button", { name: componentLabel(component) }),
+    ).toBeNull();
     expect(directory.mock.calls.map(([, , after]) => after)).toEqual([
       undefined,
       "more-components",
@@ -330,7 +354,7 @@ describe("Ticket build trace", () => {
     await screen.findByRole("link", { name: "cir_linked" });
     fireEvent.click(screen.getByRole("button", { name: "选择构建" }));
     fireEvent.click(
-      await screen.findByRole("button", { name: component.name }),
+      await screen.findByRole("button", { name: componentLabel(component) }),
     );
     const picker = within(screen.getByRole("region", { name: "选择 CI Run" }));
     await picker.findByRole("button", { name: "选择 cir_first" });
@@ -405,7 +429,7 @@ describe("Ticket build trace", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "选择构建" }));
     fireEvent.click(
-      await screen.findByRole("button", { name: component.name }),
+      await screen.findByRole("button", { name: componentLabel(component) }),
     );
     fireEvent.click(
       await screen.findByRole("button", { name: "选择 cir_first" }),
@@ -451,15 +475,17 @@ describe("Ticket build trace", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "选择构建" }));
     fireEvent.click(
-      await screen.findByRole("button", { name: component.name }),
+      await screen.findByRole("button", { name: componentLabel(component) }),
     );
     fireEvent.click(
       await screen.findByRole("button", { name: "选择 cir_first" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "返回" }));
     await screen.findByText("原组件当前不可读取，请重新选择。");
-    await screen.findByRole("button", { name: remaining.name });
-    expect(screen.queryByRole("button", { name: component.name })).toBeNull();
+    await screen.findByRole("button", { name: componentLabel(remaining) });
+    expect(
+      screen.queryByRole("button", { name: componentLabel(component) }),
+    ).toBeNull();
     expect(screen.queryByRole("region", { name: "选择 CI Run" })).toBeNull();
     expect(screen.getByRole("link", { name: run.id })).toBeTruthy();
     expect(directory).toHaveBeenCalledTimes(2);
@@ -492,7 +518,7 @@ describe("Ticket build trace", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "选择构建" }));
     fireEvent.click(
-      await screen.findByRole("button", { name: component.name }),
+      await screen.findByRole("button", { name: componentLabel(component) }),
     );
     fireEvent.click(
       await screen.findByRole("button", { name: "选择 cir_first" }),
@@ -531,7 +557,11 @@ describe("Ticket build trace", () => {
     );
     const select = async (id: string) => {
       await screen.findByRole("link", { name: id });
-      fireEvent.click(screen.getByRole("button", { name: "解除关联" }));
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: `解除关联 ${id} · Synthetic service · cmp_service`,
+        }),
+      );
       expect(screen.getByText(`确认解除 ${id}`)).toBeTruthy();
     };
     await select(run.id);
@@ -565,7 +595,8 @@ describe("Ticket build trace", () => {
   });
 
   it("retries an uncertain unlink after a failed page read with the same operation and exact link", async () => {
-    vi.spyOn(ciRunTraceClient, "ticketRuns")
+    const load = vi
+      .spyOn(ciRunTraceClient, "ticketRuns")
       .mockResolvedValueOnce({ ...page([run]), nextCursor: "next" })
       .mockRejectedValueOnce(
         new AuthRequestError("关联构建暂时不可用", { status: 503 }),
@@ -573,7 +604,9 @@ describe("Ticket build trace", () => {
       .mockResolvedValueOnce(
         page([{ ...run, id: "cir_second", linkID: "lnk_second" }]),
       )
-      .mockResolvedValue(page([]));
+      .mockImplementation(async (_workspace, _ticket, after) =>
+        page(after ? [] : [{ ...run, id: "cir_kept", linkID: "lnk_kept" }]),
+      );
     const write = vi
       .spyOn(ciRunTraceClient, "write")
       .mockRejectedValueOnce(new TypeError("unknown result"))
@@ -586,9 +619,12 @@ describe("Ticket build trace", () => {
         onUnavailable={vi.fn()}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^解除关联 cir_first / }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
-    const retryName = "重试原操作 · 解除构建关联 · cir_first";
+    const retryName =
+      "重试原操作 · 解除构建关联 · cir_first · 工单 tkt_first · 关联 lnk_first";
     await screen.findByRole("button", { name: retryName });
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     await screen.findByText("关联构建暂时不可用");
@@ -607,7 +643,9 @@ describe("Ticket build trace", () => {
       expect.any(String),
     ]);
     expect(retry!.slice(0, 4)).toEqual(first!.slice(0, 4));
-    expect(await screen.findByText("该工单暂无可读的构建关联。")).toBeTruthy();
+    await screen.findByRole("link", { name: "cir_kept" });
+    expect(load.mock.calls.at(-1)![2]).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "上一页" })).toBeNull();
     expect(screen.queryByRole("button", { name: retryName })).toBeNull();
   });
 
@@ -646,7 +684,9 @@ describe("Ticket build trace", () => {
         onUnavailable={unavailable}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^解除关联 cir_first / }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
     await screen.findByText("结果尚未确认，可重试原操作。");
     const failNextPage = async () => {
@@ -659,7 +699,9 @@ describe("Ticket build trace", () => {
     fireEvent.click(screen.getByRole("button", { name: "返回本层首页" }));
     await screen.findByRole("link", { name: run.id });
     expect(screen.queryByRole("button", { name: "选择构建" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "解除关联" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^解除关联 cir_first / }),
+    ).toBeNull();
     await failNextPage();
     fireEvent.click(screen.getByRole("button", { name: "重试本页关联构建" }));
     await screen.findByRole("link", { name: "cir_second" });
@@ -806,7 +848,9 @@ describe("Ticket build trace", () => {
         onUnavailable={unavailable}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "解除关联" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^解除关联 cir_first / }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "确认解除构建" }));
     await screen.findByText("结果尚未确认，可重试原操作。");
     fireEvent.click(screen.getByRole("button", { name: "构建关联历史" }));

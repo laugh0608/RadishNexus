@@ -5,6 +5,7 @@ import { ChannelRequestError, newClientOperationID } from "../channel/api";
 type Boundary = {
   onSessionExpired: () => void;
   onUnavailable?: () => void;
+  onWriteDenied?: () => void;
 };
 
 export function requestStatus(error: unknown) {
@@ -23,6 +24,7 @@ type Operation = {
 export function useExecutionWrite({
   onSessionExpired,
   onUnavailable,
+  onWriteDenied,
 }: Boundary) {
   const [pending, setPending] = useState<Operation | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,7 +39,7 @@ export function useExecutionWrite({
     setPending(null);
     setNotice(null);
   }, []);
-  async function apply(op: Operation) {
+  async function apply(op: Operation, retrying = false) {
     if (active.current) return;
     const controller = new AbortController();
     active.current = controller;
@@ -59,6 +61,15 @@ export function useExecutionWrite({
         if (status === 401) onSessionExpired();
         setNotice("当前对象或会话已不可访问。");
         setRevision((value) => value + 1);
+      } else if (status === 403 && onWriteDenied) {
+        if (error instanceof AuthRequestError && error.code === "csrf_failed") {
+          // Refusing a retry does not resolve a previously lost receipt.
+          if (!retrying) setPending(null);
+          setNotice("安全校验失败，请核对登录状态后重试。");
+        } else {
+          setPending(null);
+          onWriteDenied();
+        }
       } else if (status !== undefined && status >= 400 && status < 500) {
         setPending(null);
         setNotice("操作未应用，请刷新并核对当前权限或关系。");
@@ -94,7 +105,7 @@ export function useExecutionWrite({
     start,
     clear,
     retry: () => {
-      if (pending) void apply(pending);
+      if (pending) void apply(pending, true);
     },
   };
 }

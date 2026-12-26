@@ -1,8 +1,12 @@
+import { useTicketRelationAccess } from "./useTicketRelationActions";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { useExecutionWrite, requestStatus } from "./execution-write";
+import { type ExecutionWrite, requestStatus } from "./execution-write";
 import { OperationStatus } from "./ExecutionPanels";
 import { usePage } from "../workspace/configuration-hooks";
-import { deliveryConfigurationClient } from "../workspace/delivery-configuration-api";
+import {
+  componentLabel,
+  deliveryConfigurationClient,
+} from "../workspace/delivery-configuration-api";
 import {
   buildStatusLabels,
   ciRunTraceClient,
@@ -17,14 +21,41 @@ type Scope = {
   onSessionExpired: () => void;
 };
 
-export function TicketCIRuns({
+type TicketBuildProps = Scope & {
+  ticketTitle: string;
+  projectID: string;
+  write: ExecutionWrite;
+  onReadOnly: (recheck: boolean) => void;
+  onUnavailable: () => void;
+};
+
+export function TicketCIRuns(props: TicketBuildProps) {
+  const [history, setHistory] = useState(false);
+  // Reset the current list to its first page even when a previous panel sent
+  // the command. Keep the user's choice to show history across the refresh.
+  return (
+    <TicketBuildPanel
+      key={props.write.revision}
+      {...props}
+      history={history}
+      toggleHistory={() => setHistory((open) => !open)}
+    />
+  );
+}
+
+function TicketBuildPanel({
+  ticketTitle,
+  projectID,
+  history,
+  toggleHistory,
+  onReadOnly,
   workspace,
   ticket,
+  write,
   onSessionExpired,
   onUnavailable,
-}: Scope & { onUnavailable: () => void }) {
+}: TicketBuildProps & { history: boolean; toggleHistory: () => void }) {
   const [picking, setPicking] = useState(false);
-  const [history, setHistory] = useState(false);
   const [returnRevision, setReturnRevision] = useState(0);
   const [review, setReview] = useState<{
     build: BuildCandidate;
@@ -34,17 +65,15 @@ export function TicketCIRuns({
     setPicking(false);
     setReview(null);
   }, []);
-  const write = useExecutionWrite({ onSessionExpired });
+  const checkAccess = useTicketRelationAccess(onReadOnly);
   const clear = write.clear;
   const ticketUnavailable = useCallback(() => {
     closePicker();
     clear();
     onUnavailable();
   }, [closePicker, clear, onUnavailable]);
-  const revision = write.revision;
   const load = useCallback(
     async (after: string | undefined, signal: AbortSignal) => {
-      void revision;
       try {
         const page = await ciRunTraceClient.ticketRuns(
           workspace,
@@ -52,9 +81,9 @@ export function TicketCIRuns({
           after,
           signal,
         );
-        if (!signal.aborted && !page.canLink) {
-          closePicker();
-          clear();
+        if (!signal.aborted) {
+          checkAccess(page.canLink);
+          if (!page.canLink) closePicker();
         }
         return page;
       } catch (error) {
@@ -66,7 +95,7 @@ export function TicketCIRuns({
         throw error;
       }
     },
-    [workspace, ticket, closePicker, clear, ticketUnavailable, revision],
+    [workspace, ticket, closePicker, checkAccess, ticketUnavailable],
   );
   const runs = usePage<
     TicketRun,
@@ -91,17 +120,9 @@ export function TicketCIRuns({
       : { run: review.build.id };
     closePicker();
     write.start(
-      `${review.link ? "解除构建关联" : "关联构建"} · ${review.build.id}`,
-      async (operation, signal) => {
-        await ciRunTraceClient.write(
-          workspace,
-          ticket,
-          change,
-          operation,
-          signal,
-        );
-        if (!signal.aborted) runs.refresh();
-      },
+      `${review.link ? "解除构建关联" : "关联构建"} · ${review.build.id} · 工单 ${ticket}${review.link ? ` · 关联 ${review.link}` : ""}`,
+      (operation, signal) =>
+        ciRunTraceClient.write(workspace, ticket, change, operation, signal),
     );
   };
   const canEdit = runs.page?.canLink && !write.pending;
@@ -127,6 +148,7 @@ export function TicketCIRuns({
             {canEdit && run.canUnlink && (
               <button
                 type="button"
+                aria-label={`解除关联 ${run.id} · ${run.component.name} · ${run.component.id}`}
                 onClick={() => {
                   setPicking(false);
                   setReview({ build: run, link: run.linkID });
@@ -163,7 +185,15 @@ export function TicketCIRuns({
           <p>
             {review.link ? "确认解除" : "确认关联"} {review.build.id}
           </p>
+          <p>
+            工单「{ticketTitle}」 · {ticket} · 项目 {projectID}
+          </p>
           <BuildDetails build={review.build} />
+          {review.link && (
+            <p>
+              关联 ID <code>{review.link}</code>
+            </p>
+          )}
           <button type="button" onClick={save}>
             {review.link ? "确认解除构建" : "确认关联构建"}
           </button>
@@ -172,19 +202,14 @@ export function TicketCIRuns({
           </button>
         </section>
       )}
-      {canEdit || runs.page?.canLink ? <OperationStatus write={write} /> : null}
+      {runs.page?.canLink ? <OperationStatus write={write} /> : null}
       {runs.page && (
-        <button
-          type="button"
-          aria-expanded={history}
-          onClick={() => setHistory((open) => !open)}
-        >
+        <button type="button" aria-expanded={history} onClick={toggleHistory}>
           构建关联历史
         </button>
       )}
       {runs.page && history && (
         <BuildHistory
-          key={revision}
           workspace={workspace}
           ticket={ticket}
           onSessionExpired={onSessionExpired}
@@ -254,10 +279,10 @@ function BuildPicker({
             type="button"
             onClick={() => {
               setComponentUnavailable(false);
-              setComponent({ id: entry.id, label: entry.name });
+              setComponent({ id: entry.id, label: componentLabel(entry) });
             }}
           >
-            {entry.name}
+            {componentLabel(entry)}
           </button>
         )}
       />
@@ -363,7 +388,7 @@ function BuildDetails({
 }) {
   return (
     <p>
-      {showComponent && `${build.component.name} · `}
+      {showComponent && `${build.component.name} · ${build.component.id} · `}
       {buildStatusLabels[build.status]} ·{" "}
       <time dateTime={build.completedAt}>
         {new Date(build.completedAt).toLocaleString()}

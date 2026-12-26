@@ -94,7 +94,7 @@ function TicketComponents(props: ReturnType<typeof context>) {
     props.onUnavailable,
     props.onChanged,
   );
-  return <TicketPanel {...props} action={action} />;
+  return <TicketPanel {...props} action={action} onReadOnly={action.clear} />;
 }
 afterEach(() => vi.restoreAllMocks());
 it("uses stable Component links, excludes retired choices and retries the exact link across a failed read", async () => {

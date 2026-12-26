@@ -1512,7 +1512,7 @@ code {
   overflow-wrap: anywhere;
 }
 
-.ticket-build-panel li {
+.ticket-build-panel {
   overflow-wrap: anywhere;
 }
 

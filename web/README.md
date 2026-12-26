@@ -274,7 +274,7 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 ### 工单与构建的可追溯关联
 
-工单详情从 Component 选择具体 Jenkins 终态构建，支持明确关联、解除及分页查看历史。在“关联构建”里翻页会取消待确认的选择。要解除关联，须在当前页选中构建并点击“确认解除构建”。若已提交而未收到回执，重试按钮显示原动作和完整 CI Run ID。翻页后仍可核对目标，再显式重试。读取工单或其构建关联历史时若失去工单读权，页面会清除工单详情及历史，关闭重试入口。[ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md) · [构建解除确认验收](../docs/status/reviews/2026-12-06-ticket-build-unlink-page-change.md) · [构建重试目标验收](../docs/status/reviews/2026-12-06-ticket-build-retry-target.md)
+工单页按组件名称、key 选终态构建。关联与解除均核对工单、项目、组件和 CI Run ID、终态与时间，解除另核对关联 ID。翻页取消未提交的选择。回执未知时保留原请求，切回或暂时失败后重新核权，只能手动重试。重试遇 CSRF 拒绝仍可核对原请求。项目降权时关闭写入口，工单不可读时清空详情。[双角色验收](../docs/status/reviews/2026-12-26-ticket-ci-runs.md) · [ADR-0056](../docs/adr/0056-ticket-ci-run-traceability.md) · [构建解除确认验收](../docs/status/reviews/2026-12-06-ticket-build-unlink-page-change.md) · [构建重试目标验收](../docs/status/reviews/2026-12-06-ticket-build-retry-target.md)
 
 “关联构建”主列表可按原游标重试失败页，后续页也可返回首页。涉及组件和 Activity 保持各自位置。读取失败期间收起写入口。列表读回且当前 Project 仍有写权时，可按原关联 ID 和操作 ID 显式重试已发送的解除。 [工单关联构建验收](../docs/status/reviews/2026-12-09-ticket-builds-page-retry.md)
 
@@ -282,7 +282,7 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 从“确认关联构建”返回时，重新读取已选组件的候选构建原页和工单当前关联页。候选读取失败可重试同一页。仅失去 Project 写权时关闭选择器和确认，同时保留可读关联。原组件不可读时可从重新读取的目录选其他组件。准备改选后仍需确认具体构建。 [构建确认返回验收](../docs/status/reviews/2026-12-09-ticket-build-confirmation-return.md)
 
-在 CI Run 的“关联工单”中，标题打开工单详情，旁边的“项目 … 的工单”显示所属项目 ID，打开该项目的工单列表。不同项目的同名工单可按此标识区分。CI Run 页也提供已有 staging 部署记录的链接。[跨项目导航验收](../docs/status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
+CI Run 页只读反查关联工单。用工单 ID 区分同题事项，标题链接回详情，项目 ID 链接回所属项目工单列表。[跨项目导航验收](../docs/status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
 
 工单的“构建关联历史”可重试当前失败页或返回首页。关联构建、涉及组件和 Activity 保持各自位置。历史在每条动作下方显示完整关联 ID，可跨页核对同一关系的建立和解除，并用新关联 ID 区分重新关联。仅失去 Project 写权时仍可查阅历史，失去工单读权时清除详情与列表。 [关联历史原页重试验收](../docs/status/reviews/2026-12-09-ticket-build-history-page-retry.md) · [关联历史跨页核对验收](../docs/status/reviews/2026-12-06-ticket-build-link-history.md)
 

@@ -43,9 +43,9 @@ export function CIRunTracePanels({
             <>
               <a
                 href={collaborationPagePath(workspace, "ticket", ticket.id)!}
-                aria-label={`${ticket.title}（项目 ${ticket.projectID}）`}
+                aria-label={`${ticket.title} · ${ticket.id}（项目 ${ticket.projectID}）`}
               >
-                {ticket.title}
+                {ticket.title} · <code>{ticket.id}</code>
               </a>{" "}
               · {ticketStatusLabels[ticket.status]} ·{" "}
               <a href={projectTicketsPath(workspace, ticket.projectID)}>

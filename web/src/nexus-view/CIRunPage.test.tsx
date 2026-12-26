@@ -130,6 +130,7 @@ describe("CI Run reverse trace", () => {
   }
   it("keeps same-title tickets paired with their projects and updates both links on page retry", async () => {
     const offline = new AuthRequestError("暂时不可用", { status: 503 });
+    const matches = [restricted, ticket, { ...ticket, id: "tkt_second" }];
     const first = {
       items: [{ ...ticket, id: "tkt_first", title: "首页工单" }],
       nextCursor: "tickets-next",
@@ -137,7 +138,7 @@ describe("CI Run reverse trace", () => {
     const tickets = vi
       .spyOn(ciRunTraceClient, "runTickets")
       .mockResolvedValueOnce(first)
-      .mockResolvedValueOnce({ items: [restricted, ticket], nextCursor: null })
+      .mockResolvedValueOnce({ items: matches, nextCursor: null })
       .mockResolvedValueOnce(first)
       .mockRejectedValueOnce(offline)
       .mockResolvedValueOnce({ items: [ticket], nextCursor: null });
@@ -164,13 +165,15 @@ describe("CI Run reverse trace", () => {
     );
     fireEvent.click(await work.findByRole("button", { name: "下一页" }));
     const rows = await work.findAllByRole("listitem");
-    expect(rows).toHaveLength(2);
-    for (const [index, item] of [restricted, ticket].entries()) {
+    expect(rows).toHaveLength(matches.length);
+    for (const [index, item] of matches.entries()) {
       const row = within(rows[index]!);
-      const title = row.getByRole("link", {
-        name: `${item.title}（项目 ${item.projectID}）`,
+      const title = work.getByRole("link", {
+        name: `${item.title} · ${item.id}（项目 ${item.projectID}）`,
       });
-      expect(title.textContent).toBe(item.title);
+      expect(rows[index]!.contains(title)).toBe(true);
+      expect(title.textContent).toBe(`${item.title} · ${item.id}`);
+      expect(row.queryByRole("button")).toBeNull();
       expect(title.getAttribute("href")).toBe(
         `/workspaces/wrk_main/tickets/${item.id}`,
       );
@@ -185,7 +188,7 @@ describe("CI Run reverse trace", () => {
       await staged.findByRole("button", { name: "重试本页部署" }),
     );
     await staged.findByRole("link", { name: deployment.environment.name });
-    expect(work.getAllByRole("listitem")).toHaveLength(2);
+    expect(work.getAllByRole("listitem")).toHaveLength(matches.length);
     fireEvent.click(work.getByRole("button", { name: "上一页" }));
     fireEvent.click(await work.findByRole("button", { name: "下一页" }));
     const retry = await work.findByRole("button", { name: "重试本页关联工单" });
@@ -213,6 +216,50 @@ describe("CI Run reverse trace", () => {
       "deployments-next",
       "deployments-next",
     ]);
+  });
+
+  it("keeps only readable tickets after refocus even if an earlier page arrives late", async () => {
+    type TicketPage = Awaited<ReturnType<typeof ciRunTraceClient.runTickets>>;
+    let finish!: (page: TicketPage) => void;
+    const pending = new Promise<TicketPage>((resolve) => {
+      finish = resolve;
+    });
+    const tickets = vi
+      .spyOn(ciRunTraceClient, "runTickets")
+      .mockResolvedValueOnce({ items: [restricted], nextCursor: "next" })
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({ items: [ticket], nextCursor: null });
+    vi.spyOn(ciRunTraceClient, "deployments").mockResolvedValue({
+      items: [],
+      nextCursor: null,
+    });
+    open();
+    const trace = () =>
+      within(screen.getByRole("region", { name: "关联工单" }));
+    await screen.findByRole("link", {
+      name: `${restricted.title} · ${restricted.id}（项目 ${restricted.projectID}）`,
+    });
+    fireEvent.click(trace().getByRole("button", { name: "下一页" }));
+    await waitFor(() => expect(tickets).toHaveBeenCalledTimes(2));
+    const signal = tickets.mock.calls[1]![3];
+    expect(signal.aborted).toBe(false);
+    fireEvent.focus(window);
+    expect(screen.queryByRole("region", { name: "关联工单" })).toBeNull();
+    await screen.findByRole("link", {
+      name: `${ticket.title} · ${ticket.id}（项目 ${ticket.projectID}）`,
+    });
+    expect(signal.aborted).toBe(true);
+    await act(async () => finish({ items: [restricted], nextCursor: null }));
+    expect(
+      trace()
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      "/workspaces/wrk_main/tickets/tkt_public",
+      "/workspaces/wrk_main/projects/prj_public/tickets",
+    ]);
+    expect(document.body.textContent).not.toMatch(/tkt_hidden|prj_private/);
+    expect(trace().queryByRole("button")).toBeNull();
   });
 
   it.each([401, 403, 404])(
@@ -306,7 +353,7 @@ describe("CI Run reverse trace", () => {
       await staged.findByRole("link", { name: deployment.environment.name }),
     ).toBeTruthy();
     await screen.findByRole("link", {
-      name: `${ticket.title}（项目 ${ticket.projectID}）`,
+      name: `${ticket.title} · ${ticket.id}（项目 ${ticket.projectID}）`,
     });
     fireEvent.click(await staged.findByRole("button", { name: "下一页" }));
 
