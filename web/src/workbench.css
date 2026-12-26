@@ -238,6 +238,13 @@
   }
 }
 
+.ticket-project-identity {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
 /* Canonical CI Run reuses Nexus View with the workbench reading rhythm. */
 .ci-run-page .nexus-layout {
   padding: 28px;

@@ -1,5 +1,6 @@
 import { usePage } from "../workspace/configuration-hooks";
 import { PageReadError } from "../workspace/configuration-ui";
+import { readCollaborationPage } from "./collaboration-page-read";
 import { ThreadDelivery } from "./ThreadDelivery";
 import { TicketCIRuns } from "./TicketCIRuns";
 import { TicketClassificationPanel } from "./TicketClassificationPanel";
@@ -23,7 +24,7 @@ import { useTicketStatusActions } from "./TicketStatusActions";
 import { ticketStatusLabels } from "./ticket-status";
 import { TicketComponents } from "./TicketComponents";
 import { componentPagePath } from "./ticket-component-api";
-import { projectTicketsPath } from "../workspace/project-tickets-api";
+import { TicketProjectIdentity } from "./TicketProjectIdentity";
 import { useTicketDocumentCreation } from "../document/useTicketDocumentCreation";
 import { documentPath } from "../document/api";
 import {
@@ -65,7 +66,7 @@ interface CollaborationPageProps {
 type PageState =
   | { status: "loading" }
   | { status: "error"; message: string; accessLost: boolean }
-  | { status: "ready"; view: CollaborationView };
+  | ({ status: "ready" } & Awaited<ReturnType<typeof readCollaborationPage>>);
 
 interface PendingProposal {
   id: string;
@@ -132,52 +133,46 @@ function CollaborationPageContent({
   useEffect(() => {
     const controller = new AbortController();
     activeRead.current = controller;
-    void client
-      .loadView(
-        workspaceID,
-        entityType,
-        entityID,
-        controller.signal,
-        entityType === "ticket" ? "ticket-page" : "summary",
-      )
-      .then(
-        (view) => {
-          if (!controller.signal.aborted) {
-            setState({ status: "ready", view });
-          }
-        },
-        (error: unknown) => {
-          if (controller.signal.aborted) {
-            return;
-          }
-          if (isExpiredSession(error)) {
-            setState({
-              status: "error",
-              message: "登录已失效，请重新登录。",
-              accessLost: true,
-            });
-            expireSession();
-            return;
-          }
-          const status =
-            error instanceof CollaborationRequestError
-              ? error.status
-              : undefined;
-          setState({
-            status: "error",
-            message: collaborationError(error),
-            accessLost: status === 403 || status === 404,
-          });
-        },
-      );
+    void readCollaborationPage(
+      client,
+      workspaceID,
+      entityType,
+      entityID,
+      controller.signal,
+    ).then(
+      (page) => {
+        if (!controller.signal.aborted) {
+          setState({ status: "ready", ...page });
+        }
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (isExpiredSession(error)) {
+          expireSession();
+          return;
+        }
+        const status =
+          error instanceof CollaborationRequestError ? error.status : undefined;
+        setState({
+          status: "error",
+          message: collaborationError(error),
+          accessLost: status === 403 || status === 404,
+        });
+      },
+    );
     return () => controller.abort();
   }, [client, entityID, entityType, expireSession, reloadKey, workspaceID]);
 
-  const relationChanged = useCallback(() => {
+  const clearView = useCallback(() => {
     activeRead.current?.abort();
     setState({ status: "loading" });
-    setReloadKey((k) => k + 1);
   }, []);
+  const relationChanged = useCallback(() => {
+    clearView();
+    setReloadKey((k) => k + 1);
+  }, [clearView]);
   const relationUnavailable = useCallback(() => {
     activeRead.current?.abort();
     setState({
@@ -193,19 +188,20 @@ function CollaborationPageContent({
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) relationChanged();
     };
+    const pageHide = entityType === "ticket" ? clearView : relationChanged;
     window.addEventListener("focus", relationChanged);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("pageshow", restored);
     window.addEventListener("popstate", relationChanged);
-    window.addEventListener("pagehide", relationChanged);
+    window.addEventListener("pagehide", pageHide);
     return () => {
       window.removeEventListener("focus", relationChanged);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("pageshow", restored);
       window.removeEventListener("popstate", relationChanged);
-      window.removeEventListener("pagehide", relationChanged);
+      window.removeEventListener("pagehide", pageHide);
     };
-  }, [relationChanged]);
+  }, [clearView, entityType, relationChanged]);
   const decisionActions = useDecisionActions({
     workspaceID,
     decisionID: entityID,
@@ -469,10 +465,9 @@ function CollaborationPageContent({
           <button
             className="primary-button"
             onClick={() => {
-              setState({ status: "loading" });
               setActionError(null);
               setActionNotice(null);
-              setReloadKey((key) => key + 1);
+              relationChanged();
             }}
             type="button"
           >
@@ -536,22 +531,26 @@ function CollaborationPageContent({
           <strong>{currentStatus(current)}</strong>
         </div>
         <dl className="collaboration-meta">
-          <div>
-            <dt>Project</dt>
-            <dd>
-              <code>{current.project.id}</code>
-              {current.ref.type === "decision" ? (
-                <a href={projectDecisionsPath(workspaceID, current.project.id)}>
-                  查看项目决策
-                </a>
-              ) : null}
-              {entityType === "ticket" ? (
-                <a href={projectTicketsPath(workspaceID, current.project.id)}>
-                  查看项目工单
-                </a>
-              ) : null}
-            </dd>
-          </div>
+          {state.ticketProject ? (
+            <TicketProjectIdentity
+              workspaceID={workspaceID}
+              project={state.ticketProject}
+            />
+          ) : (
+            <div>
+              <dt>Project</dt>
+              <dd>
+                <code>{current.project.id}</code>
+                {current.ref.type === "decision" ? (
+                  <a
+                    href={projectDecisionsPath(workspaceID, current.project.id)}
+                  >
+                    查看项目决策
+                  </a>
+                ) : null}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Created by</dt>
             <dd>

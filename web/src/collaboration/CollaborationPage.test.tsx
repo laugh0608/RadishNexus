@@ -6,7 +6,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockTicketProject, ticket } from "../test/ticket-page";
 import { CollaborationPage } from "./CollaborationPage";
 import { AuthRequestError } from "../auth/api";
 import { documentClient, DocumentError } from "../document/api";
@@ -22,7 +23,6 @@ import {
   type DecisionReviewPage,
   type DecisionCurrent,
   type ThreadCurrent,
-  type TicketCurrent,
 } from "./api";
 
 const now = "2026-09-02T03:04:05Z";
@@ -98,21 +98,7 @@ const decisionView: CollaborationView<DecisionCurrent> = {
   timeline: [],
 };
 
-const ticket: CollaborationView<TicketCurrent> = {
-  current: {
-    ref: { type: "ticket", id: "tkt_one" },
-    project: thread.project,
-    createdBy: thread.createdBy,
-    title: "来源工单",
-    status: "open",
-    statusRevision: 1,
-    createdAt: now,
-    updatedAt: now,
-  },
-  capabilities: { changeStatus: false, createDocument: true },
-  relations: [],
-  timeline: [],
-};
+beforeEach(mockTicketProject);
 
 describe("CollaborationPage", () => {
   it.each([

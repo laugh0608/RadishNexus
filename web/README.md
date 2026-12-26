@@ -70,11 +70,11 @@ npm run dev
 
 ## Project 工单浏览
 
-`workspace/ProjectTicketsPage.tsx` 与 `project-tickets-api.ts` 实现 [ADR-0038](../docs/adr/0038-project-ticket-discovery.md)。选中项目后点「查看项目工单」进入 `/workspaces/{workspace_id}/projects/{project_id}/tickets`。支持直接打开、刷新、登录后恢复和从工单详情回到列表。
+[项目工单列表](../docs/adr/0038-project-ticket-discovery.md)位于 `/workspaces/{workspace_id}/projects/{project_id}/tickets`，支持直达、刷新和登录后恢复。[详情](../docs/status/reviews/2026-12-26-ticket-project-identity.md)按工单的项目 ID 读取配置，显示名称、key、ID 及归档提示。「查看项目工单」返回所属项目首页。pagehide 取消读取并清空，恢复时重新核权。
 
-项目名称、key 和归档状态来自项目配置，与工单按同一请求代次加载。失败、撤权或会话失效清空旧标题与条目，忽略迟到响应。分页游标仅存内存，刷新、焦点或可见性恢复及浏览器后退重读首页。沿用 ADR-0039 四状态，空态不推断隐藏对象。列表不提供状态修改和可变排序。ADR-0047 的状态、负责人和优先级筛选取交集，切换条件回首页，同页刷新保留条件，重新挂载后恢复默认。[桌面、手机及撤权验收](../docs/status/reviews/2026-10-13-project-ticket-discovery.md)
+列表和详情均在工单与项目配置读取成功后展示。失败、撤权或会话失效清空旧内容，忽略迟到响应。列表游标仅存内存，刷新、焦点或可见性恢复及后退重读首页。沿用 ADR-0039 四状态，空态不推断隐藏对象，列表不可改状态或排序。ADR-0047 状态、负责人和优先级筛选取交集，切换条件回首页，同页刷新保留条件，重挂载恢复默认。[桌面、手机及撤权验收](../docs/status/reviews/2026-10-13-project-ticket-discovery.md)
 
-组合筛选后的列表读取失败，可重试本页或返回当前筛选的首页。两项操作都重新读取项目和工单。项目失权时清除标题与工单链接，恢复访问后从当前筛选的首页读取。[分页恢复与来源回查验收](../docs/status/reviews/2026-12-10-project-ticket-page-retry.md)
+列表失败可重试本页或返回筛选首页，均重读项目与工单。恢复读权后从当前筛选首页读取。[分页恢复与来源回查](../docs/status/reviews/2026-12-10-project-ticket-page-retry.md)
 
 项目工单页也可切换到「状态看板」。四列按状态独立翻页，共用负责人、优先级、分类、标签与标题筛选。临时读取失败时可重试该列当前页，后续页也可返回该列首页。恢复只重读这一列，保留其他列的页码和阅读位置。项目失权时清除整张看板。点击标题可进入 Ticket 详情，切换视图或刷新会从首页重新读取，归档项目可浏览历史工单。[看板分页恢复验收](../docs/status/reviews/2026-12-10-ticket-board-column-page-retry.md)
 

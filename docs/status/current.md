@@ -9,15 +9,15 @@ maintenance: living
 - **优先处理正式 Web 入口的越权展示、草稿丢失、重复写入和主流程故障。** 分页专项已收尾。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
 - **沿用「我的工单」承接指派。** 已验[双角色交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)和回执丢失后的交错重试。出现漏接、重复或过期待办时再评审[指派行动项](../topics.md#assignment-attention)。
 - **沿用停止线。** 无新故障证据时暂不扩展提醒、通用 Timeline、完整聊天或生产容量。真人持续使用与独立操作者观察分别判断。
-- **下一步复核工单详情。** 从同标题待办和直达链接进入，核对项目身份、返回项目列表的路径和撤权清理。扩展响应前先评审契约。
+- **下一步只读复核决策详情。** 检查同题决策的项目身份、返回路径和页面恢复时的读权。
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
-| 2026-12-26 | 「我的工单」按 key 区分同名项目的同标题待办 | [待办验收](reviews/2026-12-26-my-ticket-project-key.md) |
-| 2026-12-26 | `c92290f` 决策页显示项目 key，复验筛选、翻页和失权清理 | [决策页验收](reviews/2026-12-26-project-decision-heading.md) |
-| 2026-12-26 | `0e08e3f` 在工作台、配置和工单页按 key 区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [同名项目验收](reviews/2026-12-26-project-discovery-key.md) |
+| 2026-12-26 | `7bf6e3f` 待办区分同名项目。详情显示 key，离开时取消读取 | [待办](reviews/2026-12-26-my-ticket-project-key.md) · [详情](reviews/2026-12-26-ticket-project-identity.md) |
+| 2026-12-26 | `c92290f` 决策列表显示项目 key，验证筛选、分页与失权 | [决策列表](reviews/2026-12-26-project-decision-heading.md) |
+| 2026-12-26 | `0e08e3f` 工作台、配置和工单页区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [验收](reviews/2026-12-26-project-discovery-key.md) |
 | 2026-12-26 | `d1deb45` 验证项目、Initiative、组件跨页发现及失权清理 | [成员入口](reviews/2026-12-26-member-discovery.md) |
 | 2026-12-26 | `beca2ab` 用 032 补齐 Initiative 事件归属。验证双角色读写、冲突重试与空库恢复 | [双角色验收](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
 | 2026-12-20 | 接通 Initiative 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
