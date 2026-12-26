@@ -93,9 +93,6 @@ func initiativeTeam(ctx context.Context, tx pgx.Tx, workspaceID, teamID string) 
 }
 
 func initiativeTransitionAllowed(from, to string) bool {
-	if from == to {
-		return true
-	}
 	switch from {
 	case goldenpath.InitiativeProposed:
 		return to == goldenpath.InitiativePlanned || to == goldenpath.InitiativeActive || to == goldenpath.InitiativeCanceled
@@ -188,19 +185,26 @@ func (s *Store) WriteInitiative(ctx context.Context, c goldenpath.InitiativeComm
 		if c.BaseRevision != before.Revision {
 			return result, &goldenpath.InitiativeRevisionConflict{CurrentRevision: before.Revision}
 		}
-		if !initiativeTransitionAllowed(before.Status, c.Status) {
-			return result, authz.ErrConflict
-		}
-		if c.Kind == "initiative.status" {
+		switch c.Kind {
+		case goldenpath.InitiativeUpdateCommandKind:
+			// Metadata must echo the stored state, including its completion time.
+			if c.Status != before.Status || (c.CompletedAt == nil) != (before.CompletedAt == nil) ||
+				(c.CompletedAt != nil && !c.CompletedAt.Equal(*before.CompletedAt)) {
+				return result, authz.ErrConflict
+			}
+		case goldenpath.InitiativeStatusCommandKind:
+			// Exact retries already returned the original receipt above.
+			if !initiativeTransitionAllowed(before.Status, c.Status) {
+				return result, authz.ErrConflict
+			}
 			c.Title, c.Summary, c.DesiredOutcome, c.OwnerUserID, c.OwnerTeamID, c.Health = before.Title, before.Summary, before.DesiredOutcome, before.OwnerUserID, before.OwnerTeamID, before.Health
-			c.StartAt, c.TargetAt, c.CompletedAt = before.StartAt, before.TargetAt, before.CompletedAt
+			c.StartAt, c.TargetAt = before.StartAt, before.TargetAt
 			if c.Status == goldenpath.InitiativeCompleted {
 				completed := c.OccurredAt
 				c.CompletedAt = &completed
 			}
-			if c.Status != goldenpath.InitiativeCompleted {
-				c.CompletedAt = nil
-			}
+		default:
+			return result, authz.ErrInvalid
 		}
 		if c.OwnerUserID != "" {
 			if err = activeInitiativeOwner(ctx, tx, c.Principal.WorkspaceID, c.OwnerUserID); err != nil {
@@ -234,7 +238,16 @@ func (s *Store) WriteInitiative(ctx context.Context, c goldenpath.InitiativeComm
 			return result, fmt.Errorf("encode Initiative audit: %w", err)
 		}
 	}
-	if err = insertEvent(ctx, tx, eventRecord{ID: c.EventID, Type: initiativeEventType(c.Kind, before.Status, result.Initiative.Status), WorkspaceID: c.Principal.WorkspaceID, ActorKind: "user", ActorID: c.Principal.ID, SourceKind: c.SourceKind, SourceID: c.SourceID, PrimaryType: "initiative", PrimaryID: c.InitiativeID, CorrelationID: c.CorrelationID, CausationID: c.CausationID, OccurredAt: c.OccurredAt, Payload: map[string]any{"status": result.Initiative.Status, "health": result.Initiative.Health, "revision": result.Initiative.Revision, "from_status": before.Status, "to_status": result.Initiative.Status}}); err != nil {
+	if err = insertEvent(ctx, tx, eventRecord{
+		ID: c.EventID, Type: initiativeEventType(c.Kind), WorkspaceID: c.Principal.WorkspaceID,
+		ActorKind: "user", ActorID: c.Principal.ID, SourceKind: c.SourceKind, SourceID: c.SourceID,
+		PrimaryType: "initiative", PrimaryID: c.InitiativeID, CorrelationID: c.CorrelationID,
+		CausationID: c.CausationID, OccurredAt: c.OccurredAt,
+		Payload: map[string]any{
+			"status": result.Initiative.Status, "health": result.Initiative.Health, "revision": result.Initiative.Revision,
+			"from_status": before.Status, "to_status": result.Initiative.Status,
+		},
+	}); err != nil {
 		return result, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO radishnexus.initiative_audit(id,workspace_id,actor_id,initiative_id,command_kind,before_state,after_state,request_id,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, c.AuditID, c.Principal.WorkspaceID, c.Principal.ID, c.InitiativeID, c.Kind, beforeJSON, after, c.CorrelationID, c.OccurredAt); err != nil {
@@ -250,11 +263,11 @@ func (s *Store) WriteInitiative(ctx context.Context, c goldenpath.InitiativeComm
 	return result, nil
 }
 
-func initiativeEventType(kind, from, to string) string {
-	if kind == "initiative.create" {
+func initiativeEventType(kind string) string {
+	if kind == goldenpath.InitiativeCreateCommandKind {
 		return "initiative.created"
 	}
-	if kind == "initiative.status" || from != to {
+	if kind == goldenpath.InitiativeStatusCommandKind {
 		return "initiative.status-changed"
 	}
 	return "initiative.updated"

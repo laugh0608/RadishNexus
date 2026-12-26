@@ -1,6 +1,10 @@
+---
+maintenance: living
+---
+
 # 能力专题地图
 
-日期：2026-11-01；检查点导航更新：2026-11-10。用途：将长期产品目标、六条能力主线、已有子专题与任务 / 验收来源连接起来。读者为项目所有者、实现者和验证者；本页不修改领域、权限、公共协议或已接受 ADR，不复制完成状态。
+日期：2026-11-01；检查点导航更新：2026-12-26。用途：将长期产品目标、六条能力主线、已有子专题与任务 / 验收来源连接起来。读者为项目所有者、实现者和验证者；本页不修改领域、权限、公共协议或已接受 ADR，不复制完成状态。
 
 [产品定义](product-definition.md)与[路线图](roadmap.md)构成整体规划；本页按能力组织大专题，原 ADR、架构文档和使用 / 运维手册承载具体子专题。M0–M7 是阶段范围与退出条件；纵向切片可以穿过多个阶段，但不因此宣布整个阶段完成。现有目录与编号继续使用，不另建一套 feature 目录或任务卡库。
 
@@ -56,11 +60,12 @@
 
 ## 工单与研发上下文
 
-目标：让执行责任、状态及来源可从正式入口发现与追溯。拥有 Ticket 执行管理及研发对象的稳定关联、EntityLink / Activity / Nexus View；Repository、Component、Environment、CI Run 和 Deployment 保持各自语义。
+目标：让执行责任、状态及来源可从正式入口发现与追溯。拥有 Ticket 执行管理及研发对象的稳定关联、EntityLink / Activity / Nexus View；Initiative、Repository、Component、Environment、CI Run 和 Deployment 保持各自语义。
 
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
 | [Activity 与入向关系：ADR-0022](adr/0022-transactional-activity-and-incoming-relations.md) | M0.5 横切；[正常命令与双向发现证据](status/reviews/2026-09-10-activity-relations.md) | 全部对象、身份 |
+| [Initiative：ADR-0066](adr/0066-initiative-minimum-metadata-and-discovery.md) | M1 工作区目标、责任归属与独立状态命令。[双角色发现与恢复验收](status/reviews/2026-12-26-initiative-https.md) | Workspace 资格、Team 目录、Activity 和整库恢复 |
 | [Repository / Component：ADR-0033](adr/0033-repository-mapping-and-component-relations.md)、[Ticket / Component：ADR-0034](adr/0034-ticket-component-relations.md) | M4。两类关系可双向分页，失败后按原游标复查当前可读关系，已提交的写操作按当前写权重试原请求。[目录、组件与代码库导航](status/reviews/2026-11-29-repository-navigation.md) · [双向恢复验收](status/reviews/2026-12-09-daily-closeout.md#提交回顾) | 交付集成 |
 | [工单发现：ADR-0038](adr/0038-project-ticket-discovery.md)、[状态流转：ADR-0039](adr/0039-ticket-status-transitions.md) | 原只读 / 写入切片。项目列表在保留筛选时可重试失败页或返回首页。[分页恢复](status/reviews/2026-12-10-project-ticket-page-retry.md) · [状态验收](status/reviews/2026-10-13-ticket-status-transitions.md) | Project 导航、Decision |
 | [Workspace 我的工单：ADR-0052](adr/0052-workspace-my-tickets.md) | 列出本人负责、项目活跃且仍可读的待处理工单。改派或结单后重读，原待办退出列表。可重试失败页或返回首页。[分页恢复与撤权验收](status/reviews/2026-12-10-my-tickets-page-retry.md) · [双角色交接与降权](status/reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接) | 工作台、Project 权限 |

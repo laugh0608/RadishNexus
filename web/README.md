@@ -2,7 +2,7 @@
 
 工作台的「我的工单」列出当前 Workspace 内本人负责、项目活跃且可读的 `open` 和 `in-progress` 工单。可重试失败页或从后续页返回首页。开始处理后工单仍在列表，改派给其他人或结单后重读会将其移出。降为只读且仍是负责人时，成员可回查工单，详情标明「当前不可执行」。[ADR-0052](../docs/adr/0052-workspace-my-tickets.md) · [分页恢复验收](../docs/status/reviews/2026-12-10-my-tickets-page-retry.md) · [双角色交接](../docs/status/reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
 
-`web/` 是 RadishNexus 第一正式产品形态的 React + TypeScript 入口。当前根路径已经建立最小 authenticated Web Shell，消费正式 login / session / logout transport，允许从当前 Session context 选择 Workspace、分页浏览可读 Project 并打开可读 Channel；Deployment、CI Run、Thread、Decision 与 Ticket 的已知 ID 工具保留在次级入口。Deployment / CI Run 页面安全读取 Nexus View，成功 CI Run 可显式记录外部 staging 部署结果；Ticket 可创建 Markdown Document、人工关联软件组件，并通过稳定组件详情反查可读事项；首页还提供 Repository 映射及组件关联。Project 提供工单、决策与文档列表，Document 页面提供编辑与历史恢复；Channel 页面通过类型化 adapter 分页读取 Message、幂等发送并从 Message 发起 Thread；Thread → Proposed Decision → 人工 Accepted Decision → Ticket 继续使用权限过滤后的 canonical Nexus View 和幂等短请求。Workspace owner 可从首页打开责任 Team 目录，active Workspace 成员可从 `/workspaces/{workspace_id}/initiatives` 发现 Initiative 并打开只读详情，owner 的创建、元数据编辑和独立状态流转沿 ADR-0066 复核。原 Decision、CI Run 与 Deployment 代表原型移动到显式 `/prototype/nexus-view`，不参与真实失败 fallback。
+React + TypeScript 是首个正式客户端。从工作台选择 Workspace，可发现项目、频道和阶段目标。active 成员从 `/workspaces/{workspace_id}/initiatives` 打开只读详情，Workspace owner 还可管理目标、查阅责任 Team 目录。项目内可查工单、决策和文档。消息可发起讨论，提案经人工接受后可建单。工单可关联组件或创建文档，组件可回查代码库与构建，成功构建可显式登记外部 staging 部署结果。静态原型仅在 `/prototype/nexus-view` 展示。
 
 ## 本地运行
 
@@ -24,13 +24,11 @@ npm run dev
 
 工作台通过会话和工作区检查后，按路由加载频道详情、协作详情（讨论、决策、工单）和文档详情。详情模块加载或渲染失败时，工作台保留导航并显示「重新加载页面」。该入口重新加载当前地址并再次检查会话和工作区。[详情加载验收](../docs/status/reviews/2026-12-10-project-ticket-page-retry.md#vite-构建与详情加载)
 
-需要人工复核完整 browser → HTTPS → Session → PostgreSQL 链路时，从仓库根显式运行：
+复核浏览器、HTTPS、Session 和 PostgreSQL 链路时，从仓库根运行 `./scripts/run-authenticated-web-browser-fixture.sh`。
 
-```bash
-./scripts/run-authenticated-web-browser-fixture.sh
-```
+该入口构建 Web，启动一次性 PostgreSQL、Go upstream 和 Caddy HTTPS 反向代理。Caddy 在容器 tmpfs 中生成配置与证书，脚本仅输出 origin 和 state、stop、公开 CA 证书的路径。临时 state 文件包含合成账号和入口信息，仅供本轮本地验证读取，不要输出或归档其内容。脚本不拉取缺失镜像。浏览器连接前精确核对并临时信任本次证书，结束时创建 stop 文件，等待容器和临时状态清理。若曾手动导入 CA，仍须按本次完整指纹移除。
 
-该入口会先构建 Web，再启动一次性 PostgreSQL 容器、fixture upstream 与固定 Caddy HTTPS reverse proxy，并输出 origin、当前 Caddy CA、contributor / decider 两个测试账号、canonical Deployment / Channel / Thread path 与 stop 文件。它不会拉取缺失镜像，也不是产品默认账号或常驻开发服务；浏览器必须在连接前精确核对并临时信任本次 CA，不应绕过证书告警。复核结束后创建输出的 stop 文件，fixture 会退出并清理容器、volume 与临时状态；临时导入钥匙串的 CA 仍须由操作者按本次完整指纹删除。
+验证 Initiative 时设置 `RADISHNEXUS_BROWSER_INITIATIVE=1`。主工作区的 contributor 为 Workspace owner，decider 为普通 active 成员。用两个隔离会话从工作台分别打开 Initiative，按[双角色验证记录](../docs/status/reviews/2026-12-26-initiative-https.md)复验。该开关不启用 checkout 场景。
 
 ## 当前边界
 
@@ -41,7 +39,8 @@ npm run dev
 - `/account` 展示服务端返回的登录方式，提供 owner 创建邀请与当前用户接受邀请；未登录用户可在首页兑换邀请并创建本地账户。邀请码不写入 URL 或 Web Storage，不自动授予 Project 角色或受限 Channel 成员资格。Radish 登录按 capability 隐藏，真实 provider 当前未装配；精确身份合同见 [ADR-0023](../docs/adr/0023-local-account-and-radish-oidc-login.md)。
 - Workspace 选择来自 Session context，但不写入 Session 或授予权限；canonical 业务请求仍按路径 Workspace 重新验证 current membership。
 - 首页可浏览 Project 和 Channel。两个列表均可重试失败页，后续页也可返回各自的首页。频道列表恢复期间保留选中的项目，项目失权时清除选择并重读可读项目目录。进入 Project 后可查找工单、按状态筛选决策或翻阅文档列表，进入频道后可分页浏览可读讨论。已有 staging 部署可从环境历史或相应 CI Run 打开。次级 ID 工具支持 `dpl_`、`cir_`、`chn_`、`thr_`、`dec_` 和 `tkt_`。[项目与频道分页恢复验收](../docs/status/reviews/2026-12-10-workspace-discovery-page-retry.md)
-- Initiative 列表沿 Workspace active membership 读取并支持分页失败重试，详情在 `401` 时回到认证流程，在 `404` 时清除当前对象。owner 创建、元数据编辑和状态流转均使用同源 Session、CSRF、Origin、`client_operation_id` 与 revision，服务端重新核对 owner 权限。首片没有关系写入、提醒、通用 Timeline 或评论附件，`.nexus` 便携上下文包仍是 Project-scoped 并明确排除 Initiative，正式 HTTPS fixture 双角色验证待补。[ADR-0066](../docs/adr/0066-initiative-minimum-metadata-and-discovery.md) · [Initiative 首片实施与验证](../docs/status/reviews/2026-12-20-initiative-first-slice.md)
+- Initiative 支持列表分页和失败页重试。owner 可按名称和 ID 选择负责人及责任团队，只有展开时才加载对应目录。创建确认后若目标不在当前页，可直接打开详情。只读成员看到责任归属 ID。
+- Initiative 写入使用同源 Session、CSRF、Origin 和 `client_operation_id`。元数据编辑与状态流转各自核对版本。结果未知时只允许重试原请求，冲突后重读并核对草稿，401 清理会话，详情 404 清除对象。首片不含关系写入、提醒、Timeline 和 Project 范围的 `.nexus` 导出。[ADR-0066](../docs/adr/0066-initiative-minimum-metadata-and-discovery.md)
 - canonical Deployment 页面只调用同源 `/api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view`，使用 `credentials: same-origin`、`cache: no-store`、显式公开 DTO 和运行时校验；未知形状不会被当成成功页面。
 - canonical Channel 页面用原生 EventSource 调用 ADR-0020 的同源 SSE，并继续用 ADR-0018 的三个短请求读写：先等待 `ready`，再读取 canonical history；history 期间的 `message.created` 先缓冲，完成后按 Message ID 去重合并。发送失败时为未修改正文保留同一 `client_operation_id`，`200` 精确重试不会追加重复 Message。
 - 频道历史中可以从原消息「查看讨论」，刷新或重新进入后按当前权限取回标题和详情链接。未创建和当前不可读显示同一空态。频道回复上的「打开所属讨论」直接进入这条回复所在的 Thread；「查看此回复发起的讨论」按需查找以它为来源的另一个 Thread。浏览器从前进后退缓存恢复频道时会重新读取可见历史。[ADR-0060](../docs/adr/0060-message-started-thread-lookup.md)

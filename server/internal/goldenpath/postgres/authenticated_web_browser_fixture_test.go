@@ -165,6 +165,8 @@ func TestAuthenticatedWebBrowserFixture(t *testing.T) {
 	discoveryHandler := httptransport.NewDiscoveryHandler(authService, goldenpath.NewDiscoveryService(goldenpostgres.New(pool)), sessionPolicy, proxyPolicy)
 	configurationHandler := httptransport.NewConfigurationHandler(authService, goldenpath.NewConfigurationService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}, goldenpath.SystemClock{}), sessionPolicy, proxyPolicy)
 	httptransport.RegisterConfigurationRoutes(mux, discoveryHandler, configurationHandler)
+	initiatives := goldenpath.NewInitiativeService(goldenpostgres.New(pool), goldenpath.CryptoIDGenerator{}, goldenpath.SystemClock{})
+	httptransport.RegisterInitiativeRoutes(mux, httptransport.NewInitiativeHandler(authService, initiatives, sessionPolicy, proxyPolicy))
 	contextStore := goldenpostgres.NewContextStore(pool, func(ctx context.Context, tx pgx.Tx) error {
 		checker, err := db.NewReadinessChecker(tx)
 		if err != nil {
@@ -319,10 +321,13 @@ func seedAuthenticatedWebBrowserData(
 		t.Fatalf("RecordCompletedJenkinsRun() error = %v", err)
 	}
 
-	if os.Getenv("RADISHNEXUS_BROWSER_CHECKOUT") == "1" {
+	checkout := os.Getenv("RADISHNEXUS_BROWSER_CHECKOUT") == "1"
+	if checkout || os.Getenv("RADISHNEXUS_BROWSER_INITIATIVE") == "1" {
 		if _, e := pool.Exec(ctx, `UPDATE radishnexus.workspace_memberships SET role_revision=role_revision+CASE WHEN role<>'owner' THEN 1 ELSE 0 END,role='owner' WHERE workspace_id='wrk_main' AND user_id='usr_contributor'`); e != nil {
 			t.Fatal(e)
 		}
+	}
+	if checkout {
 		cfg := goldenpath.NewConfigurationService(store, goldenpath.CryptoIDGenerator{}, goldenpath.SystemClock{})
 		repo, e := cfg.Configure(ctx, tcInvocation("usr_contributor"), goldenpath.ConfigurationInput{Kind: "repository.create", ScopeID: "wrk_main", ClientOperationID: "browser-checkout", Name: "Synthetic checkout source", Repository: &goldenpath.RepositoryConfigurationInput{RepositoryMetadata: goldenpath.RepositoryMetadata{Provider: "gitea", ProviderOrigin: "https://git.example.test", ExternalID: "browser-123", WebURL: "https://git.example.test/team/source", DefaultBranch: "main"}}})
 		if e != nil {

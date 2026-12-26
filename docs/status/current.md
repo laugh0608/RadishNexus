@@ -1,3 +1,7 @@
+---
+maintenance: living
+---
+
 # RadishNexus 当前状态
 
 ## 接下来的事项
@@ -5,16 +9,17 @@
 - **继续沿正式 Web 入口处理实际阻断。** 优先级仍是越权展示、草稿丢失、重复写入或阻断主流程的真实故障；其余列表体验修正随对应页面改动一起处理。分页恢复专项已收尾，2026-12-20 已用两个独立 Chrome 进程完成 Session 失效状态清理复核。[Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
 - **沿用「我的工单」承接指派。** 合成成员可主动找待办、回查来源并结单，指派回执丢失后的交错重试已通过 PostgreSQL、Web 与双浏览器验证。暂不扩展提醒种类；若出现漏接、重复或过期待办，再按[指派行动项](../topics.md#assignment-attention)评审。[双角色工单交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
 - **保持收敛范围与独立停止线。** 若没有新的故障证据，不横向扩展提醒、通用 Timeline、完整聊天或生产容量；真人持续使用与独立操作者观察仍按原停止线单独判断。
-- **下一步建议先完成 Initiative 首片的正式 HTTPS fixture 双角色验证。** 以 owner 验证创建、元数据编辑和独立状态流转，以 active Workspace member 验证列表与详情只读，再覆盖 Session 失效、CSRF、权限撤销、重复命令和 receipt 读回。验证前不扩展 EntityLink、提醒、通用 Timeline 或其他横向功能。当前实现和边界见 [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) 与 [Initiative 首片实施与验证](reviews/2026-12-20-initiative-first-slice.md)。
+- **下一步按 M1 盘点普通成员的对象发现入口。** 从工作台出发，先核对成员能否不借助维护者提供的 ID 找到可读的 Project、Initiative 和 Component，再按首个可复现的阻断推进。Initiative 已验跨页发现、失去管理权和失去读权，继续遵守[现有停止线](#停止线)。
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
-| 2026-12-20 | 按 ADR-0066 完成 Initiative 首片：active Workspace 成员列表/详情只读，owner 创建、元数据编辑与独立状态命令，revision / receipt / Audit / domain event / Outbox / Activity 投影，PostgreSQL 备份纳入主体与证据表；Web 自动化与 Go 分层测试通过，正式 HTTPS fixture 尚未执行 | [Initiative 首片实施与验证](reviews/2026-12-20-initiative-first-slice.md) |
+| 2026-12-26 | Initiative 在一次性 PostgreSQL 与双角色 HTTPS 环境通过创建、连续流转、跨页发现、冲突和原请求重试。032 补齐事件归属。owner 可按名称选择负责人及团队，成员只读。空库恢复后核对回执与 Activity | [验收记录](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
+| 2026-12-20 | 接通 Initiative 首片的 Workspace 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
 | 2026-12-20 | 按路线图完成 Workspace owner 责任 Team 目录 Web 切片：复用 `/teams` 正式分页契约，提供显式展开、分页、失败重试和 Session 清理；未扩大普通成员权限；本地提交 `cdd4468` | [Workspace owner 责任 Team 目录](reviews/2026-12-20-team-directory.md) |
 | 2026-12-20 | 补齐指派回执交错重试、Session 失效清理和已知 403 / 409 拒绝后的权限重读；随后修复 Channel Thread 取消与未知结果读回、Document CSRF 误判和 staging CSRF 表单丢失（双 Chrome 进程 HTTPS 复核通过；真人持续使用未验；后续路线图批次见日终收口记录） | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
-| 2026-12-20 | 完成当日批次回顾，复核代码、ADR、当前状态、专项记录和架构图，明确下一步先做 Initiative 正式 HTTPS fixture 双角色验证 | [2026-12-20 日终收口](reviews/2026-12-20-daily-closeout.md) |
+| 2026-12-20 | 完成当日批次回顾，复核代码、ADR、当前状态、专项记录和架构图 | [2026-12-20 日终收口](reviews/2026-12-20-daily-closeout.md) |
 | 2026-12-14 | 消息工单分页恢复收尾；双合成成员完成讨论 → 决策 → 指派 → 文档修订 → 结单及替代后来源回查；文档保存/恢复与决策复核精确重试及撤权已验 | [当日提交与验收](reviews/2026-12-14-daily-closeout.md#提交回顾) · [验证范围与待观察项](reviews/2026-12-14-daily-closeout.md#验证范围与待观察项) |
 | 2026-12-10 | 工作台、协作关系、工单 Activity、候选与标签管理、文档列表与历史补齐失败页恢复入口；详情按路由分包，主 JS 降至 476.69 kB | [当日提交与技术验收](reviews/2026-12-10-daily-closeout.md#提交回顾) · [分页与分包验收](reviews/2026-12-10-daily-closeout.md#验证范围) |
 | 2026-12-09 | 组件/代码库/工单/staging 详情列表与执行讨论选择器补齐重试恢复；staging 登记来源失权清除与未知结果精确重试已验 | [当日提交与验收](reviews/2026-12-09-daily-closeout.md) |
@@ -41,7 +46,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 | --- | --- | --- |
 | 身份与管理 | 本地账户、邀请、初始化、恢复、owner / 成员管理交接已有技术证据；真实 OIDC / Radish 联调与团队持续使用仍未验收 | [身份专题](../topics.md#identity) |
 | 沟通与决策 | 可从频道发现讨论、回查原消息，在项目内按状态查找决策。支持提案、接受、拒绝、单链替代和人工复核。替代保留原执行依据，复核按当前证据权限逐条显示。回执丢失后可在原页面手动核验原复核 | [沟通与决策专题](../topics.md#communication-decisions) |
-| 工单与上下文 | 支持从决策或消息建单，按读权展示创建来源。项目列表、看板、「我的工单」及消息关联工单可恢复失败页。负责人、状态、优先级、截止日期和分类已接入。工单可关联讨论与 CI Run，从原讨论可逐层追溯已有构建和 staging 部署 | [工单与上下文专题](../topics.md#tickets-context) |
+| 工单与上下文 | Workspace 成员可发现 Initiative，owner 管理目标。支持从决策或消息建单，按读权展示创建来源。项目列表、看板、「我的工单」及消息关联工单可恢复失败页。负责人、状态、优先级、截止日期和分类已接入。工单可关联讨论与 CI Run，从原讨论可逐层追溯已有构建和 staging 部署 | [工单与上下文专题](../topics.md#tickets-context) |
 | 文档协作 | 列表和历史支持分页恢复，历史与活动可打开版本对比。保存冲突保留草稿，恢复冲突保留所选来源。写入已确认但正文未读回时，标明上次读取版本，暂停编辑和恢复。原生中文 IME 与持续使用仍待验收 | [文档专题](../topics.md#documents) |
 | 交付集成 | 终态接收、持久发送、checkout 接收和显式 staging 记录已有技术证据。可从组件或代码库打开构建，从 staging 环境按页查部署及来源构建。ADR-0035 B / 0037 B 真实采集与整链验收暂缓 | [交付专题](../topics.md#delivery-integration) |
 | 运行与产品交付 | Web、自部署、升级恢复、单 Project 上下文包及补验已有指定环境证据；U27、生产容量、更广迁移、有效试用授权与独立持续使用未闭合 | [运行交付专题](../topics.md#product-delivery) |

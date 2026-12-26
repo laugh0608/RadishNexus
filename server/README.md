@@ -29,7 +29,7 @@
 - Repository 映射与 Component 人工关系、Ticket 与 Component 人工关系、精确解除和按当前权限过滤的双向分页；
 - PostgreSQL 17 同 major 的版本化备份、全新空目标恢复、migration 校验与 Activity 重建命令；备份清单包含 Initiative 及其审计和命令回执表。
 
-公共 transport 已开放 `/api/v1/auth/sessions` 与 `/api/v1/auth/session` 的 login / resolve / logout 闭环、Deployment / CI Run Nexus View 读取、staging 目标查询与显式记录、Document 创建 / 读取 / 保存 / 恢复、单 Channel Message 历史 / 发送 / Message → Thread、单进程 Message SSE、Thread → Decision → Ticket 协作短请求、Ticket 状态 / 负责人 / 优先级动作与 Project 工单筛选、Repository 配置 / 组件关系与 Ticket / Component 人工关联，以及 Initiative 的 Workspace 列表、详情、owner 创建、元数据编辑和独立状态流转；同一个 Go server 从显式 Web build root 交付 authenticated shell 和已注册页面。认证入口要求精确 HTTPS public origin、精确 Host、显式可信代理链、客户端 IP 限流、受控 JSON、Secure Cookie 和 CSRF，不接受可信用户 Header、insecure Cookie 或 credentialed CORS。Jenkins 核心同样不读取请求或验证签名；只有完成来源认证、重放校验和字段映射的调用方才能构造 `VerifiedJenkinsDelivery`。inbound、collaboration 和 Initiative command receipt 只保存规范化 SHA-256 和最终引用，不保存 Secret、原始 webhook body 或业务正文。Initiative 正式 HTTPS fixture 双角色验证待补。
+Go 服务从显式 Web build root 交付已注册页面。公共认证入口要求精确 HTTPS origin 和 Host、显式可信代理链、客户端 IP 限流、受控 JSON、Secure Cookie 与 CSRF，拒绝可信用户 Header、insecure Cookie 和 credentialed CORS。调用方完成来源认证、重放校验和字段映射后才能构造 `VerifiedJenkinsDelivery`。inbound、collaboration 与 Initiative 命令回执记录规范化摘要和结果引用，不保存 Secret、原始 webhook body 或业务正文。
 
 Channel / Message migration 006 固化 Channel membership、Message 不可变和幂等唯一范围、同 Channel reply、messaging-origin Thread 的 `origin_channel_id` 与唯一 `started-from` Message 来源；创建 Message 或 Thread 时，业务事实、安全最小化事件与 `realtime-dispatcher` Outbox 在同一事务提交。canonical query 返回最新一页并按 `(created_at, message_id)` 以 exclusive keyset 向更旧内容翻页，先过滤当前不可读 Thread 回复，且不返回 `client_operation_id`。短请求用版本 1 opaque cursor 封装 keyset；正式 SSE 另用绑定当前进程 generation 与 Channel scope 的有界 opaque cursor，只缓存 Message ID，并在每次发送和 heartbeat 重新验证 Session、Workspace、Channel 与 Thread 权限。两种 cursor 都不是授权能力，SSE 丢失或重启必须回到 canonical history。
 
@@ -64,13 +64,9 @@ Deployment 的 M0 读取与写授权分离：同一 Workspace 的 active 成员�
 
 ## 数据库迁移
 
-迁移不会在服务启动时隐式执行。进入 `server/`、设置 `DATABASE_URL` 后显式运行：
+服务启动不隐式迁移。在 `server/` 设置 `DATABASE_URL` 后运行 `go run ./cmd/nexus-migrate`。runner 使用 session advisory lock 串行执行，逐迁移提交事务，拒绝已执行文件漂移。仅支持向前迁移，生产兼容窗口和跨版本恢复仍待验证。
 
-```text
-go run ./cmd/nexus-migrate
-```
-
-runner 使用 session advisory lock 防止并发执行，每个 migration 单独事务提交，并拒绝已应用文件发生漂移。它只支持向前迁移；当前已建立 PostgreSQL 17 同 major 的最小恢复，跨版本生产升级仍需补齐失败中断、forward repair、兼容窗口和恢复限制。
+Initiative 需 032 补齐 031 缺少的事件归属解析。已有实例先停写，用旧工具备份，显式迁移并核对 readiness 后再接流。回退用旧工件和升级前备份恢复到全新空目标。见 [ADR-0043](../docs/adr/0043-single-host-upgrade-failure-recovery.md) 和[隔离验证](../docs/status/reviews/2026-12-26-initiative-https.md)。
 
 直接运行仍可把完整连接串放在 `DATABASE_URL`。受控部署也可以让 `DATABASE_URL` 只包含 PostgreSQL 用户、地址和数据库名，再用绝对路径 `RADISHNEXUS_DATABASE_PASSWORD_FILE` 输入单行密码；所有 server、migration、bootstrap、account-recover、backup 和 restore 入口复用同一解析逻辑。两处同时提供密码、相对路径、空值、多行或读取失败都会显式拒绝，错误不会回显 Secret。正式 Compose 用法见 [`deploy/README.md`](../deploy/README.md)。
 
@@ -175,8 +171,6 @@ migration 018 与 Go / Web 配套升级，旧 schema readiness 不通过。角�
 
 ## Authenticated Web Shell
 
-正式 Web 页面为：
-
 - `/`：Session 检查、首次访问管理员初始化、邮箱登录、邀请兑换、Workspace 选择、Project / Channel 浏览、基础对象与首批成员配置、Workspace owner 主动交接及本人操作查询、Component / Environment 配置与环境授权、次级已知 ID 入口和 logout；
 - `/account`：当前账户登录方式、owner 创建邀请码、当前用户接受邀请；
 - `/workspaces/{workspace_id}/repositories/{repository_id}` 打开代码库映射，可查看关联组件和有 checkout 记录的来源构建。
@@ -191,6 +185,7 @@ migration 018 与 Go / Web 配套升级，旧 schema readiness 不通过。角�
 - `/workspaces/{workspace_id}/documents/{document_id}`：文档阅读、编辑、预览、保存与历史恢复；
 - `/workspaces/{workspace_id}/projects/{project_id}/documents`：当前 Project 可读文档分页列表；
 - `/workspaces/{workspace_id}/projects/{project_id}/tickets`：当前 Project 可读工单分页列表；
+- `/workspaces/{workspace_id}/initiatives` 和 `/workspaces/{workspace_id}/initiatives/{initiative_id}` 提供阶段目标列表与详情。active 成员只读，Workspace owner 才可管理。
 - `/workspaces/{workspace_id}/my-tickets`：当前 Workspace 分配给自己的待处理工单；
 - `/workspaces/{workspace_id}/projects/{project_id}/decisions`：当前 Project 可读决策分页列表；
 - `/prototype/nexus-view`：与真实入口隔离的静态代表状态检视器。
@@ -356,7 +351,7 @@ go run ./cmd/nexus-restore --input /path/to/completed-backup-directory
 ./scripts/check-server-backup-restore.sh
 ```
 
-该脚本使用两个独立的固定 PostgreSQL 17 容器，验证包含 Channel、Message、messaging-origin Thread 和 collaboration command receipt 的完整 Golden Path fixture、恢复前后所有纳入表、Activity 重建，以及 manifest 漂移、dump 损坏和非空目标失败路径；不会隐式拉取缺失镜像。
+该脚本用两个 PostgreSQL 17 容器验证协作数据恢复、逐表比对、Activity 重建和 Initiative 三类原命令重试，覆盖 manifest 漂移、dump 损坏和非空目标。缺失镜像须单独准备。
 
 ## 最小 Markdown Document
 

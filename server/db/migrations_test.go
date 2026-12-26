@@ -42,8 +42,8 @@ func TestCurrentMigrationHistoryReturnsEmbeddedArtifactIdentities(t *testing.T) 
 	if err != nil {
 		t.Fatalf("CurrentMigrationHistory() error = %v", err)
 	}
-	if len(history) != 31 {
-		t.Fatalf("CurrentMigrationHistory() length = %d, want 31", len(history))
+	if len(history) != 32 {
+		t.Fatalf("CurrentMigrationHistory() length = %d, want 32", len(history))
 	}
 	for index, record := range history {
 		if record.Sequence != index+1 || record.Name == "" || len(record.Checksum) != 64 {

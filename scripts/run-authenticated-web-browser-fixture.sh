@@ -9,8 +9,6 @@ postgres_image="${RADISHNEXUS_POSTGRES_TEST_IMAGE:-postgres@sha256:742f40ea20b9f
 caddy_image="caddy:2.11.4-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648"
 container_name="radishnexus-authenticated-web-${RANDOM}-$$"
 caddy_container_name="radishnexus-authenticated-web-caddy-${RANDOM}-$$"
-caddy_data_volume="${caddy_container_name}-data"
-caddy_config_volume="${caddy_container_name}-config"
 database_name="radishnexus_authenticated_web"
 database_user="radishnexus_test"
 database_password="radishnexus-test-only"
@@ -35,7 +33,6 @@ cleanup() {
     if docker container inspect "${caddy_container_name}" >/dev/null 2>&1; then
         docker stop --time 5 "${caddy_container_name}" >/dev/null
     fi
-    docker volume rm "${caddy_data_volume}" "${caddy_config_volume}" >/dev/null 2>&1 || true
     rm -f -- "${state_path}" "${stop_path}" "${ca_path}"
     rmdir -- "${fixture_dir}" 2>/dev/null || true
 }
@@ -143,16 +140,16 @@ if [[ "${state_ready}" != "true" ]]; then
     exit 1
 fi
 
-docker volume create "${caddy_data_volume}" >/dev/null
-docker volume create "${caddy_config_volume}" >/dev/null
+# The CA and configuration belong to this run only. A named volume can
+# outlive the container when its automatic removal races with cleanup.
 docker run \
     --detach \
     --rm \
     --name "${caddy_container_name}" \
     --add-host host.docker.internal:host-gateway \
     --publish "127.0.0.1:${https_port}:${https_port}" \
-    --volume "${caddy_data_volume}:/data" \
-    --volume "${caddy_config_volume}:/config" \
+    --tmpfs /data \
+    --tmpfs /config \
     "${caddy_image}" \
     caddy reverse-proxy \
         --from "${public_origin}" \
@@ -163,9 +160,9 @@ docker run \
 
 ca_ready=false
 for _ in $(seq 1 100); do
-    if docker cp \
-        "${caddy_container_name}:/data/caddy/pki/authorities/local/root.crt" \
-        "${ca_path}" >/dev/null 2>&1; then
+    # Read the public certificate from the running container's tmpfs.
+    if docker exec "${caddy_container_name}" cat /data/caddy/pki/authorities/local/root.crt \
+        >"${ca_path}" 2>/dev/null && grep -q '^-----END CERTIFICATE-----' "${ca_path}"; then
         ca_ready=true
         break
     fi
@@ -201,10 +198,10 @@ if [[ "${https_ready}" != "true" ]]; then
 fi
 
 echo "Authenticated Web browser fixture is ready."
+echo "Origin: ${public_origin}"
 echo "State: ${state_path}"
 echo "Stop: ${stop_path}"
 echo "Caddy CA: ${ca_path}"
-sed -n '1p' "${state_path}"
 
 wait "${fixture_pid}"
 fixture_pid=""

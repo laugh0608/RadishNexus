@@ -1,4 +1,4 @@
-import { AuthRequestError } from "../auth/api";
+import { AuthRequestError, csrfTokenFromCookie } from "../auth/api";
 import { object, requireID } from "../workspace/api";
 import {
   parsePage,
@@ -26,6 +26,11 @@ export interface Initiative {
   revision?: number;
   canManage?: boolean;
 }
+
+export type InitiativeDetail = Initiative & {
+  revision: number;
+  canManage: boolean;
+};
 
 export interface InitiativeInput {
   title: string;
@@ -93,15 +98,8 @@ function parseInitiative(value: unknown, detail: boolean): Initiative {
   if (
     typeof row.status !== "string" ||
     typeof row.health !== "string" ||
-    !(row.status in initiativeStatusLabels) ||
-    !(row.health in initiativeHealthLabels)
-  )
-    throw invalid();
-  if (
-    typeof row.revision !== "undefined" &&
-    (typeof row.revision !== "number" ||
-      !Number.isSafeInteger(row.revision) ||
-      row.revision < 0)
+    !Object.hasOwn(initiativeStatusLabels, row.status) ||
+    !Object.hasOwn(initiativeHealthLabels, row.health)
   )
     throw invalid();
   const capabilities = detail ? object(row.capabilities, ["manage"]) : null;
@@ -124,6 +122,33 @@ function parseInitiative(value: unknown, detail: boolean): Initiative {
     revision: typeof row.revision === "number" ? row.revision : undefined,
     canManage: capabilities ? (capabilities.manage as boolean) : undefined,
   };
+}
+
+function parseDetail(value: unknown, expectedID?: string): InitiativeDetail {
+  const item = parseInitiative(value, true);
+  if (
+    (expectedID !== undefined && item.id !== expectedID) ||
+    item.revision === undefined ||
+    !Number.isSafeInteger(item.revision) ||
+    item.revision < 1 ||
+    item.canManage === undefined
+  )
+    throw invalid();
+  return { ...item, revision: item.revision, canManage: item.canManage };
+}
+
+function write(
+  workspaceID: string,
+  suffix: string,
+  method: "POST" | "PATCH",
+  body: Record<string, unknown>,
+) {
+  if (!csrfTokenFromCookie(document.cookie))
+    throw new AuthRequestError("安全校验失败，请核对登录状态后重试。", {
+      status: 403,
+      code: "csrf_failed",
+    });
+  return request(workspaceID, suffix, method, body);
 }
 
 export function initiativePath(workspaceID: string) {
@@ -177,7 +202,7 @@ export const initiativeClient = {
   },
   async read(workspaceID: string, initiativeID: string, signal?: AbortSignal) {
     requireID(initiativeID, "ini_");
-    return parseInitiative(
+    return parseDetail(
       await request(
         workspaceID,
         `/initiatives/${encodeURIComponent(initiativeID)}`,
@@ -185,16 +210,15 @@ export const initiativeClient = {
         undefined,
         signal,
       ),
-      true,
+      initiativeID,
     );
   },
   async create(
     workspaceID: string,
     input: InitiativeInput & { client_operation_id: string },
   ) {
-    return parseInitiative(
-      await request(workspaceID, "/initiatives", "POST", serialize(input)),
-      true,
+    return parseDetail(
+      await write(workspaceID, "/initiatives", "POST", serialize(input)),
     );
   },
   async update(
@@ -204,14 +228,14 @@ export const initiativeClient = {
     input: InitiativeInput & { client_operation_id: string },
   ) {
     requireID(initiativeID, "ini_");
-    return parseInitiative(
-      await request(
+    return parseDetail(
+      await write(
         workspaceID,
         `/initiatives/${encodeURIComponent(initiativeID)}`,
         "PATCH",
         serialize({ ...input, base_revision: revision }),
       ),
-      true,
+      initiativeID,
     );
   },
   async status(
@@ -222,8 +246,8 @@ export const initiativeClient = {
     clientOperationID: string,
   ) {
     requireID(initiativeID, "ini_");
-    return parseInitiative(
-      await request(
+    return parseDetail(
+      await write(
         workspaceID,
         `/initiatives/${encodeURIComponent(initiativeID)}/status`,
         "POST",
@@ -233,7 +257,7 @@ export const initiativeClient = {
           status,
         },
       ),
-      true,
+      initiativeID,
     );
   },
 };

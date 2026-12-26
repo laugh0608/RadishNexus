@@ -402,6 +402,8 @@ func discoveryPrefix(kind string) string {
 		return "lbl_"
 	}
 	switch kind {
+	case "initiative":
+		return "ini_"
 	case "message-execution", "thread-execution", goldenpath.ThreadDeliveryTickets:
 		return "tkt_"
 	case "ticket-execution", "thread":

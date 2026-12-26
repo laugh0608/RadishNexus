@@ -69,6 +69,7 @@ func TestBackupRestoreGoldenPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	verifyRestoredInitiative := seedBackupInitiative(t, ctx, sourcePool, configurationInvocation, configured.Object.ID)
 	regrantBackupAuthorization(t, ctx, sourcePool, "dpa_backup", 2)
 	repositoryInputs, repositoryResults := seedBackupRepository(t, ctx, sourcePool, configurationInvocation)
 	checkoutBinding := &goldenpath.CICheckoutBinding{BindingID: "backup_checkout", RepositoryID: repositoryResults[0].Object.ID, Provider: "gitea", ProviderOrigin: "https://git.example.test", ExternalID: "backup-123", Profile: goldenpath.JenkinsCheckoutProfile, EffectiveFromBuild: 1}
@@ -127,8 +128,9 @@ func TestBackupRestoreGoldenPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rebuild source Activity projection: %v", err)
 	}
-	if projected != 22 {
-		t.Fatalf("source Activity rows = %d, want 22", projected)
+	const wantProjected = 22 + 3 // Existing Golden Path plus Initiative creation, edit and activation.
+	if projected != wantProjected {
+		t.Fatalf("source Activity rows = %d, want %d", projected, wantProjected)
 	}
 	sourceSnapshot := snapshotIncludedTables(t, ctx, sourcePool)
 	sourceActivity := snapshotTable(t, ctx, sourcePool, "radishnexus.activity_items")
@@ -212,8 +214,13 @@ func TestBackupRestoreGoldenPath(t *testing.T) {
 		}
 	}
 	targetSnapshot := snapshotIncludedTables(t, ctx, targetPool)
-	if !reflect.DeepEqual(targetSnapshot, sourceSnapshot) {
-		t.Fatalf("restored authoritative data differs\nsource: %#v\ntarget: %#v", sourceSnapshot, targetSnapshot)
+	if len(targetSnapshot) != len(sourceSnapshot) {
+		t.Fatalf("restored table count = %d, want %d", len(targetSnapshot), len(sourceSnapshot))
+	}
+	for table, want := range sourceSnapshot {
+		if got, ok := targetSnapshot[table]; !ok || got != want {
+			t.Fatalf("restored authoritative data differs for %s", table)
+		}
 	}
 	replayed, err := goldenpath.NewConfigurationService(goldenpostgres.New(targetPool), goldenpath.CryptoIDGenerator{}, goldenpath.SystemClock{}).Configure(ctx, configurationInvocation, configurationInput)
 	if err != nil || replayed.Created || replayed.Object.ID != configured.Object.ID {
@@ -310,11 +317,15 @@ func TestBackupRestoreGoldenPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rebuild target Activity projection: %v", err)
 	}
-	if projected != 22 {
-		t.Fatalf("target Activity rows = %d, want 22", projected)
+	if projected != wantProjected {
+		t.Fatalf("target Activity rows = %d, want %d", projected, wantProjected)
 	}
 	if targetActivity := snapshotTable(t, ctx, targetPool, "radishnexus.activity_items"); targetActivity != sourceActivity {
 		t.Fatalf("rebuilt Activity differs\nsource: %s\ntarget: %s", sourceActivity, targetActivity)
+	}
+	verifyRestoredInitiative(targetPool)
+	if snapshotTable(t, ctx, targetPool, "radishnexus.activity_items") != sourceActivity {
+		t.Fatal("replaying restored Initiative receipts changed Activity")
 	}
 
 	beforeConflict := snapshotIncludedTables(t, ctx, targetPool)

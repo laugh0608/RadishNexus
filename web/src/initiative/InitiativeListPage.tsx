@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useState } from "react";
 import { usePage } from "../workspace/configuration-hooks";
 import { PageControls, PageReadError } from "../workspace/configuration-ui";
 import {
@@ -6,12 +6,8 @@ import {
   initiativePagePath,
   initiativeStatusLabels,
   initiativeHealthLabels,
-  type Initiative,
-  type InitiativeHealth,
-  type InitiativeInput,
-  type InitiativeStatus,
 } from "./api";
-import { useAction } from "../workspace/configuration-hooks";
+import { InitiativeForm } from "./InitiativeForm";
 
 export function InitiativeListPage({
   workspaceID,
@@ -22,17 +18,35 @@ export function InitiativeListPage({
   isOwner: boolean;
   onSessionExpired: () => void;
 }) {
-  const [created, setCreated] = useState(0);
+  const [showCreate, setShowCreate] = useState(false);
+  const [createdID, setCreatedID] = useState<string>();
+  const [denied, setDenied] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const unavailable = useCallback(() => {
+    setShowCreate(false);
+    setCreatedID(undefined);
+    setDenied(true);
+  }, []);
+  const expire = useCallback(() => {
+    setExpired(true);
+    onSessionExpired();
+  }, [onSessionExpired]);
   const load = useCallback(
     (after: string | undefined, signal: AbortSignal) =>
       initiativeClient.list(workspaceID, after, signal),
     [workspaceID],
   );
-  const page = usePage(load, onSessionExpired, {
-    refreshKey: created,
+  const page = usePage(load, expire, {
+    onUnavailable: unavailable,
+    refreshOnRestore: true,
     restartOnCursorConflict: true,
   });
-  const [showCreate, setShowCreate] = useState(false);
+  const { refresh } = page;
+  const denyWrite = useCallback(() => {
+    unavailable();
+    refresh();
+  }, [unavailable, refresh]);
+  if (expired) return <p role="alert">会话已失效，请重新登录。</p>;
   return (
     <main
       className="configuration-panel initiative-list"
@@ -47,24 +61,47 @@ export function InitiativeListPage({
         </div>
         <PageControls page={page} />
       </div>
-      {isOwner ? (
-        <button
-          type="button"
-          className="primary-button"
-          onClick={() => setShowCreate((v) => !v)}
-        >
-          {showCreate ? "收起创建表单" : "创建 Initiative"}
-        </button>
+      {isOwner && !denied ? (
+        showCreate ? (
+          <InitiativeForm
+            onSessionExpired={expire}
+            workspaceID={workspaceID}
+            onClose={() => setShowCreate(false)}
+            onDenied={denyWrite}
+            onSaved={(item) => {
+              setCreatedID(item.id);
+              setShowCreate(false);
+              page.refresh();
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => {
+              setCreatedID(undefined);
+              setShowCreate(true);
+            }}
+          >
+            创建 Initiative
+          </button>
+        )
       ) : null}
-      {showCreate ? (
-        <InitiativeForm
-          onSessionExpired={onSessionExpired}
-          workspaceID={workspaceID}
-          onSaved={() => {
-            setShowCreate(false);
-            setCreated((v) => v + 1);
-          }}
-        />
+      {isOwner && !denied && createdID ? (
+        <p role="status">
+          创建请求已确认。{" "}
+          {page.page &&
+          !page.page.items.some((item) => item.id === createdID) ? (
+            <a href={initiativePagePath(workspaceID, createdID)}>
+              打开刚创建的 Initiative
+            </a>
+          ) : null}
+        </p>
+      ) : null}
+      {denied && isOwner && !page.error ? (
+        <p role="alert">
+          当前无法创建 Initiative，请重新确认工作区与访问权限。
+        </p>
       ) : null}
       {page.error ? (
         <PageReadError
@@ -96,279 +133,4 @@ export function InitiativeListPage({
       )}
     </main>
   );
-}
-
-export function InitiativeForm({
-  workspaceID,
-  onSessionExpired,
-  onSaved,
-  initial,
-  revision,
-}: {
-  workspaceID: string;
-  onSessionExpired: () => void;
-  onSaved: (initiative: Initiative) => void;
-  initial?: Initiative;
-  revision?: number;
-}) {
-  const [title, setTitle] = useState(initial?.title ?? "");
-  const [summary, setSummary] = useState(initial?.summary ?? "");
-  const [desiredOutcome, setDesiredOutcome] = useState(
-    initial?.desiredOutcome ?? "",
-  );
-  const [ownerUserID, setOwnerUserID] = useState(initial?.ownerUserID ?? "");
-  const [ownerTeamID, setOwnerTeamID] = useState(initial?.ownerTeamID ?? "");
-  const [status, setStatus] = useState<InitiativeStatus>(
-    initial?.status ?? "proposed",
-  );
-  const [health, setHealth] = useState<InitiativeHealth>(
-    initial?.health ?? "unknown",
-  );
-  const [startAt, setStartAt] = useState(initial?.startAt ?? "");
-  const [targetAt, setTargetAt] = useState(initial?.targetAt ?? "");
-  const [completedAt, setCompletedAt] = useState(initial?.completedAt ?? "");
-  const action = useAction(onSessionExpired);
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const input: InitiativeInput = {
-      title: title.trim(),
-      summary: summary.trim(),
-      desiredOutcome: desiredOutcome.trim() || null,
-      ownerUserID: ownerUserID.trim() || null,
-      ownerTeamID: ownerTeamID.trim() || null,
-      status,
-      health,
-      startAt: startAt || null,
-      targetAt: targetAt || null,
-      completedAt: status === "completed" ? completedAt || null : null,
-    };
-    void action.run(
-      initial ? "initiative.update" : "initiative.create",
-      (initial ? { ...input, base_revision: revision } : input) as Record<
-        string,
-        unknown
-      >,
-      (body) =>
-        initial
-          ? initiativeClient.update(
-              workspaceID,
-              initial.id,
-              revision ?? 0,
-              body as unknown as InitiativeInput & {
-                client_operation_id: string;
-              },
-            )
-          : initiativeClient.create(
-              workspaceID,
-              body as unknown as InitiativeInput & {
-                client_operation_id: string;
-              },
-            ),
-      onSaved,
-    );
-  };
-  return (
-    <form
-      className="configuration-form initiative-form"
-      onSubmit={(event) => void submit(event)}
-    >
-      <h2>{initial ? "编辑 Initiative" : "创建 Initiative"}</h2>
-      <label>
-        <span>标题</span>
-        <input
-          required
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </label>
-      <label>
-        <span>摘要</span>
-        <textarea
-          value={summary}
-          onChange={(e) => setSummary(e.target.value)}
-        />
-      </label>
-      <label>
-        <span>期望结果</span>
-        <textarea
-          value={desiredOutcome}
-          onChange={(e) => setDesiredOutcome(e.target.value)}
-        />
-      </label>
-      <label>
-        <span>负责人用户 ID</span>
-        <input
-          placeholder="usr_…"
-          value={ownerUserID}
-          onChange={(e) => setOwnerUserID(e.target.value)}
-        />
-      </label>
-      <label>
-        <span>责任团队 ID</span>
-        <input
-          placeholder="tem_…"
-          value={ownerTeamID}
-          onChange={(e) => setOwnerTeamID(e.target.value)}
-        />
-      </label>
-      {initial ? null : (
-        <label>
-          <span>状态</span>
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as InitiativeStatus)}
-          >
-            {Object.entries(initiativeStatusLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <label>
-        <span>健康度</span>
-        <select
-          value={health}
-          onChange={(e) => setHealth(e.target.value as InitiativeHealth)}
-        >
-          {Object.entries(initiativeHealthLabels).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        <span>开始时间</span>
-        <input
-          type="datetime-local"
-          value={startAt ? toLocalInput(startAt) : ""}
-          onChange={(e) =>
-            setStartAt(
-              e.target.value ? new Date(e.target.value).toISOString() : "",
-            )
-          }
-        />
-      </label>
-      <label>
-        <span>目标时间</span>
-        <input
-          type="datetime-local"
-          value={targetAt ? toLocalInput(targetAt) : ""}
-          onChange={(e) =>
-            setTargetAt(
-              e.target.value ? new Date(e.target.value).toISOString() : "",
-            )
-          }
-        />
-      </label>
-      {status === "completed" ? (
-        <label>
-          <span>完成时间</span>
-          <input
-            type="datetime-local"
-            value={completedAt ? toLocalInput(completedAt) : ""}
-            onChange={(e) =>
-              setCompletedAt(
-                e.target.value ? new Date(e.target.value).toISOString() : "",
-              )
-            }
-            required
-          />
-        </label>
-      ) : null}
-      {action.message ? (
-        <p role={action.uncertain ? "alert" : "status"}>{action.message}</p>
-      ) : null}
-      <button className="primary-button" disabled={action.busy} type="submit">
-        {action.busy ? "正在保存…" : "保存"}
-      </button>
-    </form>
-  );
-}
-
-const initiativeStatusTransitions: Record<
-  InitiativeStatus,
-  InitiativeStatus[]
-> = {
-  proposed: ["planned", "active", "canceled"],
-  planned: ["active", "completed", "canceled"],
-  active: ["completed", "canceled"],
-  completed: [],
-  canceled: [],
-};
-
-export function InitiativeStatusForm({
-  workspaceID,
-  initiativeID,
-  revision,
-  currentStatus,
-  onSessionExpired,
-  onSaved,
-}: {
-  workspaceID: string;
-  initiativeID: string;
-  revision: number;
-  currentStatus: InitiativeStatus;
-  onSessionExpired: () => void;
-  onSaved: (initiative: Initiative) => void;
-}) {
-  const options = initiativeStatusTransitions[currentStatus];
-  const [status, setStatus] = useState<InitiativeStatus>(
-    options[0] ?? currentStatus,
-  );
-  const action = useAction(onSessionExpired);
-  if (options.length === 0) return <p>当前状态为终态，不能继续流转。</p>;
-  return (
-    <form
-      className="configuration-form initiative-status-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void action.run(
-          "initiative.status",
-          { base_revision: revision, status },
-          (body) =>
-            initiativeClient.status(
-              workspaceID,
-              initiativeID,
-              revision,
-              body.status as InitiativeStatus,
-              body.client_operation_id as string,
-            ),
-          onSaved,
-        );
-      }}
-    >
-      <h2>状态流转</h2>
-      <label>
-        <span>下一状态</span>
-        <select
-          value={status}
-          onChange={(event) =>
-            setStatus(event.target.value as InitiativeStatus)
-          }
-        >
-          {options.map((option) => (
-            <option key={option} value={option}>
-              {initiativeStatusLabels[option]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {action.message ? (
-        <p role={action.uncertain ? "alert" : "status"}>{action.message}</p>
-      ) : null}
-      <button className="secondary-button" disabled={action.busy} type="submit">
-        {action.busy ? "正在流转…" : "提交状态流转"}
-      </button>
-    </form>
-  );
-}
-
-function toLocalInput(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.valueOf())) return "";
-  const pad = (v: number) => String(v).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

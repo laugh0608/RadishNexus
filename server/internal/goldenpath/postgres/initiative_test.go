@@ -14,9 +14,10 @@ func TestInitiativeTransitionKeepsTerminalStatesClosed(t *testing.T) {
 		{goldenpath.InitiativeProposed, goldenpath.InitiativePlanned, true},
 		{goldenpath.InitiativePlanned, goldenpath.InitiativeActive, true},
 		{goldenpath.InitiativeActive, goldenpath.InitiativeCompleted, true},
+		{goldenpath.InitiativeActive, goldenpath.InitiativeActive, false},
 		{goldenpath.InitiativeCompleted, goldenpath.InitiativeActive, false},
 		{goldenpath.InitiativeCanceled, goldenpath.InitiativePlanned, false},
-		{goldenpath.InitiativeCanceled, goldenpath.InitiativeCanceled, true},
+		{goldenpath.InitiativeCanceled, goldenpath.InitiativeCanceled, false},
 	} {
 		if got := initiativeTransitionAllowed(tc.from, tc.to); got != tc.want {
 			t.Errorf("initiativeTransitionAllowed(%q,%q) = %v, want %v", tc.from, tc.to, got, tc.want)
@@ -25,13 +26,13 @@ func TestInitiativeTransitionKeepsTerminalStatesClosed(t *testing.T) {
 }
 
 func TestInitiativeEventTypeSeparatesStatusChanges(t *testing.T) {
-	if got := initiativeEventType("initiative.create", "", goldenpath.InitiativeProposed); got != "initiative.created" {
+	if got := initiativeEventType(goldenpath.InitiativeCreateCommandKind); got != "initiative.created" {
 		t.Fatalf("create event type = %q", got)
 	}
-	if got := initiativeEventType("initiative.update", goldenpath.InitiativePlanned, goldenpath.InitiativePlanned); got != "initiative.updated" {
+	if got := initiativeEventType(goldenpath.InitiativeUpdateCommandKind); got != "initiative.updated" {
 		t.Fatalf("update event type = %q", got)
 	}
-	if got := initiativeEventType("initiative.update", goldenpath.InitiativePlanned, goldenpath.InitiativeActive); got != "initiative.status-changed" {
+	if got := initiativeEventType(goldenpath.InitiativeStatusCommandKind); got != "initiative.status-changed" {
 		t.Fatalf("status event type = %q", got)
 	}
 }
