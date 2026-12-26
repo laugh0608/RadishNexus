@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AuthRequestError } from "../auth/api";
 import type { ConfigurationPage } from "./configuration-api";
 
-export function useAction(
+export function useAction<Target = undefined>(
   onSessionExpired: () => void,
   onUnavailable?: () => void,
   onWriteDenied?: () => void,
@@ -10,9 +10,19 @@ export function useAction(
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
-  const pending = useRef(false);
+  const [target, setTarget] = useState<Target>();
+  const pending = useRef<symbol | null>(null);
   const alive = useRef(true);
   const retry = useRef<{ signature: string; id: string } | null>(null);
+  // Invalidating a permission scope must also discard any late completion.
+  const clear = useCallback(() => {
+    pending.current = null;
+    retry.current = null;
+    setTarget(undefined);
+    setBusy(false);
+    setUncertain(false);
+    setMessage(null);
+  }, []);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -24,27 +34,33 @@ export function useAction(
     payload: Record<string, unknown>,
     call: (body: Record<string, unknown>) => Promise<T>,
     done: (result: T) => void,
+    subject?: Target,
   ) => {
     if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    setMessage(null);
     const signature = JSON.stringify({ kind, payload });
+    if (target !== undefined && retry.current?.signature !== signature) return;
     if (retry.current?.signature !== signature)
       retry.current = { signature, id: crypto.randomUUID() };
+    const attempt = Symbol();
+    pending.current = attempt;
+    setTarget(() => subject);
+    setBusy(true);
+    setMessage(null);
     try {
       const result = await call({
         ...payload,
         client_operation_id: retry.current.id,
       });
+      if (pending.current !== attempt) return;
       retry.current = null;
       if (alive.current) {
+        setTarget(undefined);
         setUncertain(false);
         setMessage("已保存。");
         done(result);
       }
     } catch (error) {
-      if (!alive.current) return;
+      if (!alive.current || pending.current !== attempt) return;
       if (
         onWriteDenied &&
         error instanceof AuthRequestError &&
@@ -52,7 +68,10 @@ export function useAction(
         error.code === "csrf_failed"
       ) {
         // Refusing this attempt says nothing about a previous lost receipt.
-        if (!uncertain) retry.current = null;
+        if (!uncertain) {
+          retry.current = null;
+          setTarget(undefined);
+        }
         setMessage("安全校验失败，请核对登录状态后重试。");
         return;
       }
@@ -64,9 +83,7 @@ export function useAction(
         ),
       );
       if (error instanceof AuthRequestError && error.status === 401) {
-        retry.current = null;
-        setUncertain(false);
-        setMessage(null);
+        clear();
         onSessionExpired();
         return;
       }
@@ -74,8 +91,10 @@ export function useAction(
         error instanceof AuthRequestError &&
         error.status !== undefined &&
         error.status < 500
-      )
+      ) {
         retry.current = null;
+        setTarget(undefined);
+      }
       if (
         onWriteDenied &&
         error instanceof AuthRequestError &&
@@ -91,11 +110,13 @@ export function useAction(
         error instanceof Error ? error.message : "操作未完成，请重试。",
       );
     } finally {
-      pending.current = false;
-      if (alive.current) setBusy(false);
+      if (pending.current === attempt) {
+        pending.current = null;
+        if (alive.current) setBusy(false);
+      }
     }
   };
-  return { busy, message, uncertain, run };
+  return { busy, message, uncertain, run, target, clear };
 }
 export function usePage<
   T,

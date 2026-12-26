@@ -224,11 +224,11 @@ staging 环境详情可分页查阅已记录的部署及来源构建。遇到临
 
 ## Ticket 与组件关联
 
-`collaboration/TicketComponents.tsx` 在 Ticket 页提供涉及组件、分页候选与人工确认的关联 / 精确解除；`ticket-component-api.ts` 严格校验关系、能力、摘要与原请求结果。关系事件以独立 `relationState` 展示，不借用 Ticket 状态。成功刷新原 Relations 和 Timeline，网络结果未知时保留同一 payload / operation 供显式重试。
+`collaboration/TicketComponents.tsx` 按工单标题、工单 ID、项目 ID 和组件名称、key 区分两端，关联和双向解除均须确认。`ticket-component-api.ts` 校验能力、摘要与结果。成功刷新 Relations 和 Timeline，关系事件使用 `relationState`。[同题、双向重试与撤权](../docs/status/reviews/2026-12-26-ticket-components.md)
 
-工单详情的“涉及组件”可重试失败页或返回首页，关联构建和 Activity 保持各自位置。列表重新确认当前 Project 写权后，可显式重试结果未知的关联或解除。新解除只接受当前页仍可解除的同一关系。 [工单组件验收](../docs/status/reviews/2026-12-09-ticket-components-page-retry.md)
+工单的“涉及组件”可重试失败页或回首页，构建和 Activity 不跳页。候选禁选 retired 组件。操作在途或回执未知时锁定目标，切回核权后才能手动重试原请求。候选拒读清空详情，项目只读则保留内容并关闭写操作。[工单组件验收](../docs/status/reviews/2026-12-09-ticket-components-page-retry.md)
 
-组件地址为 `/workspaces/{workspace_id}/components/{component_id}`，由 `workspace/ComponentPage.tsx` 复用现有配置详情、Repository 关系和反向 Ticket 分页；首页及 Ticket 关系使用稳定链接，反向 Ticket 只显示当前可读项。新关联禁选 retired Component；失去 Project 写权限后关闭表单但保留可读上下文，失去端点读取权则清空。待解除关系独立保留旧 link ID，并在焦点恢复时复核当前 Ticket 能力，不把旧请求改指新一代关系。合同见 [ADR-0034](../docs/adr/0034-ticket-component-relations.md)，自动化与浏览器验收范围见[实施记录](../docs/status/reviews/2026-10-06-ticket-component.md)。
+首页及工单使用 `/workspaces/{workspace_id}/components/{component_id}`。组件页复用配置详情、Repository 关系及可读工单列表。项目撤权清掉受影响的工单和勾选，保留其他项目。见[合同](../docs/adr/0034-ticket-component-relations.md)和[实施记录](../docs/status/reviews/2026-10-06-ticket-component.md)。
 
 组件详情的“涉及此组件的事项”可按原游标重试失败页，也可返回首页。构建和代码库保持各自位置。新的解除确认要求当前页仍有同一条可解除关联。结果未知的解除保留原关联 ID 和操作 ID。如果该事项已从列表消失，须先核对事项所属 Project 的当前写权才能显式重试。 [组件事项验收](../docs/status/reviews/2026-12-09-component-tickets-page-retry.md)
 

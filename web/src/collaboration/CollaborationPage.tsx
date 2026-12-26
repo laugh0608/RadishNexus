@@ -1,4 +1,4 @@
-import { usePage } from "../workspace/configuration-hooks";
+import { useAction, usePage } from "../workspace/configuration-hooks";
 import { PageReadError } from "../workspace/configuration-ui";
 import {
   readCollaborationPage,
@@ -24,11 +24,14 @@ import { ManagementPanel } from "../workspace/ManagementPanel";
 import { ContextSourceNotice } from "../ContextSourceNotice";
 import { useTicketStatusActions } from "./TicketStatusActions";
 import { ticketStatusLabels } from "./ticket-status";
-import { TicketComponents } from "./TicketComponents";
+import {
+  TicketComponents,
+  type TicketComponentTarget,
+} from "./TicketComponents";
 import { componentPagePath } from "./ticket-component-api";
 import { CollaborationProjectIdentity } from "./CollaborationProjectIdentity";
 import { useTicketDocumentCreation } from "../document/useTicketDocumentCreation";
-import { documentPath } from "../document/api";
+import { RelationLink } from "./RelationLink";
 import {
   useCallback,
   useEffect,
@@ -36,7 +39,6 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { channelPagePath } from "../channel/api";
 import {
   CollaborationRequestError,
   browserCollaborationClient,
@@ -112,6 +114,7 @@ function CollaborationPageContent({
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const activeRead = useRef<AbortController | null>(null);
+  const suspended = useRef(false);
   const clearProtectedState = useCallback((message: string) => {
     activeRead.current?.abort();
     setState({
@@ -134,6 +137,7 @@ function CollaborationPageContent({
   }, [clearProtectedState, onSessionExpired]);
 
   useEffect(() => {
+    if (suspended.current) return;
     const controller = new AbortController();
     activeRead.current = controller;
     void readCollaborationPage(
@@ -181,6 +185,7 @@ function CollaborationPageContent({
     setState({ status: "loading" });
   }, []);
   const relationChanged = useCallback(() => {
+    if (suspended.current) return;
     clearView();
     setReloadKey((k) => k + 1);
   }, [clearView]);
@@ -188,30 +193,47 @@ function CollaborationPageContent({
     clearProtectedState("当前权限已变化，请重新读取。");
   }, [clearProtectedState]);
   useEffect(() => {
+    const pause = () => {
+      suspended.current = true;
+      clearView();
+    };
     const visible = () => {
-      if (document.visibilityState === "visible") relationChanged();
+      if (document.visibilityState === "visible") {
+        suspended.current = false;
+        relationChanged();
+      } else if (entityType === "ticket") pause();
     };
     const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) relationChanged();
+      if (event.persisted) visible();
     };
     window.addEventListener("focus", relationChanged);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("pageshow", restored);
     window.addEventListener("popstate", relationChanged);
-    window.addEventListener("pagehide", clearView);
+    window.addEventListener("pagehide", pause);
     return () => {
       window.removeEventListener("focus", relationChanged);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("pageshow", restored);
       window.removeEventListener("popstate", relationChanged);
-      window.removeEventListener("pagehide", clearView);
+      window.removeEventListener("pagehide", pause);
     };
-  }, [clearView, relationChanged]);
+  }, [clearView, entityType, relationChanged]);
   const decisionCurrent =
     state.status === "ready" && isDecisionCurrent(state.view.current)
       ? state.view.current
       : undefined;
   const accessLost = state.status === "error" && state.accessLost;
+  // The keyed Ticket scope outlives the panels during a permission refresh.
+  const componentAction = useAction<TicketComponentTarget>(
+    expireSession,
+    relationUnavailable,
+    relationChanged,
+  );
+  const clearComponentAction = componentAction.clear;
+  useEffect(() => {
+    if (accessLost) clearComponentAction();
+  }, [accessLost, clearComponentAction]);
   const ticketCreationUnavailable =
     accessLost || revoked?.ticketCreation === true;
   if (ticketResult && ticketCreationUnavailable) setTicketResult(null);
@@ -601,6 +623,8 @@ function CollaborationPageContent({
           )}
           {entityType === "ticket" ? (
             <TicketComponents
+              action={componentAction}
+              projectID={current.project.id}
               workspaceID={workspaceID}
               ticketID={entityID}
               ticketTitle={"title" in current ? current.title : ""}
@@ -921,54 +945,6 @@ function RelationList({
   );
 }
 
-function RelationLink({
-  workspaceID,
-  relation,
-  originChannelID,
-}: {
-  workspaceID: string;
-  originChannelID?: string;
-  relation: Extract<CollaborationRelation, { visibility: "readable" }>;
-}) {
-  const target = relation.target.ref;
-  if (
-    originChannelID &&
-    target.type === "message" &&
-    relation.direction === "outgoing" &&
-    relation.relationType === "started-from"
-  ) {
-    const href = executionMessageLink(workspaceID, {
-      channelID: originChannelID,
-      messageID: target.id,
-      threadID: null,
-    });
-    return href && <a href={href}>打开原消息</a>;
-  }
-  const href =
-    target.type === "component"
-      ? componentPagePath(workspaceID, target.id)
-      : target.type === "document"
-        ? documentPath(workspaceID, target.id)
-        : target.type === "channel"
-          ? channelPagePath(workspaceID, target.id)
-          : target.type === "thread" ||
-              target.type === "decision" ||
-              target.type === "ticket"
-            ? collaborationPagePath(workspaceID, target.type, target.id)
-            : null;
-  return href === null ? null : (
-    <a href={href}>
-      {target.type === "component"
-        ? "打开关联组件"
-        : target.type === "document"
-          ? "打开关联文档"
-          : relation.direction === "incoming"
-            ? "打开后续对象"
-            : "打开来源对象"}
-    </a>
-  );
-}
-
 function TicketHistory({
   client,
   workspaceID,
@@ -1135,7 +1111,9 @@ function ActivitySubject({
   }
   if (ref.type === "component") {
     return (
-      <a href={componentPagePath(workspaceID, ref.id)}>打开组件 {title}</a>
+      <a href={componentPagePath(workspaceID, ref.id)}>
+        打开组件 {title} · {ref.id}
+      </a>
     );
   }
   if (ref.type === "thread" || ref.type === "decision") {

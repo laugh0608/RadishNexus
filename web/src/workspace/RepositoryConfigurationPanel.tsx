@@ -16,7 +16,10 @@ import {
   PageControls,
   PageReadError,
 } from "./configuration-ui";
-import type { DeliveryObject } from "./delivery-configuration-api";
+import {
+  componentLabel,
+  type DeliveryObject,
+} from "./delivery-configuration-api";
 import {
   repositoryConfigurationClient,
   type RepositoryConfigurationClient,
@@ -35,10 +38,6 @@ export interface RepositoryContext {
 function repositoryLabel(r: RepositoryObject) {
   return [r.name, r.provider, r.providerOrigin, r.externalID].join(" · ");
 }
-function componentLabel(c: DeliveryObject) {
-  return [c.name, c.key].join(" · ");
-}
-
 // A relationship can outlive the user's permission to remove it. Forget
 // the choice, including its confirmation, even if the link ID stays the same.
 function useRepositoryAccess<T>(

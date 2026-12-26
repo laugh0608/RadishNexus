@@ -18,7 +18,12 @@ import {
   repositoryConfigurationClient,
   type RepositoryObject,
 } from "../workspace/repository-configuration-api";
-import { ComponentTickets, TicketComponents } from "./TicketComponents";
+import { useAction } from "../workspace/configuration-hooks";
+import {
+  ComponentTickets,
+  TicketComponents as TicketPanel,
+  type TicketComponentTarget,
+} from "./TicketComponents";
 import { ticketComponentClient } from "./ticket-component-api";
 
 const component: DeliveryObject = {
@@ -76,11 +81,20 @@ function context(c = client()) {
     workspaceID: "wrk_main",
     ticketID: "tkt_work",
     ticketTitle: "Work",
+    projectID: "prj_main",
     client: c,
     onSessionExpired: vi.fn(),
     onChanged: vi.fn(),
     onUnavailable: vi.fn(),
   };
+}
+function TicketComponents(props: ReturnType<typeof context>) {
+  const action = useAction<TicketComponentTarget>(
+    props.onSessionExpired,
+    props.onUnavailable,
+    props.onChanged,
+  );
+  return <TicketPanel {...props} action={action} />;
 }
 afterEach(() => vi.restoreAllMocks());
 it("uses stable Component links, excludes retired choices and retries the exact link across a failed read", async () => {
@@ -137,7 +151,11 @@ it("holds the original submitted unlink through a read failure and a reconnected
   const c = client();
   c.unlink.mockRejectedValueOnce(new AuthRequestError("解除结果未知"));
   render(<TicketComponents {...context(c)} />);
-  fireEvent.click(await screen.findByRole("button", { name: "解除组件关联" }));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "解除组件关联 Service · service",
+    }),
+  );
   fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
   fireEvent.click(screen.getByRole("button", { name: "确认解除" }));
   await screen.findByText("解除结果未知");
@@ -164,7 +182,11 @@ it("holds the original submitted unlink through a read failure and a reconnected
 it("requires a new confirmation for an unsubmitted replacement link on the Ticket", async () => {
   const c = client();
   render(<TicketComponents {...context(c)} />);
-  fireEvent.click(await screen.findByRole("button", { name: "解除组件关联" }));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "解除组件关联 Service · service",
+    }),
+  );
   fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
   c.components.mockResolvedValue({
     items: [{ ...link, linkID: "lnk_second" }],
@@ -175,7 +197,9 @@ it("requires a new confirmation for an unsubmitted replacement link on the Ticke
   await screen.findByRole("link", { name: "Service · service" });
   expect(screen.queryByRole("form", { name: "解除事项与组件关联" })).toBeNull();
   expect(c.unlink).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "解除组件关联" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "解除组件关联 Service · service" }),
+  );
   const submit = screen.getByRole("button", {
     name: "确认解除",
   }) as HTMLButtonElement;
@@ -201,19 +225,17 @@ it("closes write forms after losing contribute access while retaining readable c
     expect(screen.queryByRole("form", { name: "关联组件" })).toBeNull(),
   );
   expect(screen.getByRole("link", { name: "Service · service" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "解除组件关联" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^解除组件关联/ })).toBeNull();
 });
 it("clears inaccessible reverse targets including a pending unlink form", async () => {
   const c = client(),
     props = context(c);
-  render(
-    <ComponentTickets
-      {...props}
-      componentID={component.id}
-      componentName={component.name}
-    />,
+  render(<ComponentTickets {...props} component={component} />);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "解除事项关联 Private work · tkt_work · prj_main",
+    }),
   );
-  fireEvent.click(await screen.findByRole("button", { name: "解除事项关联" }));
   expect(screen.getByRole("form")).toBeTruthy();
   c.tickets.mockResolvedValue({ items: [], nextCursor: null });
   c.components.mockRejectedValue(
@@ -227,14 +249,12 @@ it("retains the exact submitted reverse unlink across list failures and checks c
   const c = client();
   const temporary = new AuthRequestError("读取暂时失败", { status: 503 });
   c.unlink.mockRejectedValueOnce(new AuthRequestError("解除结果未知"));
-  render(
-    <ComponentTickets
-      {...context(c)}
-      componentID={component.id}
-      componentName={component.name}
-    />,
+  render(<ComponentTickets {...context(c)} component={component} />);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "解除事项关联 Private work · tkt_work · prj_main",
+    }),
   );
-  fireEvent.click(await screen.findByRole("button", { name: "解除事项关联" }));
   const form = within(screen.getByRole("form"));
   expect(
     (form.getByRole("button", { name: "确认解除" }) as HTMLButtonElement)
@@ -273,21 +293,25 @@ it("requires fresh confirmation for a replacement reverse link and discards a re
   const c = client();
   const replacement = { ...ticket, linkID: "lnk_replacement" };
   c.unlink.mockRejectedValueOnce(new AuthRequestError("解除结果未知"));
-  render(
-    <ComponentTickets
-      {...context(c)}
-      componentID={component.id}
-      componentName={component.name}
-    />,
+  render(<ComponentTickets {...context(c)} component={component} />);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "解除事项关联 Private work · tkt_work · prj_main",
+    }),
   );
-  fireEvent.click(await screen.findByRole("button", { name: "解除事项关联" }));
   fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
   c.tickets.mockResolvedValue({ items: [replacement], nextCursor: null });
   fireEvent.click(screen.getByRole("button", { name: "刷新" }));
-  await screen.findByRole("link", { name: "Private work" });
+  await screen.findByRole("link", {
+    name: "Private work · tkt_work · prj_main",
+  });
   expect(screen.queryByRole("form")).toBeNull();
   expect(c.unlink).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "解除事项关联" }));
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "解除事项关联 Private work · tkt_work · prj_main",
+    }),
+  );
   expect(
     (screen.getByRole("button", { name: "确认解除" }) as HTMLButtonElement)
       .disabled,
@@ -302,12 +326,18 @@ it("requires fresh confirmation for a replacement reverse link and discards a re
     nextCursor: null,
   });
   fireEvent.click(screen.getByRole("button", { name: "刷新" }));
-  await screen.findByRole("link", { name: "Private work" });
+  await screen.findByRole("link", {
+    name: "Private work · tkt_work · prj_main",
+  });
   expect(screen.queryByRole("form")).toBeNull();
-  expect(screen.queryByRole("button", { name: "解除事项关联" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^解除事项关联/ })).toBeNull();
   c.tickets.mockResolvedValue({ items: [replacement], nextCursor: null });
   fireEvent.click(screen.getByRole("button", { name: "刷新" }));
-  fireEvent.click(await screen.findByRole("button", { name: "解除事项关联" }));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "解除事项关联 Private work · tkt_work · prj_main",
+    }),
+  );
   expect(screen.queryByRole("button", { name: "重试原解除请求" })).toBeNull();
   expect(c.unlink).toHaveBeenCalledOnce();
 });
@@ -315,14 +345,12 @@ it("clears the pending reverse unlink when its absent Ticket is no longer readab
   const c = client();
   const props = context(c);
   c.unlink.mockRejectedValueOnce(new AuthRequestError("解除结果未知"));
-  render(
-    <ComponentTickets
-      {...props}
-      componentID={component.id}
-      componentName={component.name}
-    />,
+  render(<ComponentTickets {...props} component={component} />);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "解除事项关联 Private work · tkt_work · prj_main",
+    }),
   );
-  fireEvent.click(await screen.findByRole("button", { name: "解除事项关联" }));
   fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
   fireEvent.click(screen.getByRole("button", { name: "确认解除" }));
   await screen.findByText("解除结果未知");
@@ -435,7 +463,9 @@ it("recovers the component Ticket page independently and clears the component if
   await builds.findByRole("link", { name: "cir_second" });
   await repos.findByRole("link", { name: /^Second Repository/ });
   const fail = async () => {
-    await panel.findByRole("link", { name: "Private work" });
+    await panel.findByRole("link", {
+      name: "Private work · tkt_work · prj_main",
+    });
     fireEvent.click(panel.getByRole("button", { name: "下一页" }));
     await panel.findByText("事项暂时无法读取");
     expect(panel.queryByRole("link")).toBeNull();
@@ -445,11 +475,15 @@ it("recovers the component Ticket page independently and clears the component if
 
   await fail();
   retry();
-  await panel.findByRole("link", { name: "Second Ticket" });
+  await panel.findByRole("link", {
+    name: "Second Ticket · tkt_second · prj_main",
+  });
   fireEvent.click(panel.getByRole("button", { name: "上一页" }));
   await fail();
   fireEvent.click(panel.getByRole("button", { name: "返回本层首页" }));
-  await panel.findByRole("link", { name: "Private work" });
+  await panel.findByRole("link", {
+    name: "Private work · tkt_work · prj_main",
+  });
   expect(builds.getByRole("link", { name: "cir_second" })).toBeTruthy();
   expect(repos.getByRole("link", { name: /^Second Repository/ })).toBeTruthy();
   expect(runs.mock.calls.map(([, , after]) => after)).toEqual([
@@ -504,3 +538,176 @@ it("notifies the parent on lost Ticket read access and ignores responses after u
   );
   expect(screen.queryByText("Service")).toBeNull();
 });
+
+const other = {
+  ...ticket,
+  id: "tkt_other",
+  linkID: "lnk_other",
+  target: {
+    ...ticket.target,
+    id: "tkt_other",
+    projectID: "prj_other",
+    title: "Other work",
+  },
+};
+function renderReverse() {
+  const c = client();
+  c.tickets.mockResolvedValue({ items: [ticket, other], nextCursor: null });
+  render(<ComponentTickets {...context(c)} component={component} />);
+  return c;
+}
+it("discards a checked but unsent unlink when a Project disappears, even if the same link returns", async () => {
+  const c = renderReverse();
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: /^解除事项关联/ }))[0],
+  );
+  fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
+  c.tickets.mockResolvedValueOnce({ items: [other], nextCursor: null });
+  fireEvent.focus(window);
+  await screen.findByRole("link", { name: /Other work/ });
+  expect(screen.queryByText(/Private work/)).toBeNull();
+  expect(screen.queryByRole("form")).toBeNull();
+  fireEvent.focus(window);
+  await screen.findByRole("link", { name: /Private work/ });
+  expect(screen.queryByRole("form")).toBeNull();
+  fireEvent.click(screen.getAllByRole("button", { name: /^解除事项关联/ })[0]);
+  expect(screen.getByLabelText("确认解除这一条关联")).toHaveProperty(
+    "checked",
+    false,
+  );
+  expect(c.unlink).not.toHaveBeenCalled();
+});
+it("keeps the reverse command locked through an in-flight read, lost receipt and a refused CSRF check", async () => {
+  const c = renderReverse();
+  let reject!: (error: Error) => void;
+  c.unlink
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    )
+    .mockRejectedValueOnce(
+      new AuthRequestError("校验失败", { status: 403, code: "csrf_failed" }),
+    );
+  const buttons = () =>
+    screen.getAllByRole("button", { name: /^解除事项关联/ });
+  await screen.findByRole("link", { name: /Private work/ });
+  fireEvent.click(buttons()[0]);
+  fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
+  fireEvent.click(screen.getByRole("button", { name: "确认解除" }));
+  expect(buttons()[1]).toHaveProperty("disabled", true);
+  fireEvent.click(buttons()[1]);
+  fireEvent.focus(window);
+  await screen.findByRole("link", { name: /Other work/ });
+  await act(async () => reject(new AuthRequestError("解除结果未知")));
+  await screen.findByText("解除结果未知");
+  expect(buttons()[1]).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("button", { name: "重试原解除请求" }));
+  await screen.findByText(/安全校验失败/);
+  expect(c.unlink).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "重试原解除请求" }));
+  await waitFor(() => expect(c.unlink).toHaveBeenCalledTimes(3));
+  expect(c.unlink.mock.calls).toEqual(Array(3).fill(c.unlink.mock.calls[0]));
+  expect(c.unlink.mock.calls[0].slice(0, 3)).toEqual([
+    "wrk_main",
+    ticket.id,
+    ticket.linkID,
+  ]);
+});
+
+const secondComponent = { ...component, id: "cmp_alt", key: "alternate" };
+it("identifies same-name candidates in the confirmation and freezes the selected key", async () => {
+  const c = client(),
+    props = context(c);
+  c.components.mockResolvedValue({
+    items: [],
+    nextCursor: null,
+    canLink: true,
+  });
+  c.link.mockRejectedValueOnce(new AuthRequestError("提交结果未知"));
+  vi.mocked(deliveryConfigurationClient.list).mockResolvedValue({
+    items: [component, secondComponent],
+    nextCursor: null,
+  });
+  render(<TicketComponents {...props} />);
+  const select = await screen.findByLabelText("选择组件");
+  fireEvent.change(select, { target: { value: component.id } });
+  expect(screen.getByText(/将事项/).textContent).toContain("Work · tkt_work");
+  expect(screen.getByText(/将事项/).textContent).toContain("Service · service");
+  fireEvent.click(screen.getByLabelText("确认关联这两个对象"));
+  fireEvent.change(select, { target: { value: secondComponent.id } });
+  expect(screen.getByLabelText("确认关联这两个对象")).toHaveProperty(
+    "checked",
+    false,
+  );
+  fireEvent.click(screen.getByLabelText("确认关联这两个对象"));
+  fireEvent.click(screen.getByRole("button", { name: "确认关联组件" }));
+  await screen.findByText("提交结果未知");
+  expect(screen.getByText(/将事项/).textContent).toContain(
+    "Service · alternate",
+  );
+  expect(c.link.mock.calls[0][2].component_id).toBe(secondComponent.id);
+});
+it.each([true, false])(
+  "distinguishes identical titles and names in both links and unlink confirmations, reverse=%s",
+  async (reverse) => {
+    const c = client(),
+      props = context(c);
+    const twin = { ...other, target: { ...ticket.target, id: other.id } };
+    c.tickets.mockResolvedValue({ items: [ticket, twin], nextCursor: null });
+    c.components.mockResolvedValue({
+      items: [
+        link,
+        {
+          ...link,
+          id: secondComponent.id,
+          target: secondComponent,
+          linkID: other.linkID,
+        },
+      ],
+      nextCursor: null,
+      canLink: true,
+    });
+    render(
+      reverse ? (
+        <ComponentTickets {...props} component={component} />
+      ) : (
+        <TicketComponents {...props} />
+      ),
+    );
+    const paths = reverse
+      ? ["tickets/tkt_work", "tickets/tkt_other"]
+      : ["components/cmp_service", "components/cmp_alt"];
+    const labels = reverse
+      ? [
+          "Private work · tkt_work · prj_main",
+          "Private work · tkt_other · prj_main",
+        ]
+      : ["Service · service", "Service · alternate"];
+    const button = reverse ? "解除事项关联" : "解除组件关联";
+    for (const [n, label] of labels.entries()) {
+      const a = await screen.findByRole("link", { name: label });
+      expect(a.getAttribute("href")).toBe("/workspaces/wrk_main/" + paths[n]);
+      const remove = screen.getByRole("button", { name: button + " " + label });
+      fireEvent.click(remove);
+      const form = screen.getByRole("form", { name: "解除事项与组件关联" });
+      expect(form.textContent).toContain(label);
+      expect(form.textContent).toContain(
+        reverse ? "Service · service" : "Work · tkt_work",
+      );
+      expect(within(form).getByLabelText("确认解除这一条关联")).toHaveProperty(
+        "checked",
+        false,
+      );
+    }
+    fireEvent.click(screen.getByLabelText("确认解除这一条关联"));
+    fireEvent.click(screen.getByRole("button", { name: "确认解除" }));
+    await waitFor(() => expect(c.unlink).toHaveBeenCalledOnce());
+    expect(c.unlink.mock.calls[0].slice(0, 3)).toEqual([
+      "wrk_main",
+      reverse ? other.id : ticket.id,
+      other.linkID,
+    ]);
+  },
+);

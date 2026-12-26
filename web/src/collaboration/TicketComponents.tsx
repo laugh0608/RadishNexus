@@ -1,5 +1,5 @@
 import { ticketStatusLabels } from "./ticket-status";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { AuthRequestError } from "../auth/api";
 import type { ConfigurationPage } from "../workspace/configuration-api";
 import { useAction, usePage } from "../workspace/configuration-hooks";
@@ -10,6 +10,7 @@ import {
   PageReadError,
 } from "../workspace/configuration-ui";
 import {
+  componentLabel,
   deliveryConfigurationClient,
   type DeliveryObject,
 } from "../workspace/delivery-configuration-api";
@@ -22,6 +23,16 @@ import {
   type TicketSummary,
 } from "./ticket-component-api";
 
+type Removal = { kind: "unlink"; linkID: string; component: DeliveryObject };
+export type TicketComponentTarget =
+  { kind: "link"; component: DeliveryObject } | Removal;
+type TicketComponentAction = ReturnType<
+  typeof useAction<TicketComponentTarget>
+>;
+
+function ticketLabel(title: string, id: string, projectID: string) {
+  return [title, id, projectID].join(" · ");
+}
 interface Context {
   workspaceID: string;
   onSessionExpired: () => void;
@@ -29,17 +40,19 @@ interface Context {
 }
 export function TicketComponents(
   props: Context & {
+    action: TicketComponentAction;
     ticketID: string;
     ticketTitle: string;
+    projectID: string;
     onChanged: () => void;
     onUnavailable: () => void;
   },
 ) {
   const { workspaceID, ticketID, onSessionExpired, onUnavailable } = props,
     client = props.client ?? ticketComponentClient;
-  const [canLink, setCanLink] = useState(false);
-  const [removing, setRemoving] =
-    useState<TicketComponentAssociation<DeliveryObject> | null>(null);
+  const { action } = props;
+  const { clear } = action;
+  const [selection, setSelection] = useState<Removal | null>(null);
   const load = useCallback(
     async (after: string | undefined, signal: AbortSignal) => {
       const page = await client.components(
@@ -48,25 +61,24 @@ export function TicketComponents(
         after,
         signal,
       );
-      if (!signal.aborted) {
-        setCanLink(page.canLink);
-        if (!page.canLink) setRemoving(null);
+      if (!signal.aborted && !page.canLink) {
+        clear();
+        setSelection(null);
       }
       return page;
     },
-    [client, workspaceID, ticketID],
+    [client, workspaceID, ticketID, clear],
   );
   const page = usePage(load, onSessionExpired, { onUnavailable });
-  const pageCanLink = page.page?.canLink === true;
-  const currentLink = page.page?.items.find((item) => item.id === removing?.id);
+  const canLink = page.page?.canLink === true;
+  const removing = action.target?.kind === "unlink" ? action.target : selection;
+  const currentLink = page.page?.items.find(
+    (item) => item.id === removing?.component.id,
+  );
   const changed = () => {
-    setRemoving(null);
+    setSelection(null);
     page.refresh();
     props.onChanged();
-  };
-  const writeUnavailable = () => {
-    setCanLink(false);
-    changed();
   };
   return (
     <section className="collaboration-panel" aria-label="涉及组件">
@@ -89,11 +101,23 @@ export function TicketComponents(
           {page.page.items.map((link) => (
             <li key={link.linkID}>
               <a href={componentPagePath(workspaceID, link.target.id)}>
-                {link.target.name} · {link.target.key}
+                {componentLabel(link.target)}
               </a>
               <span> · {link.target.status} </span>
               {link.canUnlink ? (
-                <button type="button" onClick={() => setRemoving(link)}>
+                <button
+                  type="button"
+                  aria-label={`解除组件关联 ${componentLabel(link.target)}`}
+                  disabled={!!action.target}
+                  onClick={() => {
+                    clear();
+                    setSelection({
+                      kind: "unlink",
+                      linkID: link.linkID,
+                      component: link.target,
+                    });
+                  }}
+                >
                   解除组件关联
                 </button>
               ) : null}
@@ -101,29 +125,25 @@ export function TicketComponents(
           ))}
         </ul>
       )}
-      {canLink ? (
-        <LinkComponent
-          {...props}
-          client={client}
-          pageCanLink={pageCanLink}
-          onChanged={changed}
-          onUnavailable={writeUnavailable}
-        />
-      ) : page.page ? (
+      {canLink && !removing ? (
+        <LinkComponent {...props} client={client} onChanged={changed} />
+      ) : page.page && !canLink ? (
         <p>当前仅可读取关联；新增或解除需要事项所属活跃项目的协作权限。</p>
       ) : null}
-      {removing && canLink ? (
+      {removing && canLink && action.target?.kind !== "link" ? (
         <UnlinkComponent
           key={removing.linkID}
           {...props}
           client={client}
           linkID={removing.linkID}
-          componentName={currentLink?.target.name ?? removing.target.name}
-          pageReady={pageCanLink}
+          component={currentLink?.target ?? removing.component}
+          pageReady={canLink}
           currentLink={currentLink}
           onChanged={changed}
-          onCancel={() => setRemoving(null)}
-          onUnavailable={writeUnavailable}
+          onCancel={() => {
+            clear();
+            setSelection(null);
+          }}
         />
       ) : null}
     </section>
@@ -132,9 +152,10 @@ export function TicketComponents(
 function LinkComponent(
   props: Context & {
     client: TicketComponentClient;
+    action: TicketComponentAction;
     ticketID: string;
     ticketTitle: string;
-    pageCanLink: boolean;
+    projectID: string;
     onChanged: () => void;
     onUnavailable: () => void;
   },
@@ -149,20 +170,63 @@ function LinkComponent(
       ),
     [props.workspaceID],
   );
-  const candidates = usePage(load, props.onSessionExpired),
-    action = useAction(props.onSessionExpired, props.onUnavailable);
-  const [selected, setSelected] = useState<DeliveryObject | null>(null),
-    [confirmed, setConfirmed] = useState(false);
+  const candidates = usePage(load, props.onSessionExpired, {
+    onUnavailable: props.onUnavailable,
+  });
+  const { action } = props;
+  const frozen =
+    action.target?.kind === "link" ? action.target.component : null;
+  const [choice, setChoice] = useState<DeliveryObject | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const current = candidates.page?.items.find(
+    (c) => c.id === (frozen ?? choice)?.id,
+  );
+  if (
+    choice &&
+    candidates.page &&
+    !frozen &&
+    (!current || current.status === "retired")
+  ) {
+    setChoice(null);
+    setConfirmed(false);
+  }
+  if (frozen && !candidates.page)
+    return candidates.error ? (
+      <PageReadError
+        message={candidates.error}
+        retryLabel="重试本页候选组件"
+        onRetry={candidates.retry}
+      />
+    ) : (
+      <p role="status">正在核对候选组件…</p>
+    );
+  if (frozen && action.uncertain && current?.status === "retired")
+    return (
+      <div>
+        <p role="status">
+          组件「{componentLabel(current)}
+          」已退休，不能重试原关联。请查看涉及组件列表核对当前关系。
+        </p>
+        <button
+          type="button"
+          disabled={action.busy}
+          onClick={() => {
+            action.clear();
+            setChoice(null);
+            setConfirmed(false);
+          }}
+        >
+          结束本次核对
+        </button>
+      </div>
+    );
+  const selected = frozen ?? current;
   const canSubmit =
-    props.pageCanLink &&
     !action.busy &&
-    confirmed &&
-    selected !== null &&
-    (action.uncertain ||
-      !!candidates.page?.items.some(
-        (c) => c.id === selected.id && c.status !== "retired",
-      ));
-  if (!props.pageCanLink) return null;
+    !!candidates.page &&
+    !!selected &&
+    current?.status !== "retired" &&
+    (!!frozen || (confirmed && !action.target));
   return (
     <form
       className="configuration-panel"
@@ -175,16 +239,22 @@ function LinkComponent(
           { component_id: selected.id, confirmed: true },
           (body) => props.client.link(props.workspaceID, props.ticketID, body),
           () => {
-            setSelected(null);
+            setChoice(null);
             setConfirmed(false);
             props.onChanged();
           },
+          { kind: "link", component: selected },
         );
       }}
     >
       <h3>关联组件</h3>
-      <fieldset disabled={action.busy || action.uncertain}>
-        <PageControls page={candidates} />
+      {candidates.error && (
+        <button type="button" disabled={action.busy} onClick={candidates.retry}>
+          重试本页候选组件
+        </button>
+      )}
+      <fieldset disabled={!!action.target}>
+        {!candidates.error && <PageControls page={candidates} />}
         {candidates.error ? (
           <p role="alert">{candidates.error}</p>
         ) : !candidates.page ? (
@@ -194,13 +264,9 @@ function LinkComponent(
         ) : (
           <Field label="选择组件">
             <select
-              value={
-                candidates.page.items.some((c) => c.id === selected?.id)
-                  ? selected?.id
-                  : ""
-              }
+              value={current?.id ?? ""}
               onChange={(e) => {
-                setSelected(
+                setChoice(
                   candidates.page?.items.find((c) => c.id === e.target.value) ??
                     null,
                 );
@@ -214,7 +280,7 @@ function LinkComponent(
                   value={c.id}
                   disabled={c.status === "retired"}
                 >
-                  {c.name} · {c.key} · {c.status}
+                  {componentLabel(c)} · {c.status}
                 </option>
               ))}
             </select>
@@ -223,12 +289,14 @@ function LinkComponent(
         {selected ? (
           <>
             <p>
-              将事项「{props.ticketTitle}」关联到组件「{selected.name}」。
+              将事项「
+              {ticketLabel(props.ticketTitle, props.ticketID, props.projectID)}
+              」关联到组件「{componentLabel(selected)}」。
             </p>
             <label>
               <input
                 type="checkbox"
-                checked={confirmed}
+                checked={!!frozen || confirmed}
                 onChange={(e) => setConfirmed(e.target.checked)}
               />
               确认关联这两个对象
@@ -236,11 +304,11 @@ function LinkComponent(
           </>
         ) : null}
       </fieldset>
-      {action.uncertain ? (
+      {frozen && action.uncertain ? (
         <p>结果尚未确认，已保留原请求。请重试以确认结果。</p>
       ) : null}
       <button type="submit" disabled={!canSubmit}>
-        {action.uncertain ? "重试原关联请求" : "确认关联组件"}
+        {frozen && action.uncertain ? "重试原关联请求" : "确认关联组件"}
       </button>
       <Feedback {...action} />
     </form>
@@ -249,9 +317,11 @@ function LinkComponent(
 function UnlinkComponent(
   props: Context & {
     client: TicketComponentClient;
+    action: TicketComponentAction;
     ticketID: string;
     ticketTitle: string;
-    componentName: string;
+    projectID: string;
+    component: DeliveryObject;
     linkID: string;
     pageReady: boolean;
     currentLink?: { linkID: string; canUnlink: boolean };
@@ -264,8 +334,8 @@ function UnlinkComponent(
     onUnavailable: () => void;
   },
 ) {
-  const [confirmed, setConfirmed] = useState(false),
-    action = useAction(props.onSessionExpired, props.onUnavailable);
+  const [confirmed, setConfirmed] = useState(false);
+  const { action, onCancel } = props;
   const {
     client,
     workspaceID,
@@ -277,8 +347,17 @@ function UnlinkComponent(
     reverseList,
   } = props;
   const ticketPage = reverseList?.page;
+  const sameLink = currentLink?.linkID === props.linkID;
+  // A filtered or replaced row can never restore an unsubmitted confirmation.
+  useLayoutEffect(() => {
+    if (
+      pageReady &&
+      (currentLink?.canUnlink === false || (!action.target && !sameLink))
+    )
+      onCancel();
+  }, [pageReady, action.target, sameLink, currentLink, onCancel]);
   // An absent row cannot confirm a new unlink, but may already have been removed by this request.
-  const needsTicketCheck = !!ticketPage && !currentLink && action.uncertain;
+  const needsTicketCheck = !!ticketPage && !currentLink && !!action.target;
   const [checked, setChecked] = useState<{
     page: NonNullable<typeof ticketPage>;
     error?: string;
@@ -322,7 +401,7 @@ function UnlinkComponent(
     ticketPage,
   ]);
   if (!pageReady || currentLink?.canUnlink === false) return null;
-  if (!action.uncertain && currentLink?.linkID !== props.linkID) return null;
+  if (!action.uncertain && !sameLink) return null;
   if (needsTicketCheck && reverseList) {
     if (!checked || checked.page !== ticketPage)
       return <p role="status">正在核对事项操作权限…</p>;
@@ -340,7 +419,7 @@ function UnlinkComponent(
       aria-label="解除事项与组件关联"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!confirmed || action.busy) return;
+        if ((!confirmed && !action.uncertain) || action.busy) return;
         void action.run(
           `ticket.component.unlink:${props.ticketID}:${props.linkID}`,
           { confirmed: true },
@@ -352,23 +431,29 @@ function UnlinkComponent(
               body,
             ),
           props.onChanged,
+          { kind: "unlink", linkID: props.linkID, component: props.component },
         );
       }}
     >
       <p>
-        解除事项「{props.ticketTitle}」与组件「{props.componentName}
+        解除事项「
+        {ticketLabel(props.ticketTitle, props.ticketID, props.projectID)}
+        」与组件「{componentLabel(props.component)}
         」的这一条关联。两端对象和历史记录会保留。
       </p>
       <label>
         <input
           type="checkbox"
-          checked={confirmed}
+          checked={!!action.target || confirmed}
           disabled={action.busy || action.uncertain}
           onChange={(e) => setConfirmed(e.target.checked)}
         />
         确认解除这一条关联
       </label>
-      <button type="submit" disabled={action.busy || !confirmed}>
+      <button
+        type="submit"
+        disabled={action.busy || (!confirmed && !action.uncertain)}
+      >
         {action.uncertain ? "重试原解除请求" : "确认解除"}
       </button>
       <button
@@ -384,13 +469,17 @@ function UnlinkComponent(
 }
 export function ComponentTickets(
   props: Context & {
-    componentID: string;
-    componentName: string;
+    component: DeliveryObject;
     refreshKey?: number;
     onUnavailable: () => void;
   },
 ) {
-  const { workspaceID, componentID, onSessionExpired, onUnavailable } = props,
+  const {
+      workspaceID,
+      component: { id: componentID },
+      onSessionExpired,
+      onUnavailable,
+    } = props,
     client = props.client ?? ticketComponentClient;
   const [removing, setRemoving] =
     useState<TicketComponentAssociation<TicketSummary> | null>(null);
@@ -402,14 +491,6 @@ export function ComponentTickets(
         after,
         signal,
       );
-      if (!signal.aborted) {
-        setRemoving((selected) =>
-          selected &&
-          page.items.some((item) => item.id === selected.id && !item.canUnlink)
-            ? null
-            : selected,
-        );
-      }
       // A successful read starts a new permission check even if the rows are identical.
       return { ...page };
     },
@@ -426,6 +507,16 @@ export function ComponentTickets(
     setRemoving(null);
     refresh();
   }, [refresh]);
+  const action = useAction<TicketComponentTarget>(
+    onSessionExpired,
+    closeAndRefresh,
+    closeAndRefresh,
+  );
+  const { clear } = action;
+  const revokeTicket = useCallback(() => {
+    clear();
+    closeAndRefresh();
+  }, [clear, closeAndRefresh]);
   return (
     <section className="configuration-panel" aria-label="涉及此组件的事项">
       <h2>涉及此组件的事项</h2>
@@ -455,15 +546,23 @@ export function ComponentTickets(
                   ) ?? undefined
                 }
               >
-                {link.target.title}
+                {ticketLabel(
+                  link.target.title,
+                  link.target.id,
+                  link.target.projectID,
+                )}
               </a>
-              <span>
-                {" · "}
-                {ticketStatusLabels[link.target.status]} ·{" "}
-                {link.target.projectID}{" "}
-              </span>
+              <span> · {ticketStatusLabels[link.target.status]} </span>
               {link.canUnlink ? (
-                <button type="button" onClick={() => setRemoving(link)}>
+                <button
+                  type="button"
+                  aria-label={`解除事项关联 ${ticketLabel(link.target.title, link.target.id, link.target.projectID)}`}
+                  disabled={!!action.target}
+                  onClick={() => {
+                    clear();
+                    setRemoving(link);
+                  }}
+                >
                   解除事项关联
                 </button>
               ) : null}
@@ -475,16 +574,21 @@ export function ComponentTickets(
         <UnlinkComponent
           {...props}
           key={removing.linkID}
+          action={action}
           client={client}
           ticketID={removing.target.id}
           ticketTitle={currentLink?.target.title ?? removing.target.title}
+          projectID={removing.target.projectID}
           linkID={removing.linkID}
           pageReady={!!page.page}
           currentLink={currentLink}
           reverseList={{ page: page.page, retry: page.retry }}
-          onCancel={() => setRemoving(null)}
+          onCancel={() => {
+            clear();
+            setRemoving(null);
+          }}
           onChanged={closeAndRefresh}
-          onUnavailable={closeAndRefresh}
+          onUnavailable={revokeTicket}
         />
       ) : null}
     </section>

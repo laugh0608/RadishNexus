@@ -44,8 +44,7 @@ export function ComponentPage(
               </section>
               <ComponentTickets
                 workspaceID={props.workspaceID}
-                componentID={value.id}
-                componentName={value.name}
+                component={value}
                 refreshKey={revision}
                 onSessionExpired={props.onSessionExpired}
                 onUnavailable={revoke}

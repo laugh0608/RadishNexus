@@ -271,11 +271,15 @@ it("retries the same component repository page without reloading its builds or t
     screen.getByRole("region", { name: "涉及此组件的事项" }),
   );
   await buildPanel.findByRole("link", { name: "cir_first" });
-  await ticketPanel.findByRole("link", { name: "First Ticket" });
+  await ticketPanel.findByRole("link", {
+    name: "First Ticket · tkt_first · prj_main",
+  });
   fireEvent.click(buildPanel.getByRole("button", { name: "下一页" }));
   fireEvent.click(ticketPanel.getByRole("button", { name: "下一页" }));
   await buildPanel.findByRole("link", { name: "cir_second" });
-  await ticketPanel.findByRole("link", { name: "Second Ticket" });
+  await ticketPanel.findByRole("link", {
+    name: "Second Ticket · tkt_second · prj_main",
+  });
   const failSecond = async () => {
     fireEvent.click(panel.getByRole("button", { name: "下一页" }));
     await panel.findByText("关联暂时无法读取");
@@ -291,7 +295,11 @@ it("retries the same component repository page without reloading its builds or t
     name: "Second · gitea · https://git.example.test · 123",
   });
   expect(buildPanel.getByRole("link", { name: "cir_second" })).toBeTruthy();
-  expect(ticketPanel.getByRole("link", { name: "Second Ticket" })).toBeTruthy();
+  expect(
+    ticketPanel.getByRole("link", {
+      name: "Second Ticket · tkt_second · prj_main",
+    }),
+  ).toBeTruthy();
   fireEvent.click(panel.getByRole("button", { name: "上一页" }));
   await panel.findByRole("link", { name: repositoryLabel });
   await failSecond();
@@ -1077,7 +1085,9 @@ it("rechecks independent component lists on retrying a failed parent read withou
   });
   c.link.mockRejectedValueOnce(new AuthRequestError("回执未知"));
   render(draw());
-  await screen.findByRole("link", { name: "Old project ticket" });
+  await screen.findByRole("link", {
+    name: "Old project ticket · tkt_prior · prj_prior",
+  });
   await selectRepository();
   fireEvent.click(screen.getByRole("button", { name: "确认关联" }));
   await screen.findByText("回执未知");
@@ -1088,7 +1098,11 @@ it("rechecks independent component lists on retrying a failed parent read withou
   fireEvent.focus(window);
   await screen.findByRole("alert");
   expect(tickets).toHaveBeenCalledTimes(2);
-  expect(screen.queryByRole("link", { name: "Old project ticket" })).toBeNull();
+  expect(
+    screen.queryByRole("link", {
+      name: "Old project ticket · tkt_prior · prj_prior",
+    }),
+  ).toBeNull();
   let finish!: (page: { items: never[]; nextCursor: null }) => void;
   tickets.mockImplementationOnce(
     () =>
@@ -1098,12 +1112,16 @@ it("rechecks independent component lists on retrying a failed parent read withou
   );
   fireEvent.click(screen.getByRole("button", { name: "刷新对象配置" }));
   const retry = await screen.findByRole("button", { name: "重试原关联请求" });
-  expect(screen.queryByRole("link", { name: "Old project ticket" })).toBeNull();
+  expect(
+    screen.queryByRole("link", {
+      name: "Old project ticket · tkt_prior · prj_prior",
+    }),
+  ).toBeNull();
   expect(tickets).toHaveBeenCalledTimes(3);
   expect(builds).toHaveBeenCalledTimes(3);
   await act(async () => finish({ items: [], nextCursor: null }));
   await screen.findByText("暂无可读的关联事项。");
-  expect(screen.queryByText("Old project ticket")).toBeNull();
+  expect(screen.queryByText(/Old project ticket/)).toBeNull();
   fireEvent.click(retry);
   await waitFor(() => expect(c.link.mock.calls).toEqual([request, request]));
 });

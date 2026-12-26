@@ -25,6 +25,10 @@ export interface DeliveryObject {
   canRevoke: boolean;
   canLinkRepository: boolean;
 }
+export function componentLabel(c: DeliveryObject) {
+  return [c.name, c.key].join(" · ");
+}
+
 export interface AuthorizationState {
   id: string;
   status: "active" | "revoked";
