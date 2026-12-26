@@ -115,6 +115,40 @@ const ticket: CollaborationView<TicketCurrent> = {
 };
 
 describe("CollaborationPage", () => {
+  it.each([
+    {
+      sourceMessage: undefined,
+      summary: "此工单由已接受的决策创建。",
+    },
+    {
+      sourceMessage: {
+        channelID: "chn_main",
+        messageID: "msg_source",
+        threadID: null,
+      },
+      summary: "此工单由消息创建。",
+    },
+    {
+      sourceMessage: null,
+      summary: "当前无权查看此工单的创建来源。",
+    },
+  ])(
+    "describes only the visible ticket source: $summary",
+    async ({ sourceMessage, summary }) => {
+      renderPage(
+        "ticket",
+        ticket.current.ref.id,
+        testClient({
+          loadView: vi.fn().mockResolvedValue({ ...ticket, sourceMessage }),
+        }),
+      );
+      await screen.findByText(summary);
+      expect(screen.queryByRole("link", { name: "打开原消息" }) !== null).toBe(
+        Boolean(sourceMessage),
+      );
+    },
+  );
+
   it("requires a fresh evidence preview before confirmation and discards the draft if that access is lost", async () => {
     const accepted = {
       ...decisionView,
@@ -167,7 +201,7 @@ describe("CollaborationPage", () => {
     expect(screen.queryByRole("button", { name: "保存复核" })).toBeNull();
     expect(client.reviewDecision).not.toHaveBeenCalled();
   });
-  it("retries an unknown review after its Decision is superseded", async () => {
+  async function supersedeAfterLostReviewResponse(withSupplement: boolean) {
     const accepted = {
       ...decisionView,
       current: acceptedDecision,
@@ -184,15 +218,28 @@ describe("CollaborationPage", () => {
     const reviewDecision = vi
       .fn()
       .mockRejectedValueOnce(new CollaborationRequestError("连接中断"))
-      .mockResolvedValueOnce({});
-    const loadView = vi.fn().mockResolvedValue(accepted);
+      .mockResolvedValue({});
+    const loadEvidence = vi.fn().mockResolvedValue(threadView);
+    let superseded = false;
+    const loadView: CollaborationClient["loadView"] = async (_, kind) => {
+      if (kind === "thread") return loadEvidence();
+      if (!superseded) return accepted;
+      return {
+        ...accepted,
+        current: {
+          ...acceptedDecision,
+          status: "superseded",
+          decisionRevision: 3,
+        },
+        capabilities: { ...accepted.capabilities, review: false },
+      };
+    };
+    const createOperationID = vi.fn(() => "web:review");
     renderPage(
       "decision",
       "dec_choice",
       testClient({ loadView, reviewDecision }),
-      {
-        createOperationID: () => "web:review",
-      },
+      { createOperationID },
     );
     fireEvent.click(
       await screen.findByRole("button", { name: "记录人工复核" }),
@@ -203,19 +250,23 @@ describe("CollaborationPage", () => {
     fireEvent.change(screen.getByLabelText("复核说明"), {
       target: { value: "需要重评新约束。" },
     });
+    if (withSupplement) {
+      fireEvent.change(screen.getByLabelText("补充 Thread 链接（可选）"), {
+        target: { value: "/workspaces/wrk_main/threads/thr_source" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "核对补充讨论" }));
+      await screen.findByText(`补充讨论 · ${thread.title}`);
+    }
     fireEvent.click(screen.getByLabelText("确认按所示版本保存本次人工复核"));
     fireEvent.click(screen.getByRole("button", { name: "保存复核" }));
     await screen.findByText("复核结果暂未确认，可以重试原操作。");
 
-    loadView.mockResolvedValue({
-      ...accepted,
-      current: {
-        ...acceptedDecision,
-        status: "superseded",
-        decisionRevision: 3,
-      },
-      capabilities: { ...accepted.capabilities, review: false },
-    });
+    superseded = true;
+    return { reviewDecision, loadEvidence, createOperationID };
+  }
+
+  it("retries an unknown review after its Decision is superseded", async () => {
+    const { reviewDecision } = await supersedeAfterLostReviewResponse(false);
     fireEvent.focus(window);
     fireEvent.click(await screen.findByRole("button", { name: "重试原复核" }));
     await waitFor(() => expect(reviewDecision).toHaveBeenCalledTimes(2));
@@ -227,6 +278,67 @@ describe("CollaborationPage", () => {
     });
     await screen.findByText("已确认复核记录。");
     expect(screen.queryByRole("button", { name: "记录人工复核" })).toBeNull();
+  });
+
+  it("waits for fresh evidence access before retrying the original review", async () => {
+    const { reviewDecision, loadEvidence, createOperationID } =
+      await supersedeAfterLostReviewResponse(true);
+    let release!: () => void;
+    loadEvidence.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = () => resolve(threadView);
+      }),
+    );
+    fireEvent.focus(window);
+    await screen.findByText("原接受结论 · 已被替代");
+    const retry = screen.getByRole("button", { name: "重试原复核" });
+    expect(retry).toHaveProperty("disabled", true);
+    await act(async () => release());
+    expect(retry).toHaveProperty("disabled", false);
+    expect(reviewDecision).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry);
+    await screen.findByText("已确认复核记录。");
+    expect(reviewDecision).toHaveBeenCalledTimes(2);
+    expect(createOperationID).toHaveBeenCalledOnce();
+    const [first, second] = reviewDecision.mock.calls;
+    expect(second?.slice(0, 3)).toEqual(first?.slice(0, 3));
+    expect(second?.[2]).toMatchObject({
+      clientOperationID: "web:review",
+      baseDecisionRevision: 2,
+      additionalEvidence: thread.ref,
+    });
+  });
+
+  it("drops the pending review when the supplemental discussion becomes unreadable", async () => {
+    const { reviewDecision, loadEvidence } =
+      await supersedeAfterLostReviewResponse(true);
+    loadEvidence.mockRejectedValueOnce(
+      new CollaborationRequestError("不可读", { status: 404 }),
+    );
+    fireEvent.focus(window);
+    await screen.findByText("无法重新读取补充证据。");
+    await screen.findByText("原接受结论 · 已被替代");
+    expect(screen.queryByRole("button", { name: "重试原复核" })).toBeNull();
+    expect(screen.queryByText(/补充讨论 ·/)).toBeNull();
+    expect(screen.queryByDisplayValue("需要重评新约束。")).toBeNull();
+    expect(reviewDecision).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the pending review if access is revoked between the check and retry", async () => {
+    const { reviewDecision } = await supersedeAfterLostReviewResponse(true);
+    reviewDecision.mockRejectedValueOnce(
+      new CollaborationRequestError("无权复核", { status: 403 }),
+    );
+    fireEvent.focus(window);
+    await screen.findByText("原接受结论 · 已被替代");
+    const retry = screen.getByRole("button", { name: "重试原复核" });
+    await waitFor(() => expect(retry).toHaveProperty("disabled", false));
+    fireEvent.click(retry);
+    await screen.findByText("无权复核");
+    await screen.findByText("原接受结论 · 已被替代");
+    expect(screen.queryByRole("button", { name: "重试原复核" })).toBeNull();
+    expect(screen.queryByText("已确认复核记录。")).toBeNull();
+    expect(reviewDecision).toHaveBeenCalledTimes(2);
   });
 
   it("removes private review history when the refreshed read loses evidence access", async () => {
@@ -504,6 +616,55 @@ describe("CollaborationPage", () => {
     );
   });
 
+  it.each([403, 409])(
+    "rereads the current Thread after a known proposal rejection (%i) and generates a new operation on resubmit",
+    async (status) => {
+      const proposeDecision = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new CollaborationRequestError("当前权限或对象已变化。", { status }),
+        )
+        .mockResolvedValueOnce({
+          decision: proposedDecision,
+          sourceThread: { type: "thread", id: "thr_source" },
+          created: true,
+        });
+      const loadView = vi.fn().mockResolvedValue(threadView);
+      const createOperationID = vi
+        .fn()
+        .mockReturnValueOnce("web:proposal-first")
+        .mockReturnValueOnce("web:proposal-second");
+      renderPage(
+        "thread",
+        "thr_source",
+        testClient({ loadView, proposeDecision }),
+        { createOperationID },
+      );
+      await screen.findByRole("heading", {
+        name: "Choose the collaboration boundary",
+      });
+      fireEvent.change(screen.getByLabelText("Decision 问题"), {
+        target: { value: "Keep the draft after a known rejection?" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "创建 Proposed Decision" }),
+      );
+      await screen.findByText("当前权限或对象已变化。");
+      await waitFor(() => expect(loadView).toHaveBeenCalledTimes(2));
+      fireEvent.click(
+        screen.getByRole("button", { name: "创建 Proposed Decision" }),
+      );
+      await screen.findByText(/Proposed Decision 已创建/);
+      expect(createOperationID).toHaveBeenCalledTimes(2);
+      expect(proposeDecision.mock.calls[0]?.[2]).toMatchObject({
+        clientOperationID: "web:proposal-first",
+      });
+      expect(proposeDecision.mock.calls[1]?.[2]).toMatchObject({
+        clientOperationID: "web:proposal-second",
+      });
+    },
+  );
+
   it("requires explicit human confirmation before accepting a Decision", async () => {
     const acceptDecision = vi.fn().mockResolvedValue(acceptedDecision);
     const createTicket = vi.fn().mockResolvedValue({
@@ -738,6 +899,36 @@ describe("CollaborationPage", () => {
     expect(
       await screen.findByRole("heading", { name: "无法读取这个协作对象" }),
     ).toBeDefined();
+    expect(screen.queryByText("Choose the collaboration boundary")).toBeNull();
+    expect(screen.queryByDisplayValue("Draft question")).toBeNull();
+  });
+
+  it("clears the rendered object and draft before returning to the shell when a write expires the Session", async () => {
+    const onSessionExpired = vi.fn();
+    const proposeDecision = vi.fn().mockRejectedValue(
+      new CollaborationRequestError("当前会话已失效，请重新登录。", {
+        code: "unauthenticated",
+        status: 401,
+      }),
+    );
+    render(
+      <CollaborationPage
+        client={testClient({ proposeDecision })}
+        entityID="thr_source"
+        entityType="thread"
+        onSessionExpired={onSessionExpired}
+        workspaceID="wrk_main"
+      />,
+    );
+    await screen.findByText("Choose the collaboration boundary");
+    fireEvent.change(screen.getByLabelText("Decision 问题"), {
+      target: { value: "Draft question" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "创建 Proposed Decision" }),
+    );
+
+    await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
     expect(screen.queryByText("Choose the collaboration boundary")).toBeNull();
     expect(screen.queryByDisplayValue("Draft question")).toBeNull();
   });
@@ -1671,6 +1862,44 @@ describe("creating a document from a Ticket", () => {
         "ticket-page",
       ]);
       expect(write).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["create", "preview"] as const)(
+    "keeps the document form after a CSRF-rejected %s",
+    async (operation) => {
+      const write = vi
+        .spyOn(documentClient, operation)
+        .mockRejectedValue(
+          new DocumentError(
+            "安全校验失败，请重新登录。",
+            403,
+            undefined,
+            "csrf_failed",
+          ),
+        );
+      renderPage(
+        "ticket",
+        "tkt_one",
+        testClient({ loadView: vi.fn().mockResolvedValue(ticket) }),
+      );
+      await fillForm();
+      fireEvent.click(
+        button(operation === "create" ? "创建设计文档" : "预览文档"),
+      );
+
+      await screen.findByText("安全校验失败，请重新登录。");
+      const form = screen.getByRole("region", { name: "创建设计文档" });
+      expect(within(form).getByLabelText("文档标题")).toHaveProperty(
+        "value",
+        "合成设计",
+      );
+      expect(within(form).getByLabelText("Markdown 正文")).toHaveProperty(
+        "value",
+        "合成正文",
+      );
+      expect(screen.queryByText(/文档表单已关闭/)).toBeNull();
+      expect(write).toHaveBeenCalledOnce();
     },
   );
 

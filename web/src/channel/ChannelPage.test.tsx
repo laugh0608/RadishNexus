@@ -258,10 +258,126 @@ describe("ChannelPage", () => {
       "chn_main",
       "msg_newer",
       { title: "Investigate latency", visibility: "restricted" },
+      expect.any(AbortSignal),
     );
     expect(startThread.mock.calls[0]).not.toContain(
       "Newer authoritative body.",
     );
+  });
+
+  it("keeps a Thread draft when a canceled creation resolves late", async () => {
+    const pending = deferred<{
+      id: string;
+      channelID: string;
+      sourceMessageID: string;
+      title: string;
+      visibility: "project" | "restricted";
+      createdAt: string;
+    }>();
+    const startThread = vi.fn().mockReturnValue(pending.promise);
+    const client = testClient({
+      listMessages: vi.fn().mockResolvedValue({
+        messages: [newerMessage],
+        olderCursor: null,
+      }),
+      startThread,
+    });
+    renderChannel(client);
+    await screen.findByText("Newer authoritative body.");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "从此消息发起 Thread" }),
+    );
+    fireEvent.change(screen.getByLabelText("Thread 标题"), {
+      target: { value: "Keep this draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建 Thread" }));
+    const signal = startThread.mock.calls[0]?.[4] as AbortSignal;
+
+    fireEvent.focus(window);
+    expect(signal.aborted).toBe(true);
+    await act(async () =>
+      pending.resolve({
+        id: "thr_late",
+        channelID: "chn_main",
+        sourceMessageID: "msg_newer",
+        title: "Keep this draft",
+        visibility: "project",
+        createdAt: "2026-09-01T03:02:00Z",
+      }),
+    );
+
+    expect(screen.getByDisplayValue("Keep this draft")).toBeDefined();
+    expect(screen.queryByText("thr_late")).toBeNull();
+  });
+
+  it.each([
+    new ChannelRequestError("结果未确认"),
+    new ChannelRequestError("来源 Message 已有 Thread", { status: 409 }),
+  ])(
+    "reads back an existing Thread after an ambiguous creation",
+    async (error) => {
+      const startThread = vi.fn().mockRejectedValue(error);
+      const getStartedThread = vi.fn().mockResolvedValue({
+        id: "thr_confirmed",
+        title: "已有讨论",
+      });
+      const client = testClient({
+        listMessages: vi.fn().mockResolvedValue({
+          messages: [newerMessage],
+          olderCursor: null,
+        }),
+        startThread,
+        getStartedThread,
+      });
+      renderChannel(client);
+      await screen.findByText("Newer authoritative body.");
+      fireEvent.click(
+        screen.getByRole("button", { name: "从此消息发起 Thread" }),
+      );
+      fireEvent.change(screen.getByLabelText("Thread 标题"), {
+        target: { value: "已有讨论" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "创建 Thread" }));
+
+      await screen.findByText("已确认此前创建的同一 Thread");
+      expect(screen.getByText("thr_confirmed")).toBeDefined();
+      expect(screen.queryByRole("button", { name: "创建 Thread" })).toBeNull();
+      expect(startThread).toHaveBeenCalledOnce();
+      expect(getStartedThread).toHaveBeenCalledWith(
+        "wrk_main",
+        "chn_main",
+        "msg_newer",
+        expect.any(AbortSignal),
+      );
+    },
+  );
+
+  it("keeps the Thread draft when ambiguous readback finds no Thread", async () => {
+    const startThread = vi
+      .fn()
+      .mockRejectedValue(new ChannelRequestError("结果未确认"));
+    const client = testClient({
+      listMessages: vi.fn().mockResolvedValue({
+        messages: [newerMessage],
+        olderCursor: null,
+      }),
+      startThread,
+      getStartedThread: vi.fn().mockResolvedValue(null),
+    });
+    renderChannel(client);
+    await screen.findByText("Newer authoritative body.");
+    fireEvent.click(
+      screen.getByRole("button", { name: "从此消息发起 Thread" }),
+    );
+    fireEvent.change(screen.getByLabelText("Thread 标题"), {
+      target: { value: "保留此草稿" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建 Thread" }));
+
+    await screen.findByText("Thread 创建结果尚未确认，请重试原操作。");
+    expect(screen.getByDisplayValue("保留此草稿")).toBeDefined();
+    expect(screen.getByRole("button", { name: "创建 Thread" })).toBeDefined();
   });
 
   it("reads on demand after remount and discards a late lookup after focus", async () => {
@@ -387,6 +503,42 @@ describe("ChannelPage", () => {
       />,
     );
     await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+  });
+
+  it("clears rendered history and drafts before returning to the shell when a later request expires", async () => {
+    const onSessionExpired = vi.fn();
+    const client = testClient({
+      listMessages: vi
+        .fn()
+        .mockResolvedValueOnce({
+          messages: [newerMessage],
+          olderCursor: "older_cursor",
+        })
+        .mockRejectedValueOnce(
+          new ChannelRequestError("当前会话已失效，请重新登录。", {
+            code: "unauthenticated",
+            status: 401,
+          }),
+        ),
+    });
+    render(
+      <ChannelPage
+        channelID="chn_main"
+        client={client}
+        onSessionExpired={onSessionExpired}
+        realtimeClient={immediateRealtimeClient()}
+        workspaceID="wrk_main"
+      />,
+    );
+    await screen.findByText(newerMessage.body);
+    fireEvent.change(screen.getByLabelText("正文"), {
+      target: { value: "Unsubmitted secret draft." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "读取更早消息" }));
+
+    await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+    expect(screen.queryByText(newerMessage.body)).toBeNull();
+    expect(screen.queryByDisplayValue("Unsubmitted secret draft.")).toBeNull();
   });
 
   it("establishes ready before history and buffers an intervening Message", async () => {

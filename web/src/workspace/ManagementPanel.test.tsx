@@ -7,8 +7,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
-import { ManagementPanel } from "./ManagementPanel";
-import { managementClient as api } from "./management-api";
+import { ManagementPanel, ManagementReceipts } from "./ManagementPanel";
+import {
+  managementClient as api,
+  rememberManagementOperation,
+} from "./management-api";
 vi.mock("./management-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./management-api")>()),
   managementClient: {
@@ -65,12 +68,12 @@ const plan = {
   policy: "membership-management-v1",
   digest: "a".repeat(64),
 } as const;
-function show() {
+function show(onSessionExpired = vi.fn()) {
   return render(
     <ManagementPanel
       scope={scope}
       userID="usr_owner"
-      onSessionExpired={vi.fn()}
+      onSessionExpired={onSessionExpired}
     />,
   );
 }
@@ -135,6 +138,17 @@ it("clears stale confirmation after a version conflict", async () => {
   expect(screen.queryByRole("button", { name: "确认暂停成员" })).toBeNull();
   expect(screen.queryByRole("button", { name: "以原内容重试" })).toBeNull();
 });
+it("clears the private roster before reporting an expired session", async () => {
+  const expired = vi.fn();
+  vi.mocked(api.preview).mockRejectedValueOnce(
+    new AuthRequestError("会话已失效", { status: 401 }),
+  );
+  show(expired);
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "暂停成员" }));
+  await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+  expect(screen.queryByText("Member")).toBeNull();
+});
 it("clears private roster on restoration failure and ignores a late unmounted request", async () => {
   const mounted = show();
   await open();
@@ -154,4 +168,31 @@ it("clears private roster on restoration failure and ignores a late unmounted re
   mounted.unmount();
   await act(async () => finish(page));
   expect(screen.queryByText("Member")).toBeNull();
+});
+
+it("clears a protected receipt before reporting an expired session", async () => {
+  const expired = vi.fn();
+  const operation = crypto.randomUUID();
+  rememberManagementOperation("usr_owner", "wrk_main", operation);
+  vi.mocked(api.result)
+    .mockResolvedValueOnce({
+      result: "applied",
+      operationID: operation,
+      action: "management.workspace.reinvite",
+      scopeID: "wrk_main",
+      targetID: "usr_member",
+      occurredAt: "2026-12-20T00:00:00Z",
+      invitation: {
+        token: "sensitive-invitation-token",
+        expiresAt: "2026-12-21T00:00:00Z",
+      },
+    })
+    .mockRejectedValueOnce(new AuthRequestError("过期", { status: 401 }));
+  render(<ManagementReceipts userID="usr_owner" onSessionExpired={expired} />);
+  fireEvent.click(screen.getByRole("button", { name: "成员操作结果查询" }));
+  fireEvent.click(screen.getByRole("button", { name: "查询结果" }));
+  await screen.findByDisplayValue("sensitive-invitation-token");
+  fireEvent.click(screen.getByRole("button", { name: "查询结果" }));
+  await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+  expect(screen.queryByDisplayValue("sensitive-invitation-token")).toBeNull();
 });

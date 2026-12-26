@@ -253,6 +253,7 @@ function ConfigurationEditor({
       (e) => {
         if (controller.signal.aborted) return;
         if (e instanceof AuthRequestError && e.status === 401) {
+          setResult(null);
           onSessionExpired();
           return;
         }

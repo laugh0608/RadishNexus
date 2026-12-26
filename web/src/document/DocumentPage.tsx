@@ -68,6 +68,12 @@ type HistoryPage = {
   error?: string;
 };
 
+const draftLabels = {
+  clean: "编辑中",
+  dirty: "未保存更改",
+  pending: "保存待确认",
+};
+
 export function DocumentPage({
   workspaceID,
   documentID,
@@ -96,6 +102,18 @@ export function DocumentPage({
   const [preview, setPreview] = useState<View | null>(null),
     [history, setHistory] = useState<HistoryPage | null>(null),
     [selected, setSelected] = useState<Revision | null>(null);
+  const [restoreConflictRevision, setRestoreConflictRevision] = useState<
+    number | null
+  >(null);
+  const needsRestoreRead =
+    restoreConflictRevision !== null &&
+    (view?.current.revision ?? 0) < restoreConflictRevision;
+  const [awaitingReadback, setAwaitingReadback] = useState(false);
+  const showingPrevious = awaitingReadback || needsRestoreRead;
+  const historyHead =
+    history?.cursors.length === 1
+      ? history.page?.items[0]?.revision
+      : undefined;
   const [informationOpen, setInformationOpen] = useState(false);
   const [readOnlyReason, setReadOnlyReason] = useState("");
   const canWrite =
@@ -114,7 +132,7 @@ export function DocumentPage({
   }, [history]);
   useEffect(() => {
     if (selected) comparisonHeading.current?.focus();
-  }, [selected]);
+  }, [selected, restoreConflictRevision, needsRestoreRead]);
   useEffect(() => {
     if (editing) titleInput.current?.focus();
   }, [editing]);
@@ -131,7 +149,7 @@ export function DocumentPage({
   } | null>(null);
   const mounted = useRef(true),
     generation = useRef(0),
-    draftChanged = useRef(false),
+    knownRevision = useRef(0),
     busyRef = useRef(false),
     refreshAfterAction = useRef(false),
     previewRequest = useRef<AbortController | null>(null);
@@ -139,14 +157,20 @@ export function DocumentPage({
     editing &&
     (title !== (view?.current.title ?? "") ||
       body !== (view?.current.body_markdown ?? ""));
+  // A focus read can match the submitted text before its receipt arrives.
+  const draftState =
+    pending?.kind === "save" ? "pending" : dirty ? "dirty" : "clean";
+  const draftRef = useRef<keyof typeof draftLabels>(draftState);
   useEffect(() => {
-    draftChanged.current = dirty;
-  }, [dirty]);
+    draftRef.current = draftState;
+  }, [draftState]);
   useDraftGuard(dirty || pending !== null);
   const clearDocument = useCallback((reason = "") => {
     generation.current++;
+    // Keep the revision floor for this document even when access loss clears its content.
+    setAwaitingReadback(false);
     previewRequest.current?.abort();
-    draftChanged.current = false;
+    draftRef.current = "clean";
     setInformationOpen(false);
     setNotice("");
     setView(null);
@@ -157,6 +181,7 @@ export function DocumentPage({
     setPreview(null);
     setHistory(null);
     setSelected(null);
+    setRestoreConflictRevision(null);
     setPending(null);
     setConflict(false);
     setReadOnlyReason(reason);
@@ -181,38 +206,57 @@ export function DocumentPage({
   useEffect(() => {
     baseRef.current = base;
   }, [base]);
-  const load = useCallback(() => {
-    const ticket = ++generation.current;
-    return Promise.resolve()
-      .then(() => client.read(workspaceID, documentID))
-      .then(
-        (next) => {
-          if (!mounted.current || ticket !== generation.current) return;
-          setView(next);
-          setFailure((previous) => (previous?.clearOnRead ? null : previous));
-          setDenied(false);
-          if (!next.capabilities.write_document) {
-            previewRequest.current?.abort();
-            draftChanged.current = false;
-            setEditing(false);
-            setPreview(null);
-            setPending(null);
-            setConflict(false);
-            setFailure(null);
-            setNotice("");
-          }
-          if (!draftChanged.current) {
-            setTitle(next.current.title);
-            setBody(next.current.body_markdown);
-            setBase(next.current.revision);
-          } else if (next.current.revision !== baseRef.current)
-            setConflict(true);
-        },
-        (e) => {
-          if (ticket === generation.current) fail(e, true);
-        },
-      );
-  }, [client, workspaceID, documentID, fail]);
+  const load = useCallback(
+    (minimumRevision = 0) => {
+      const ticket = ++generation.current;
+      return Promise.resolve()
+        .then(() => client.read(workspaceID, documentID))
+        .then(
+          (next) => {
+            if (!mounted.current || ticket !== generation.current) return false;
+            const required = Math.max(knownRevision.current, minimumRevision);
+            if (next.current.revision < required) {
+              if (!next.capabilities.write_document) clearDocument();
+              fail(
+                new DocumentError("当前正文版本落后，请重新读取最新版本。"),
+                true,
+              );
+              return false;
+            }
+            knownRevision.current = next.current.revision;
+            setAwaitingReadback(false);
+            setView(next);
+            setFailure((previous) => (previous?.clearOnRead ? null : previous));
+            setDenied(false);
+            if (!next.capabilities.write_document) {
+              previewRequest.current?.abort();
+              draftRef.current = "clean";
+              setEditing(false);
+              setPreview(null);
+              setPending(null);
+              setConflict(false);
+              setFailure(null);
+              setNotice("");
+            }
+            if (draftRef.current === "clean") {
+              setTitle(next.current.title);
+              setBody(next.current.body_markdown);
+              setBase(next.current.revision);
+            } else if (
+              draftRef.current === "dirty" &&
+              next.current.revision !== baseRef.current
+            )
+              setConflict(true);
+            return true;
+          },
+          (e) => {
+            if (ticket === generation.current) fail(e, true);
+            return false;
+          },
+        );
+    },
+    [client, workspaceID, documentID, clearDocument, fail],
+  );
   useEffect(() => {
     mounted.current = true;
     void load();
@@ -252,7 +296,8 @@ export function DocumentPage({
       if (
         permission === "write" &&
         e instanceof DocumentError &&
-        e.status === 403
+        e.status === 403 &&
+        e.code !== "csrf_failed"
       ) {
         clearDocument(e.message);
         refreshAfterAction.current = false;
@@ -303,10 +348,17 @@ export function DocumentPage({
         setEditing(false);
         setConflict(false);
         setSelected(null);
+        setRestoreConflictRevision(null);
         setHistory(null);
         setPreview(null);
-        draftChanged.current = false;
-        setNotice(`已保存版本 ${result.applied_revision}，正在读取当前版本。`);
+        draftRef.current = "clean";
+        // A replay can acknowledge a revision older than one already read on focus.
+        knownRevision.current = Math.max(
+          knownRevision.current,
+          result.applied_revision,
+        );
+        setAwaitingReadback(true);
+        setNotice(`本次操作已保存为版本 ${result.applied_revision}。`);
         await load();
       } catch (e) {
         if (!mounted.current || ticket !== generation.current) return;
@@ -317,6 +369,13 @@ export function DocumentPage({
         ) {
           setPending(null);
           if (e.status === 409) {
+            if (operation.kind === "restore") {
+              if (e.currentRevision === undefined) throw e;
+              setNotice("");
+              setRestoreConflictRevision(e.currentRevision);
+              await load(e.currentRevision);
+              return;
+            }
             setConflict(true);
             await load();
           }
@@ -348,10 +407,17 @@ export function DocumentPage({
       const ticket = generation.current;
       setSelected(null);
       const result = await client.revision(workspaceID, documentID, n);
-      if (mounted.current && ticket === generation.current) {
-        setInformationOpen(false);
-        setSelected(result);
-      }
+      if (!mounted.current || ticket !== generation.current) return;
+      const minimum = Math.max(
+        n,
+        historyHead ?? 0,
+        view?.current.revision ?? 0,
+        restoreConflictRevision ?? 0,
+      );
+      if (!(await load(minimum)) || !mounted.current) return;
+      setInformationOpen(false);
+      setRestoreConflictRevision(null);
+      setSelected(result);
     });
   const getPreview = () =>
     act("write", async () => {
@@ -477,7 +543,7 @@ export function DocumentPage({
               <button
                 className="primary-button"
                 type="button"
-                disabled={busy || pending !== null}
+                disabled={busy || pending !== null || awaitingReadback}
                 onClick={startEditing}
               >
                 编辑文档
@@ -496,6 +562,11 @@ export function DocumentPage({
           {notice}
         </p>
       ) : null}
+      {awaitingReadback && !busy && (
+        <p className="document-feedback" role="status">
+          当前显示上次读取的正文。请先读取最新版本，再编辑或恢复。
+        </p>
+      )}
       {view && !canWrite ? (
         <p className="document-feedback" role="status">
           {readOnlyReason
@@ -531,7 +602,7 @@ export function DocumentPage({
               <section className="document-editor" aria-label="编辑文档">
                 <div className="document-metadata">
                   <span className="document-badge document-badge--warning">
-                    {dirty ? "未保存更改" : "编辑中"}
+                    {draftLabels[draftState]}
                   </span>
                   <span>基于版本 {base}</span>
                 </div>
@@ -612,7 +683,8 @@ export function DocumentPage({
                   <h1>{view.current.title}</h1>
                   <div className="document-metadata">
                     <span className="document-badge">
-                      版本 {view.current.revision}
+                      {showingPrevious ? "上次读取 · " : ""}版本{" "}
+                      {view.current.revision}
                     </span>
                     <span>
                       {view.current.created_by.id} 更新于{" "}
@@ -662,6 +734,30 @@ export function DocumentPage({
                 </h2>
                 {history.page ? (
                   <>
+                    {historyHead !== undefined &&
+                      historyHead > view.current.revision && (
+                        <p className="document-help" role="status">
+                          历史中已有版本 {historyHead}，当前显示版本{" "}
+                          {view.current.revision}
+                          。选择版本对比时会重新读取正文。
+                        </p>
+                      )}
+                    {historyHead !== undefined &&
+                      historyHead < view.current.revision && (
+                        <div className="configuration-actions">
+                          <span role="status">
+                            正文已更新到版本 {view.current.revision}
+                            ，历史列表仍从版本 {historyHead} 开始。
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy || pending !== null}
+                            onClick={() => void loadHistory()}
+                          >
+                            刷新版本历史
+                          </button>
+                        </div>
+                      )}
                     <ol>
                       {history.page.items.map((item) => (
                         <li key={item.revision}>
@@ -750,9 +846,17 @@ export function DocumentPage({
                 <h2 ref={comparisonHeading} tabIndex={-1}>
                   历史版本 {selected.revision} · {selected.title}
                 </h2>
+                {restoreConflictRevision !== null && canWrite && !pending && (
+                  <p role="alert">
+                    {needsRestoreRead
+                      ? `恢复未执行。文档已有版本 ${restoreConflictRevision}，请先读取最新版本。`
+                      : `恢复未执行。正文已更新到版本 ${view.current.revision}，请重新对比后再确认。`}
+                  </p>
+                )}
                 <Source key={selected.revision} revision={selected} />
                 <h3>
-                  当前版本 {view.current.revision} · {view.current.title}
+                  {showingPrevious ? "上次读取版本" : "当前版本"}{" "}
+                  {view.current.revision} · {view.current.title}
                 </h3>
                 <Source
                   key={`current-${view.current.revision}`}
@@ -767,6 +871,7 @@ export function DocumentPage({
                       type="button"
                       disabled={
                         busy ||
+                        showingPrevious ||
                         dirty ||
                         pending !== null ||
                         selected.view === null
@@ -788,11 +893,14 @@ export function DocumentPage({
             ) : null}
 
             <footer className="document-reading-footer">
-              <span>当前已保存版本 {view.current.revision}</span>
+              <span>
+                {showingPrevious ? "上次读取版本" : "当前已保存版本"}{" "}
+                {view.current.revision}
+              </span>
               <button
                 type="button"
                 disabled={busy || pending !== null}
-                onClick={() => void load()}
+                onClick={() => void load(restoreConflictRevision ?? 0)}
               >
                 读取最新版本
               </button>

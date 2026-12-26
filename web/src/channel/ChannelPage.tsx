@@ -62,6 +62,7 @@ type MessageDiscussion =
       status: "visible";
       thread: ReadableStartedThread;
       created: boolean;
+      confirmed?: boolean;
     };
 
 export function ChannelPage({
@@ -110,6 +111,26 @@ export function ChannelPage({
     setDiscussion(null);
   }, []);
 
+  const clearInteractiveState = useCallback(() => {
+    setMessageBody("");
+    setMessageError(null);
+    setMessageNotice(null);
+    setPendingMessage(null);
+    setMessageSending(false);
+    setThreadDraft(null);
+    setThreadSending(false);
+    setThreadError(null);
+    forgetDiscussion();
+  }, [forgetDiscussion]);
+
+  const clearProtectedState = useCallback(() => {
+    historyRead.current?.abort();
+    setOlderLoading(false);
+    setOlderError(null);
+    clearInteractiveState();
+    dispatch({ type: "connect" });
+  }, [clearInteractiveState]);
+
   useEffect(() => {
     window.addEventListener("focus", forgetDiscussion);
     window.addEventListener("pagehide", forgetDiscussion);
@@ -133,15 +154,6 @@ export function ChannelPage({
     let connection: ChannelRealtimeConnection | null = null;
     let failureProbeController: AbortController | null = null;
 
-    const clearInteractiveState = () => {
-      setMessageBody("");
-      setMessageError(null);
-      setMessageNotice(null);
-      setPendingMessage(null);
-      setThreadDraft(null);
-      setThreadError(null);
-      forgetDiscussion();
-    };
     const loseAccess = (message: string) => {
       epoch++;
       connection?.close();
@@ -312,12 +324,14 @@ export function ChannelPage({
     probeSession,
     realtimeClient,
     reloadKey,
+    clearInteractiveState,
     workspaceID,
     userID,
   ]);
 
   const revokeVisibleState = (error: unknown): boolean => {
     if (isExpiredSession(error)) {
+      clearProtectedState();
       onSessionExpired();
       return true;
     }
@@ -459,9 +473,10 @@ export function ChannelPage({
         channelID,
         threadDraft.messageID,
         { title: threadDraft.title, visibility: threadDraft.visibility },
+        signal,
       );
-      setThreadDraft(null);
       if (signal.aborted) return;
+      setThreadDraft(null);
       setDiscussion({
         messageID: threadDraft.messageID,
         status: "visible",
@@ -469,8 +484,41 @@ export function ChannelPage({
         thread,
       });
     } catch (error) {
-      if (!signal.aborted && !revokeVisibleState(error)) {
+      if (signal.aborted || revokeVisibleState(error)) return;
+      const status =
+        error instanceof ChannelRequestError ? error.status : undefined;
+      const mayHaveCommitted =
+        status === undefined ||
+        status === 409 ||
+        (status >= 200 && status < 300);
+      if (!mayHaveCommitted) {
         setThreadError(channelErrorMessage(error));
+        return;
+      }
+      try {
+        const existing = await client.getStartedThread(
+          workspaceID,
+          channelID,
+          threadDraft.messageID,
+          signal,
+        );
+        if (signal.aborted) return;
+        if (existing !== null) {
+          setThreadDraft(null);
+          setThreadError(null);
+          setDiscussion({
+            messageID: threadDraft.messageID,
+            status: "visible",
+            created: false,
+            confirmed: true,
+            thread: existing,
+          });
+        } else {
+          setThreadError("Thread 创建结果尚未确认，请重试原操作。");
+        }
+      } catch (confirmationError) {
+        if (signal.aborted || revokeVisibleState(confirmationError)) return;
+        setThreadError(channelErrorMessage(confirmationError));
       }
     } finally {
       setThreadSending(false);
@@ -515,6 +563,7 @@ export function ChannelPage({
         {result?.status === "visible" && (
           <div className="thread-result" role="status">
             {result.created && <span>Thread 已创建</span>}
+            {result.confirmed && <span>已确认此前创建的同一 Thread</span>}
             <strong>{result.thread.title}</strong>
             <code>{result.thread.id}</code>
             <a

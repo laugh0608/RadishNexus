@@ -378,9 +378,10 @@ export function ObjectDetail(
       },
       (e) => {
         if (controller.signal.aborted) return;
-        if (e instanceof AuthRequestError && e.status === 401)
+        if (e instanceof AuthRequestError && e.status === 401) {
+          setState({ revision });
           onSessionExpired();
-        else if (
+        } else if (
           e instanceof AuthRequestError &&
           (e.status === 403 || e.status === 404)
         )

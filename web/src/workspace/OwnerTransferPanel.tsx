@@ -82,6 +82,16 @@ function OwnerTransferEditor({
   useEffect(() => {
     callbacks.current = { onSessionExpired, onChanged };
   }, [onSessionExpired, onChanged]);
+  const clearProtectedState = () => {
+    setOwnership(null);
+    setPage(null);
+    setSelected(null);
+    setConfirmed(false);
+    setPending(null);
+    setUnresolvedQueries([]);
+    setQueryID("");
+    setResult(null);
+  };
   const refresh = useCallback(
     async (after?: string) => {
       readController.current?.abort();
@@ -201,6 +211,7 @@ function OwnerTransferEditor({
       const status =
         error instanceof AuthRequestError ? error.status : undefined;
       if (status === 401) {
+        clearProtectedState();
         callbacks.current.onSessionExpired();
         return;
       }
@@ -269,6 +280,7 @@ function OwnerTransferEditor({
     } catch (error) {
       if (!active.current || controller.signal.aborted) return;
       if (error instanceof AuthRequestError && error.status === 401) {
+        clearProtectedState();
         callbacks.current.onSessionExpired();
         return;
       }

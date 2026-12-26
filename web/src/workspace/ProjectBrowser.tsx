@@ -39,10 +39,11 @@ export function ProjectBrowser({
     initialProject ?? null,
   );
   const [generation, setGeneration] = useState(0);
+  const clearSelection = useCallback(() => setSelected(null), []);
   const refresh = useCallback(() => {
-    setSelected(null);
+    clearSelection();
     setGeneration((value) => value + 1);
-  }, []);
+  }, [clearSelection]);
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === "visible") refresh();
@@ -76,7 +77,7 @@ export function ProjectBrowser({
           label="项目"
           load={loadProjects}
           onSessionExpired={onSessionExpired}
-          onPageChange={() => setSelected(null)}
+          onPageChange={clearSelection}
           renderItem={(item) => (
             <button
               type="button"
@@ -230,6 +231,8 @@ function DiscoveryList({
       (error: unknown) => {
         if (controller.signal.aborted) return;
         if (error instanceof AuthRequestError && error.status === 401) {
+          setState({ status: "loading" });
+          onPageChange?.();
           onSessionExpired();
           return;
         }
@@ -250,7 +253,7 @@ function DiscoveryList({
       },
     );
     return () => controller.abort();
-  }, [cursor, load, onSessionExpired, onUnavailable, revision]);
+  }, [cursor, load, onPageChange, onSessionExpired, onUnavailable, revision]);
   const changePage = (next: (string | undefined)[]) => {
     activeRequest.current?.abort();
     setState({ status: "loading" });

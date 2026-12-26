@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AuthRequestError, type SessionContext } from "../auth/api";
 import type { DiscoveryClient, DiscoveryItem, DiscoveryPage } from "./api";
 import { WorkspaceHome } from "./WorkspaceHome";
+import { configurationClient } from "./configuration-api";
 
 const session: SessionContext = {
   user: { id: "usr_reader", displayName: "Reader" },
@@ -51,6 +52,37 @@ function pending<T>() {
 }
 
 describe("Workspace discovery", () => {
+  it("shows the owner-only responsibility team directory", async () => {
+    vi.spyOn(configurationClient, "teams").mockResolvedValue({
+      items: [{ id: "tem_main", name: "平台组" }],
+      nextCursor: null,
+    });
+    render(
+      <WorkspaceHome
+        session={{
+          ...session,
+          workspaces: [{ id: "wrk_main", name: "Main", role: "owner" }],
+        }}
+        client={client()}
+        navigate={vi.fn()}
+        onSessionExpired={vi.fn()}
+      />,
+    );
+
+    const directory = await screen.findByRole("region", {
+      name: "责任团队目录",
+    });
+    fireEvent.click(
+      within(directory).getByRole("button", { name: "查看责任团队目录" }),
+    );
+    expect(await within(directory).findByText("平台组")).toBeDefined();
+    expect(configurationClient.teams).toHaveBeenCalledWith(
+      "wrk_main",
+      undefined,
+      expect.any(AbortSignal),
+    );
+  });
+
   it("opens a readable Channel without entering IDs", async () => {
     const navigate = vi.fn();
     const api = client();
@@ -138,6 +170,27 @@ describe("Workspace discovery", () => {
     await screen.findByRole("button", { name: /另一个频道.*打开频道 →/u });
     await act(async () => late.resolve(page([channel])));
     expect(screen.queryByText("日常讨论")).toBeNull();
+  });
+
+  it("clears project discovery before reporting an expired Session", async () => {
+    const expired = vi.fn();
+    const projects = vi
+      .fn()
+      .mockResolvedValueOnce(page([project]))
+      .mockRejectedValueOnce(new AuthRequestError("过期", { status: 401 }));
+    render(
+      <WorkspaceHome
+        session={session}
+        client={client({ projects })}
+        navigate={vi.fn()}
+        onSessionExpired={expired}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: project.title }));
+    fireEvent.click(screen.getByRole("button", { name: "刷新项目列表" }));
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("button", { name: project.title })).toBeNull();
+    expect(screen.queryByRole("link", { name: "查看项目工单" })).toBeNull();
   });
 
   it("replaces pages and re-fetches previous pages instead of keeping old results", async () => {

@@ -63,9 +63,14 @@ export function EnvironmentAuthorizationEditor({
           },
           (error) => {
             if (controller.signal.aborted) return;
-            if (error instanceof AuthRequestError && error.status === 401)
+            if (error instanceof AuthRequestError && error.status === 401) {
+              pendingRef.current = null;
+              setMember(null);
+              setConfirmed(false);
+              setMessage(null);
+              setPending(null);
               onSessionExpired();
-            else if (
+            } else if (
               error instanceof AuthRequestError &&
               (error.status === 403 || error.status === 404)
             )
@@ -120,6 +125,11 @@ export function EnvironmentAuthorizationEditor({
     } catch (error) {
       if (!alive.current) return;
       if (error instanceof AuthRequestError && error.status === 401) {
+        pendingRef.current = null;
+        setMember(null);
+        setConfirmed(false);
+        setMessage(null);
+        setPending(null);
         onSessionExpired();
         return;
       }

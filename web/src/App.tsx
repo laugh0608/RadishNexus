@@ -19,6 +19,9 @@ import { AppHeader } from "./AppHeader";
 import { SetupGate } from "./auth/SetupGate";
 import { browserSetupClient, type SetupClient } from "./auth/setup-api";
 import { WorkspaceHome } from "./workspace/WorkspaceHome";
+import { InitiativeListPage } from "./initiative/InitiativeListPage";
+import { InitiativePage } from "./initiative/InitiativePage";
+import { initiativeLocation } from "./initiative/api";
 import { browserDiscoveryClient, type DiscoveryClient } from "./workspace/api";
 import {
   Component,
@@ -105,6 +108,8 @@ type AppRoute =
   | { kind: "my-tickets"; workspaceID: string }
   | { kind: "component"; workspaceID: string; componentID: string }
   | { kind: "environment"; workspaceID: string; environmentID: string }
+  | { kind: "initiatives"; workspaceID: string }
+  | { kind: "initiative"; workspaceID: string; initiativeID: string }
   | { kind: "prototype" }
   | { kind: "ci-run"; workspaceID: string; ciRunID: string }
   | { kind: "deployment"; workspaceID: string; deploymentID: string }
@@ -193,6 +198,16 @@ function appRoute(pathname: string): AppRoute {
   if (pathname === "/account") return { kind: "account" };
   if (pathname === "/prototype/nexus-view") {
     return { kind: "prototype" };
+  }
+  const initiative = initiativeLocation(pathname);
+  if (initiative) {
+    return initiative.initiativeID
+      ? {
+          kind: "initiative",
+          workspaceID: initiative.workspaceID,
+          initiativeID: initiative.initiativeID,
+        }
+      : { kind: "initiatives", workspaceID: initiative.workspaceID };
   }
   const repository = repositoryLocation(pathname);
   const projectTickets = projectTicketsLocation(pathname);
@@ -630,6 +645,20 @@ function SignedInShell({
           key={session.user.id}
           workspaceID={route.workspaceID}
           projectID={route.projectID}
+          onSessionExpired={onSignedOut}
+        />
+      ) : route.kind === "initiatives" ? (
+        <InitiativeListPage
+          key={route.workspaceID}
+          workspaceID={route.workspaceID}
+          isOwner={currentWorkspace?.role === "owner"}
+          onSessionExpired={onSignedOut}
+        />
+      ) : route.kind === "initiative" ? (
+        <InitiativePage
+          key={`${route.workspaceID}/${route.initiativeID}`}
+          workspaceID={route.workspaceID}
+          initiativeID={route.initiativeID}
           onSessionExpired={onSignedOut}
         />
       ) : route.kind === "repository" ? (

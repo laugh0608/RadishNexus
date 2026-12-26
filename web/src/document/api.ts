@@ -79,8 +79,9 @@ export class DocumentError extends AuthRequestError {
     message: string,
     status?: number,
     readonly currentRevision?: number,
+    code?: string,
   ) {
-    super(message, { status });
+    super(message, { code, status });
     this.name = "DocumentError";
   }
 }
@@ -92,6 +93,7 @@ export function documentAccessDenied(
 ): e is DocumentError & { status: 401 | 403 | 404 } {
   return (
     e instanceof DocumentError &&
+    e.code !== "csrf_failed" &&
     (e.status === 401 || e.status === 403 || e.status === 404)
   );
 }
@@ -426,7 +428,13 @@ async function request<T>(
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
     const token = csrfTokenFromCookie(document.cookie);
-    if (!token) throw new DocumentError("安全校验失败，请重新登录。", 403);
+    if (!token)
+      throw new DocumentError(
+        "安全校验失败，请重新登录。",
+        403,
+        undefined,
+        "csrf_failed",
+      );
     headers["X-CSRF-Token"] = token;
   }
   let response: Response;
@@ -450,11 +458,14 @@ async function request<T>(
   if (response.status === 401) throw new DocumentError("会话已失效。", 401);
   if (response.status === 403 && body !== undefined) {
     const failure = await response.json().catch(() => null);
+    const code = failure?.error?.code;
     throw new DocumentError(
-      failure?.error?.code === "csrf_failed"
+      code === "csrf_failed"
         ? "安全校验失败，请重新登录。"
         : "文档操作被拒绝。",
       403,
+      undefined,
+      typeof code === "string" ? code : undefined,
     );
   }
   if (response.status === 403 || response.status === 404)

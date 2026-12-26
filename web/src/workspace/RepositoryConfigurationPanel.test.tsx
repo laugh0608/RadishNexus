@@ -412,6 +412,21 @@ it("uses read-only member capabilities and discards late detail responses", asyn
   expect(screen.queryByText("Late")).toBeNull();
 });
 
+it("clears protected repository fields before reporting an expired Session", async () => {
+  const c = client();
+  const props = context(c);
+  render(<RepositoryPage {...props} repositoryID={repository.id} />);
+  await screen.findByRole("link", { name: "打开外部仓库 ↗" });
+  c.read.mockRejectedValueOnce(
+    new AuthRequestError("会话已失效", { status: 401 }),
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "刷新代码库详情" }));
+  await waitFor(() => expect(props.onSessionExpired).toHaveBeenCalledOnce());
+  expect(screen.queryByText(repository.name)).toBeNull();
+  expect(screen.queryByRole("link", { name: "打开外部仓库 ↗" })).toBeNull();
+});
+
 it("hides repository details on pagehide and clears them if restored access is denied", async () => {
   const c = client();
   vi.spyOn(sourceRuns, "loadRepositoryCIRuns").mockResolvedValue({

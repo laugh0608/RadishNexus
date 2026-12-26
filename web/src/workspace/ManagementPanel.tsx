@@ -121,8 +121,20 @@ function ManagementEditor({
   useEffect(() => {
     callbacks.current = { onSessionExpired, onChanged, onLeft };
   }, [onSessionExpired, onChanged, onLeft]);
+  const clearProtectedState = () => {
+    setPage(null);
+    setCandidates(null);
+    setResponsibilities(null);
+    setAudit(null);
+    setPlan(null);
+    setConfirmed(false);
+    setPending(null);
+    setResult(null);
+    setTarget("");
+  };
   const fail = useCallback((e: unknown) => {
     if (e instanceof AuthRequestError && e.status === 401) {
+      clearProtectedState();
       callbacks.current.onSessionExpired();
       return;
     }
@@ -912,9 +924,12 @@ export function ManagementReceipts({
                             if (
                               e instanceof AuthRequestError &&
                               e.status === 401
-                            )
+                            ) {
+                              setResult(null);
+                              setError(null);
+                              setBusy(false);
                               onSessionExpired();
-                            else setError(message(e));
+                            } else setError(message(e));
                           },
                         )
                         .finally(() => {

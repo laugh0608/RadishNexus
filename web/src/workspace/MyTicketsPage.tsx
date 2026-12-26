@@ -49,6 +49,7 @@ export function MyTicketsPage({
         const status =
           error instanceof AuthRequestError ? error.status : undefined;
         if (status === 401) {
+          setState({ status: "loading" });
           onSessionExpired();
           return;
         }

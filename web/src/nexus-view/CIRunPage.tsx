@@ -23,6 +23,15 @@ export function CIRunPage({
   const [requestKey, setRequestKey] = useState(0);
   const [stagingFormVersion, setStagingFormVersion] = useState(0);
   const activeRead = useRef<AbortController | undefined>(undefined);
+  const clearProtectedState = useCallback(() => {
+    activeRead.current?.abort();
+    setState({ status: "error", message: "会话已失效，请重新登录。" });
+    setStagingFormVersion((version) => version + 1);
+  }, []);
+  const expireSession = useCallback(() => {
+    clearProtectedState();
+    onSessionExpired();
+  }, [clearProtectedState, onSessionExpired]);
   const onUnavailable = useCallback(() => {
     activeRead.current?.abort();
     setState({ status: "error", message: "当前无法访问此构建，请重新读取。" });
@@ -44,7 +53,7 @@ export function CIRunPage({
         (error: unknown) => {
           if (current.signal.aborted) return;
           if (error instanceof AuthRequestError && error.status === 401) {
-            onSessionExpired();
+            expireSession();
             return;
           }
           setState({
@@ -73,7 +82,7 @@ export function CIRunPage({
       window.removeEventListener("pagehide", forget);
       window.removeEventListener("pageshow", restored);
     };
-  }, [workspaceID, ciRunID, load, onSessionExpired, requestKey]);
+  }, [workspaceID, ciRunID, load, expireSession, requestKey]);
   return (
     <div className="ci-run-page">
       <header className="document-toolbar">
@@ -96,7 +105,7 @@ export function CIRunPage({
           state.data.current.status === "succeeded"
         }
         navigate={navigate}
-        onSessionExpired={onSessionExpired}
+        onSessionExpired={expireSession}
         onUnavailable={onUnavailable}
       />
       <NexusView
@@ -109,7 +118,7 @@ export function CIRunPage({
           key={`${workspaceID}/${ciRunID}`}
           workspace={workspaceID}
           run={ciRunID}
-          onSessionExpired={onSessionExpired}
+          onSessionExpired={expireSession}
           onUnavailable={onUnavailable}
         />
       )}

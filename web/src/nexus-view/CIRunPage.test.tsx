@@ -118,13 +118,13 @@ describe("CI Run reverse trace", () => {
     status: "succeeded" as const,
     completedAt: "2026-12-06T00:00:00Z",
   };
-  function open() {
+  function open(onSessionExpired = noop) {
     return render(
       <CIRunPage
         workspaceID="wrk_main"
         ciRunID="cir_build"
         load={async () => data}
-        onSessionExpired={noop}
+        onSessionExpired={onSessionExpired}
       />,
     );
   }
@@ -215,7 +215,7 @@ describe("CI Run reverse trace", () => {
     ]);
   });
 
-  it.each([403, 404])(
+  it.each([401, 403, 404])(
     "clears the whole detail if a trace retry loses CI Run access (%i)",
     async (status) => {
       const offline = new AuthRequestError("暂时不可用", { status: 503 });
@@ -234,7 +234,8 @@ describe("CI Run reverse trace", () => {
         });
       const failed = status === 403 ? tickets : deployments;
       failed.mockRejectedValueOnce(offline).mockRejectedValueOnce(denied);
-      open();
+      const expired = vi.fn();
+      open(expired);
       await screen.findByRole("link", {
         name:
           status === 403
@@ -255,6 +256,7 @@ describe("CI Run reverse trace", () => {
       expect(
         screen.queryByRole("button", { name: "记录 staging 部署结果" }),
       ).toBeNull();
+      expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
     },
   );
 
@@ -316,6 +318,8 @@ describe("CI Run reverse trace", () => {
     fireEvent.change(screen.getByLabelText("部署结果"), {
       target: { value: "failed" },
     });
+    const traceSignal = deployments.mock.calls[1]?.[3];
+    expect(traceSignal?.aborted).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "上一页环境" }));
 
     await screen.findByText("当前无法访问此构建，请重新读取。");
@@ -325,7 +329,7 @@ describe("CI Run reverse trace", () => {
       screen.queryByRole("region", { name: "已记录的 staging 部署" }),
     ).toBeNull();
     expect(screen.queryByText("记录 staging 部署结果")).toBeNull();
-    expect(deployments.mock.calls[1]?.[3]?.aborted).toBe(true);
+    await waitFor(() => expect(traceSignal?.aborted).toBe(true));
     await act(async () =>
       finishTrace({ items: [deployment], nextCursor: null }),
     );
