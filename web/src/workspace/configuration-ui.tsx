@@ -1,4 +1,14 @@
 import type { ReactNode } from "react";
+import type { ConfigurationObject } from "./configuration-api";
+
+export function ConfigurationName({ object }: { object: ConfigurationObject }) {
+  if (object.kind === "channel") return object.name;
+  return (
+    <>
+      <span>{object.name}</span> · <span>{object.key}</span>
+    </>
+  );
+}
 
 export function PageControls({
   page,

@@ -132,6 +132,99 @@ func TestDiscoveryRoutesReturnOnlySafeItemsAndScopedPagination(t *testing.T) {
 	}
 }
 
+func TestDiscoveryProjectKeyOnlyOnExplicitProjectListRequests(t *testing.T) {
+	const workspace = "/api/v1/workspaces/wrk_main"
+	const projects = workspace + "/projects"
+	reader := &fakeDiscoveryReader{}
+	handler := discoveryHandlerForTest(t, validMessagingSessions(), reader)
+	get := func(path string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, messagingRequest(http.MethodGet, path, ""))
+		if response.Code != status {
+			t.Fatalf("%s: got %d, want %d: %s", path, response.Code, status, response.Body.String())
+		}
+		return response
+	}
+	for _, path := range []string{
+		projects + "?include=", projects + "?include=key&include=key",
+		projects + "?include=key,classification", projects + "?include=due_date", projects + "?include=Key",
+		projects + "/prj_main/channels?include=key", projects + "/prj_main/tickets?include=key",
+		projects + "/prj_main/decisions?include=key", workspace + "/my-tickets?include=key",
+		workspace + "/channels/chn_main/threads?include=key",
+	} {
+		get(path, http.StatusBadRequest)
+	}
+	if reader.calls != 0 {
+		t.Fatal("invalid include reached discovery reader")
+	}
+	row := goldenpath.DiscoveryItem{Ref: entityref.Ref{Type: "project", ID: "prj_auth"}, Title: "Authentication", Status: "active"}
+	reader.page = goldenpath.DiscoveryPage{Items: []goldenpath.DiscoveryItem{row}, NextID: row.Ref.ID}
+	page := func(query string) string {
+		t.Helper()
+		w := get(projects+"?limit=1"+query, http.StatusOK)
+		var body struct {
+			Data struct {
+				Items []map[string]json.RawMessage `json:"items"`
+				Next  string                       `json:"next_cursor"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.Data.Items) != 1 || body.Data.Next == "" {
+			t.Fatal(w.Body.String(), err)
+		}
+		item := body.Data.Items[0]
+		if string(item["ref"]) != `{"type":"project","id":"prj_auth"}` || string(item["title"]) != `"Authentication"` || string(item["status"]) != `"active"` {
+			t.Fatal(w.Body.String())
+		}
+		if query == "" {
+			if reader.input.IncludeProjectKey || len(item) != 3 {
+				t.Fatal("default shape changed", w.Body.String())
+			}
+		} else if !reader.input.IncludeProjectKey || len(item) != 4 || string(item["key"]) != `"AUTH"` {
+			t.Fatal("missing project key", w.Body.String())
+		}
+		return body.Data.Next
+	}
+	cursor := page("")
+	key := "AUTH"
+	reader.page.Items[0].ProjectKey = &key
+	if page("&include=key") != cursor {
+		t.Fatal("optional projection changed the project cursor")
+	}
+	reader.page = goldenpath.DiscoveryPage{}
+	get(projects+"?include=key&after="+cursor, http.StatusOK)
+	if !reader.input.IncludeProjectKey || reader.input.AfterID != row.Ref.ID {
+		t.Fatal(reader.input)
+	}
+}
+
+func TestDiscoveryValidatesProjectKeyProjection(t *testing.T) {
+	row := goldenpath.DiscoveryItem{Ref: entityref.Ref{Type: "project", ID: "prj_auth"}, Title: "Authentication", Status: "archived"}
+	page := goldenpath.DiscoveryPage{Items: []goldenpath.DiscoveryItem{row}}
+	input := goldenpath.DiscoveryPageInput{Limit: 1, IncludeProjectKey: true}
+	scope := discoveryCursor{Version: 1, WorkspaceID: "wrk_main", Kind: "project"}
+	if _, err := publicDiscoveryPage(page, input, scope); err == nil {
+		t.Fatal("missing project key accepted")
+	}
+	for _, key := range []string{"", "   ", "AUTH\x00", "\xff"} {
+		page.Items[0].ProjectKey = &key
+		if _, err := publicDiscoveryPage(page, input, scope); err == nil {
+			t.Fatal("invalid project key accepted", key)
+		}
+	}
+	key := "AUTH"
+	page.Items[0].ProjectKey = &key
+	input.IncludeProjectKey = false
+	if _, err := publicDiscoveryPage(page, input, scope); err == nil {
+		t.Fatal("unexpected project key accepted")
+	}
+	page.Items[0].Ref = entityref.Ref{Type: "channel", ID: "chn_main"}
+	scope.Kind = "channel"
+	if _, err := publicDiscoveryPage(page, input, scope); err == nil {
+		t.Fatal("project key accepted on channel")
+	}
+}
+
 func TestDiscoveryRejectsAmbiguousQueriesAndCrossScopeCursors(t *testing.T) {
 	scope := discoveryCursor{Version: 1, WorkspaceID: "wrk_main", Kind: "channel", ProjectID: "prj_parent"}
 	queries := []string{"limit=0", "limit=51", "limit=01", "limit=+1", "limit=1&limit=2", "limit=", "after=", "after=bad", "after=a&after=b", "unknown=1", "limit=%zz", "limit=1;after=x"}

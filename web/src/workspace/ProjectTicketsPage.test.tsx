@@ -369,6 +369,9 @@ describe("Project Tickets page", () => {
         "href",
       ),
     ).toBe("/workspaces/wrk_main/tickets/tkt_first");
+    expect(
+      screen.getByRole("heading", { name: "Private project · MAIN" }),
+    ).toBeDefined();
     expect(screen.getByText(/项目已归档/)).toBeDefined();
     expect(
       (screen.getByRole("button", { name: "上一页" }) as HTMLButtonElement)
@@ -376,6 +379,7 @@ describe("Project Tickets page", () => {
     ).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(screen.queryByText("Private project")).toBeNull();
+    expect(screen.queryByText("MAIN")).toBeNull();
     await screen.findByText("Second work");
     expect(api.tickets).toHaveBeenLastCalledWith(
       "wrk_main",
@@ -517,7 +521,7 @@ describe("Project Tickets page", () => {
     vi.mocked(api.project).mockResolvedValue({
       ...project,
       id: "prj_other",
-      name: "Other project",
+      key: "WEST",
     });
     view.rerender(
       <ProjectTicketsPage
@@ -530,7 +534,10 @@ describe("Project Tickets page", () => {
     await screen.findByText("Other work");
     await act(async () => late.resolve(page));
     expect(screen.queryByText("First work")).toBeNull();
-    expect(screen.queryByText(project.name)).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Private project · WEST" }),
+    ).toBeDefined();
+    expect(screen.queryByText("MAIN")).toBeNull();
     expect(api.tickets).toHaveBeenLastCalledWith(
       "wrk_other",
       "prj_other",

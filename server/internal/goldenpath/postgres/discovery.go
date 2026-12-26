@@ -34,12 +34,12 @@ func (store *Store) ListProjects(ctx context.Context, principal authz.Principal,
 		return page, authz.ErrNotFound
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT project.id, project.name, project.status
+		SELECT project.id, project.name, project.status, CASE WHEN $5 THEN project.key END
 		FROM radishnexus.projects AS project
 		WHERE project.workspace_id = $1 AND project.id > $3
 		  AND `+readableProjectPredicate+`
 		ORDER BY project.id LIMIT $4
-	`, principal.WorkspaceID, principal.ID, input.AfterID, input.Limit+1)
+	`, principal.WorkspaceID, principal.ID, input.AfterID, input.Limit+1, input.IncludeProjectKey)
 	if err != nil {
 		return page, fmt.Errorf("query readable Projects: %w", err)
 	}
@@ -294,6 +294,8 @@ func scanDiscoveryPage(rows pgx.Rows, kind string, limit int) (goldenpath.Discov
 		var ticketType *string
 		var labels []goldenpath.TicketLabel
 		switch kind {
+		case "project":
+			targets = append(targets, &item.ProjectKey)
 		case "thread":
 			targets = []any{&item.Ref.ID, &item.Title}
 		case "ticket":

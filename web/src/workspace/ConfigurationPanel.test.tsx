@@ -77,6 +77,7 @@ it("shows readonly configuration without loading a privileged member directory",
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "项目配置" }));
+  await screen.findByRole("heading", { name: "Project · project" });
   await screen.findByRole("button", { name: "成员与管理交接" });
   expect(members).not.toHaveBeenCalled();
 });
@@ -135,8 +136,10 @@ it("clears protected configuration before reporting an expired session", async (
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "项目配置" }));
-  await screen.findByRole("heading", { name: "Project" });
+  await screen.findByRole("heading", { name: "Project · project" });
   fireEvent.click(screen.getByRole("button", { name: "刷新配置" }));
   await waitFor(() => expect(expired).toHaveBeenCalledOnce());
-  expect(screen.queryByRole("heading", { name: "Project" })).toBeNull();
+  expect(
+    screen.queryByRole("heading", { name: "Project · project" }),
+  ).toBeNull();
 });

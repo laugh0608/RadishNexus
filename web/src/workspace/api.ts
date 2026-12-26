@@ -5,8 +5,11 @@ export interface DiscoveryItem {
   title: string;
   status: "active" | "archived";
 }
-export interface DiscoveryPage {
-  items: readonly DiscoveryItem[];
+export interface DiscoveredProject extends DiscoveryItem {
+  key: string;
+}
+export interface DiscoveryPage<T extends DiscoveryItem = DiscoveryItem> {
+  items: readonly T[];
   nextCursor: string | null;
 }
 export interface DiscoveryClient {
@@ -14,7 +17,7 @@ export interface DiscoveryClient {
     workspaceID: string,
     after?: string,
     signal?: AbortSignal,
-  ): Promise<DiscoveryPage>;
+  ): Promise<DiscoveryPage<DiscoveredProject>>;
   channels(
     workspaceID: string,
     projectID: string,
@@ -28,9 +31,19 @@ export const browserDiscoveryClient: DiscoveryClient = {
     requireID(workspaceID, "wrk_");
     return load(
       `/api/v1/workspaces/${encodeURIComponent(workspaceID)}/projects`,
-      "project",
+      (value) => {
+        const row = object(value, ["ref", "title", "status", "key"]);
+        if (
+          typeof row.key !== "string" ||
+          !row.key.trim() ||
+          row.key.includes("\0")
+        )
+          throw contractError();
+        return { ...readItem(row, "project"), key: row.key };
+      },
       after,
       signal,
+      "key",
     );
   },
   channels: (workspaceID, projectID, after, signal) => {
@@ -38,20 +51,39 @@ export const browserDiscoveryClient: DiscoveryClient = {
     requireID(projectID, "prj_");
     return load(
       `/api/v1/workspaces/${encodeURIComponent(workspaceID)}/projects/${encodeURIComponent(projectID)}/channels`,
-      "channel",
+      (value) => readItem(object(value, ["ref", "title", "status"]), "channel"),
       after,
       signal,
     );
   },
 };
 
-async function load(
-  path: string,
+function readItem(
+  item: Record<string, unknown>,
   kind: "project" | "channel",
+): DiscoveryItem {
+  const ref = object(item.ref, ["type", "id"]);
+  if (ref.type !== kind) throw contractError();
+  const id = requireID(ref.id, kind === "project" ? "prj_" : "chn_");
+  if (
+    typeof item.title !== "string" ||
+    !item.title.trim() ||
+    item.title.includes("\0") ||
+    (item.status !== "active" && item.status !== "archived")
+  )
+    throw contractError();
+  return { id, title: item.title, status: item.status };
+}
+
+async function load<T extends DiscoveryItem>(
+  path: string,
+  parse: (value: unknown) => T,
   after?: string,
   signal?: AbortSignal,
-): Promise<DiscoveryPage> {
+  include?: "key",
+): Promise<DiscoveryPage<T>> {
   const query = new URLSearchParams({ limit: "25" });
+  if (include) query.set("include", include);
   if (after !== undefined) {
     if (!validCursor(after)) throw contractError();
     query.set("after", after);
@@ -94,20 +126,7 @@ async function load(
   const data = object(object(payload, ["data"]).data, ["items", "next_cursor"]);
   if (!Array.isArray(data.items) || data.items.length > 25)
     throw contractError();
-  const items = data.items.map((value: unknown): DiscoveryItem => {
-    const item = object(value, ["ref", "title", "status"]);
-    const ref = object(item.ref, ["type", "id"]);
-    if (ref.type !== kind) throw contractError();
-    const id = requireID(ref.id, kind === "project" ? "prj_" : "chn_");
-    if (
-      typeof item.title !== "string" ||
-      !item.title.trim() ||
-      item.title.includes("\0") ||
-      (item.status !== "active" && item.status !== "archived")
-    )
-      throw contractError();
-    return { id, title: item.title, status: item.status };
-  });
+  const items = data.items.map(parse);
   if (new Set(items.map((item) => item.id)).size !== items.length)
     throw contractError();
   const nextCursor = data.next_cursor;

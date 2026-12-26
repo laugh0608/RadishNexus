@@ -1,3 +1,7 @@
+---
+maintenance: living
+---
+
 # 架构决策记录（ADR）
 
 ADR 记录会长期影响多个模块、协作方式或安全边界的工程取舍。产品已确认事项仍以[决策基线](../decision-baseline.md)为准；ADR 负责解释工程层面的背景、选项和后果。
@@ -72,6 +76,7 @@ ADR 记录会长期影响多个模块、协作方式或安全边界的工程取�
 | [ADR-0064](0064-staging-environment-deployment-history.md) | 已接受 | 从 staging 环境分页查阅已有部署 |
 | [ADR-0065](0065-document-write-capabilities.md) | 已接受 | 工单与文档详情的文档写权限提示 |
 | [ADR-0066](0066-initiative-minimum-metadata-and-discovery.md) | 已接受；首片已实施 | Initiative 最小元数据与 Workspace 发现 |
+| [ADR-0067](0067-project-discovery-key.md) | 已接受 | 按需返回项目短标识以区分同名项目 |
 
 ## 新建规则
 

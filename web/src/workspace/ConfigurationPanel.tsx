@@ -4,9 +4,15 @@ import { AuthRequestError } from "../auth/api";
 import {
   configurationClient as api,
   type ConfigurationObject,
+  type ProjectConfiguration,
 } from "./configuration-api";
 import { useAction, usePage } from "./configuration-hooks";
-import { PageControls, Feedback, Field } from "./configuration-ui";
+import {
+  ConfigurationName,
+  PageControls,
+  Feedback,
+  Field,
+} from "./configuration-ui";
 import { channelPagePath } from "../channel/api";
 
 export function FoundationCreate({
@@ -17,7 +23,7 @@ export function FoundationCreate({
 }: {
   workspaceID: string;
   userID: string;
-  onCreated: (project: ConfigurationObject) => void;
+  onCreated: (project: ProjectConfiguration) => void;
   onSessionExpired: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -50,7 +56,7 @@ function CreateProjectForm({
 }: {
   workspaceID: string;
   userID: string;
-  onCreated: (project: ConfigurationObject) => void;
+  onCreated: (project: ProjectConfiguration) => void;
   onSessionExpired: () => void;
 }) {
   const load = useCallback(
@@ -186,6 +192,7 @@ export function ConfigurationLauncher({
   id,
   onSessionExpired,
   onChanged,
+  onUnavailable,
   navigate,
 }: {
   workspaceID: string;
@@ -194,6 +201,7 @@ export function ConfigurationLauncher({
   id: string;
   onSessionExpired: () => void;
   onChanged?: () => void;
+  onUnavailable?: () => void;
   navigate: (path: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -211,6 +219,7 @@ export function ConfigurationLauncher({
           id={id}
           onSessionExpired={onSessionExpired}
           onChanged={onChanged}
+          onUnavailable={onUnavailable}
           navigate={navigate}
         />
       ) : null}
@@ -224,6 +233,7 @@ function ConfigurationEditor({
   id,
   onSessionExpired,
   onChanged,
+  onUnavailable,
   navigate,
 }: {
   workspaceID: string;
@@ -232,6 +242,7 @@ function ConfigurationEditor({
   id: string;
   onSessionExpired: () => void;
   onChanged?: () => void;
+  onUnavailable?: () => void;
   navigate: (path: string) => void;
 }) {
   const [revision, setRevision] = useState(0);
@@ -257,6 +268,14 @@ function ConfigurationEditor({
           onSessionExpired();
           return;
         }
+        if (
+          onUnavailable &&
+          e instanceof AuthRequestError &&
+          (e.status === 403 || e.status === 404)
+        ) {
+          onUnavailable();
+          return;
+        }
         setResult({
           key: requestKey,
           error: e instanceof Error ? e.message : "无法读取配置。",
@@ -264,7 +283,7 @@ function ConfigurationEditor({
       },
     );
     return () => controller.abort();
-  }, [workspaceID, kind, id, requestKey, onSessionExpired]);
+  }, [workspaceID, kind, id, requestKey, onSessionExpired, onUnavailable]);
   useEffect(() => {
     const refresh = () => setRevision((v) => v + 1);
     window.addEventListener("focus", refresh);
@@ -282,7 +301,9 @@ function ConfigurationEditor({
       {!object && !error ? <p role="status">正在加载配置…</p> : null}
       {object ? (
         <>
-          <h3>{object.name}</h3>
+          <h3>
+            <ConfigurationName object={object} />
+          </h3>
           {kind === "project" || object.visibility === "restricted" ? (
             <ManagementPanel
               scope={{ workspace: workspaceID, kind, id }}

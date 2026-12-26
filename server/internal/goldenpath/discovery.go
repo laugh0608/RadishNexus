@@ -31,6 +31,7 @@ func ValidDecisionStatus(status string) bool {
 
 type DiscoveryPageInput struct {
 	DecisionStatus        string
+	IncludeProjectKey     bool
 	IncludeDueDate        bool
 	IncludeClassification bool
 
@@ -40,6 +41,7 @@ type DiscoveryPageInput struct {
 }
 
 type DiscoveryItem struct {
+	ProjectKey     *string
 	Classification *TicketClassificationSummary
 	DueDate        *string
 	Priority       string
@@ -139,6 +141,9 @@ func validateDiscoveryInput(principal authz.Principal, kind string, input Discov
 	}
 	if input.DecisionStatus != "" && (kind != "decision" || !ValidDecisionStatus(input.DecisionStatus)) {
 		return fmt.Errorf("%w: invalid Decision status filter", authz.ErrInvalid)
+	}
+	if (input.IncludeProjectKey && kind != "project") || (kind == "project" && (input.IncludeDueDate || input.IncludeClassification)) {
+		return fmt.Errorf("%w: invalid discovery projection", authz.ErrInvalid)
 	}
 	if !input.TicketFilters.Valid() || (kind != "ticket" && input.TicketFilters != (TicketFilters{})) {
 		return fmt.Errorf("%w: invalid Ticket filters", authz.ErrInvalid)

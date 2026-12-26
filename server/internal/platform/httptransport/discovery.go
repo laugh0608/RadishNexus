@@ -84,6 +84,7 @@ func (c discoveryCursor) MarshalJSON() ([]byte, error) {
 }
 
 type discoveryItemDTO struct {
+	Key            *string                                 `json:"key,omitempty"`
 	Classification *goldenpath.TicketClassificationSummary `json:"classification,omitempty"`
 	DueDate        **string                                `json:"due_date,omitempty"`
 	Project        *goldenpath.DiscoveryProject            `json:"project,omitempty"`
@@ -251,6 +252,10 @@ func parseDiscoveryQuery(raw string, scope discoveryCursor) (goldenpath.Discover
 			continue
 		}
 		if name == "include" {
+			if scope.Kind == "project" && len(values) == 1 && values[0] == "key" {
+				input.IncludeProjectKey = true
+				continue
+			}
 			if (scope.Kind != "ticket" && scope.Kind != "my-tickets") || len(values) != 1 || (values[0] != "due_date" && values[0] != "classification" && values[0] != "due_date,classification") {
 				return input, invalid
 			}
@@ -354,6 +359,14 @@ func publicDiscoveryPage(page goldenpath.DiscoveryPage, input goldenpath.Discove
 			return dto, invalid
 		}
 		row := discoveryItemDTO{Priority: item.Priority, Ref: entityRefDTO{Type: item.Ref.Type, ID: item.Ref.ID}, Title: item.Title, Status: item.Status}
+		if input.IncludeProjectKey {
+			if refKind != "project" || item.ProjectKey == nil || !validDiscoveryTitle(*item.ProjectKey) {
+				return dto, invalid
+			}
+			row.Key = item.ProjectKey
+		} else if item.ProjectKey != nil {
+			return dto, invalid
+		}
 		if input.IncludeClassification && refKind == "ticket" {
 			if !validClassificationSummary(item.Classification) {
 				return dto, invalid

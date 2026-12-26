@@ -11,14 +11,19 @@ import {
 } from "react";
 import { AuthRequestError } from "../auth/api";
 import { channelPagePath } from "../channel/api";
-import type { DiscoveryClient, DiscoveryItem, DiscoveryPage } from "./api";
+import type {
+  DiscoveredProject,
+  DiscoveryClient,
+  DiscoveryItem,
+  DiscoveryPage,
+} from "./api";
 import { ConfigurationLauncher } from "./ConfigurationPanel";
 import { PageReadError } from "./configuration-ui";
 
-type PageState =
+type PageState<T extends DiscoveryItem> =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; page: DiscoveryPage };
+  | { status: "ready"; page: DiscoveryPage<T> };
 
 export function ProjectBrowser({
   workspaceID,
@@ -31,13 +36,13 @@ export function ProjectBrowser({
 }: {
   workspaceID: string;
   userID: string;
-  initialProject?: DiscoveryItem;
+  initialProject?: DiscoveredProject;
   client: DiscoveryClient;
   navigate: (path: string) => void;
   onSessionExpired: () => void;
   onWorkspaceUnavailable: () => void;
 }) {
-  const [selected, setSelected] = useState<DiscoveryItem | null>(
+  const [selected, setSelected] = useState<DiscoveredProject | null>(
     initialProject ?? null,
   );
   const [generation, setGeneration] = useState(0);
@@ -92,7 +97,9 @@ export function ProjectBrowser({
               aria-pressed={selected?.id === item.id}
               onClick={() => setSelected(item)}
             >
-              <strong>{item.title}</strong>
+              <strong>
+                {item.title} <span>· {item.key}</span>
+              </strong>
               {item.status === "archived" ? (
                 <span className="discovery-status">已归档</span>
               ) : null}
@@ -118,6 +125,7 @@ export function ProjectBrowser({
               userID={userID}
               kind="project"
               id={selected.id}
+              onUnavailable={refresh}
               onSessionExpired={onSessionExpired}
               navigate={navigate}
             />
@@ -158,7 +166,7 @@ function ProjectChannels({
 }: {
   workspaceID: string;
   userID: string;
-  project: DiscoveryItem;
+  project: DiscoveredProject;
   client: DiscoveryClient;
   navigate: (path: string) => void;
   onSessionExpired: () => void;
@@ -171,7 +179,7 @@ function ProjectChannels({
   );
   return (
     <DiscoveryList
-      label={`${project.title}的频道`}
+      label={`${project.title} · ${project.key} 的频道`}
       load={load}
       onSessionExpired={onSessionExpired}
       onUnavailable={onUnavailable}
@@ -205,7 +213,7 @@ function ProjectChannels({
   );
 }
 
-function DiscoveryList({
+function DiscoveryList<T extends DiscoveryItem>({
   label,
   load,
   onSessionExpired,
@@ -217,13 +225,13 @@ function DiscoveryList({
   load: (
     after: string | undefined,
     signal: AbortSignal,
-  ) => Promise<DiscoveryPage>;
+  ) => Promise<DiscoveryPage<T>>;
   onSessionExpired: () => void;
   onPageChange?: () => void;
   onUnavailable: () => void;
-  renderItem: (item: DiscoveryItem) => ReactNode;
+  renderItem: (item: T) => ReactNode;
 }) {
-  const [state, setState] = useState<PageState>({ status: "loading" });
+  const [state, setState] = useState<PageState<T>>({ status: "loading" });
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [revision, setRevision] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);

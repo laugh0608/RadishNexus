@@ -2,16 +2,21 @@ import { AuthRequestError, csrfTokenFromCookie } from "../auth/api";
 import { object, requireID, validCursor } from "./api";
 
 export type ProjectRole = "viewer" | "contributor" | "decider" | "admin";
-export interface ConfigurationObject {
+interface ConfigurationBase {
   id: string;
-  kind: "project" | "channel";
   name: string;
-  key?: string;
-  projectID?: string;
   visibility: "workspace" | "project" | "restricted";
   status: "active" | "archived";
   canManage: boolean;
 }
+export type ProjectConfiguration = ConfigurationBase & {
+  kind: "project";
+  key: string;
+  projectID?: never;
+};
+export type ConfigurationObject =
+  | ProjectConfiguration
+  | (ConfigurationBase & { kind: "channel"; projectID: string });
 export interface ConfigurationMember {
   id: string;
   name: string;
@@ -34,6 +39,11 @@ export function text(value: unknown): string {
     throw error();
   return value;
 }
+function parseObject(value: unknown, kind: "project"): ProjectConfiguration;
+function parseObject(
+  value: unknown,
+  kind: "project" | "channel",
+): ConfigurationObject;
 function parseObject(
   value: unknown,
   kind: "project" | "channel",
@@ -62,21 +72,17 @@ function parseObject(
       row.visibility !== (kind === "project" ? "workspace" : "project"))
   )
     throw error();
-  const result: ConfigurationObject = {
+  const result: ConfigurationBase = {
     id: requireID(ref.id, kind === "project" ? "prj_" : "chn_"),
-    kind,
     name: text(row.name),
     status: row.status,
     visibility: row.visibility,
     canManage: capabilities.manage,
   };
-  if (kind === "project") result.key = text(row.key);
-  else {
-    const project = object(row.project, ["type", "id"]);
-    if (project.type !== "project") throw error();
-    result.projectID = requireID(project.id, "prj_");
-  }
-  return result;
+  if (kind === "project") return { ...result, kind, key: text(row.key) };
+  const project = object(row.project, ["type", "id"]);
+  if (project.type !== "project") throw error();
+  return { ...result, kind, projectID: requireID(project.id, "prj_") };
 }
 export async function request(
   workspace: string,
@@ -327,7 +333,8 @@ export const configurationClient = {
       ),
       "channel",
     );
-    if (result.projectID !== project) throw error();
+    if (result.kind !== "channel" || result.projectID !== project)
+      throw error();
     return result;
   },
   async member(

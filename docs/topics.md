@@ -19,7 +19,7 @@ maintenance: living
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
 | [本地身份与未来 OIDC：ADR-0023](adr/0023-local-account-and-radish-oidc-login.md) | M1；本地与真实 provider / Radish 联调分别验收 | 全部产品入口 |
-| [工作台项目与频道发现：ADR-0025](adr/0025-project-and-channel-discovery.md) | M1，项目和频道可分别重试失败页或返回首页。页面恢复时重读目录，项目失权清除选择，工作区目录拒绝访问时清空同区入口并复核会话。[成员入口与失权验收](status/reviews/2026-12-26-member-discovery.md) | 工作台、频道入口 |
+| [工作台项目与频道发现：ADR-0025](adr/0025-project-and-channel-discovery.md)、[项目短标识：ADR-0067](adr/0067-project-discovery-key.md) | M1，成员按名称与 key 区分同名项目。项目、频道可分别重试或回首页，页面恢复重读目录。项目失权清除选择，工作区目录拒绝访问时清空同区入口并复核会话。[同名项目与工单导航验收](status/reviews/2026-12-26-project-discovery-key.md) | 工作台、频道入口、[成员失权验收](status/reviews/2026-12-26-member-discovery.md) |
 | [基础配置：ADR-0026](adr/0026-foundation-configuration-and-membership.md)、[首次初始化：ADR-0027](adr/0027-first-visit-administrator-setup.md) | M0.5 / M1；各合同的初始化、权限与失败恢复矩阵 | 工作台、部署 |
 | [账户恢复：ADR-0041](adr/0041-controlled-local-account-recovery.md)、[owner 交接：ADR-0042](adr/0042-workspace-owner-handoff.md) | 原 CLI / 管理切片与审计 / receipt；[恢复证据](status/reviews/2026-10-18-controlled-account-recovery.md)、[交接证据](status/reviews/2026-10-18-workspace-owner-handoff.md) | 运维、历史访问 |
 | [成员生命周期与管理交接：ADR-0045](adr/0045-membership-lifecycle-and-management-handoff.md) | G01–G22 沿原合同及[实际记录](status/reviews/2026-10-24-membership-lifecycle.md) | Ticket 资格、私密对象与上下文导入 |

@@ -38,7 +38,7 @@ npm run dev
 - 登录使用私有邮箱与密码，展示名独立；凭据只保留在受控表单和当前同源请求体，不写入 URL、浏览器 storage 或自建 Cookie。Session token 只由服务端 `HttpOnly` Cookie 承载；登出从可读 CSRF Cookie 构造正式请求。
 - `/account` 展示服务端返回的登录方式，提供 owner 创建邀请与当前用户接受邀请；未登录用户可在首页兑换邀请并创建本地账户。邀请码不写入 URL 或 Web Storage，不自动授予 Project 角色或受限 Channel 成员资格。Radish 登录按 capability 隐藏，真实 provider 当前未装配；精确身份合同见 [ADR-0023](../docs/adr/0023-local-account-and-radish-oidc-login.md)。
 - Workspace 选择来自 Session context，但不写入 Session 或授予权限；canonical 业务请求仍按路径 Workspace 重新验证 current membership。
-- 首页可分页浏览 Project 和 Channel，分别重试失败页或返回首页。频道重试保留项目选择，项目失权清除选择并重读列表。项目内可查工单、按状态筛决策或翻阅文档，频道内可分页查讨论。从环境历史或 CI Run 打开 staging 部署。次级 ID 工具支持 `dpl_`、`cir_`、`chn_`、`thr_`、`dec_` 和 `tkt_`。[分页恢复](../docs/status/reviews/2026-12-10-workspace-discovery-page-retry.md)
+- 首页每页项目请求 [`include=key`](../docs/adr/0067-project-discovery-key.md)，按名称与短标识区分项目，导航仍用 ID。项目和频道可[分别重试或回首页](../docs/status/reviews/2026-12-10-workspace-discovery-page-retry.md)。频道重试保留项目选择，项目配置或频道目录失权则清空选择并重读。可查工单、决策、文档及频道讨论。从环境历史或 CI Run 打开 staging 部署。次级 ID 入口支持 `dpl_`、`cir_`、`chn_`、`thr_`、`dec_` 和 `tkt_`。
 - Initiative 支持列表分页和失败页重试。owner 可按名称和 ID 选择负责人及责任团队，只有展开时才加载对应目录。创建确认后若目标不在当前页，可直接打开详情。只读成员看到责任归属 ID。
 - Initiative 写入使用同源 Session、CSRF、Origin 和 `client_operation_id`。元数据编辑与状态流转各自核对版本。结果未知时只允许重试原请求，冲突后重读并核对草稿，401 清理会话，详情 404 清除对象。首片不含关系写入、提醒、Timeline 和 Project 范围的 `.nexus` 导出。[ADR-0066](../docs/adr/0066-initiative-minimum-metadata-and-discovery.md)
 - canonical Deployment 页面只调用同源 `/api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view`，使用 `credentials: same-origin`、`cache: no-store`、显式公开 DTO 和运行时校验；未知形状不会被当成成功页面。
@@ -70,9 +70,9 @@ npm run dev
 
 ## Project 工单浏览
 
-`workspace/ProjectTicketsPage.tsx` 与 `project-tickets-api.ts` 实现 [ADR-0038](../docs/adr/0038-project-ticket-discovery.md)。首页选中 Project 后，“查看项目工单”与文档入口并列，进入 `/workspaces/{workspace_id}/projects/{project_id}/tickets`；列表打开原 Ticket 详情，详情的 Project 区可返回列表首页。直接地址、刷新与登录后恢复原路径已接入正式 Web Shell。
+`workspace/ProjectTicketsPage.tsx` 与 `project-tickets-api.ts` 实现 [ADR-0038](../docs/adr/0038-project-ticket-discovery.md)。选中项目后点「查看项目工单」进入 `/workspaces/{workspace_id}/projects/{project_id}/tickets`。支持直接打开、刷新、登录后恢复和从工单详情回到列表。
 
-项目名称 / 归档状态复用现有 configuration 读取，与只读工单列表按同一请求代次加载；任一失败、撤权或 Session 失效都清空旧标题与条目，取消和迟到响应不能恢复旧内容。分页 cursor 栈仅在页面内存，刷新、焦点 / 可见性恢复和浏览器后退重读首页。按 ADR-0039 严格接受四状态并统一显示中文标签；空态不推断隐藏对象；列表不提供状态修改和可变排序。筛选现由 ADR-0047 扩展为状态 / 负责人 / 优先级三组单选 AND 条件，默认全部，切换条件清空旧页并回首页。同页刷新 / 恢复保留条件，重挂载或整页重载恢复默认。桌面、手机长标题、键盘与撤权恢复证据见[实施记录](../docs/status/reviews/2026-10-13-project-ticket-discovery.md)。
+项目名称、key 和归档状态来自项目配置，与工单按同一请求代次加载。失败、撤权或会话失效清空旧标题与条目，忽略迟到响应。分页游标仅存内存，刷新、焦点或可见性恢复及浏览器后退重读首页。沿用 ADR-0039 四状态，空态不推断隐藏对象。列表不提供状态修改和可变排序。ADR-0047 的状态、负责人和优先级筛选取交集，切换条件回首页，同页刷新保留条件，重新挂载后恢复默认。[桌面、手机及撤权验收](../docs/status/reviews/2026-10-13-project-ticket-discovery.md)
 
 组合筛选后的列表读取失败，可重试本页或返回当前筛选的首页。两项操作都重新读取项目和工单。项目失权时清除标题与工单链接，恢复访问后从当前筛选的首页读取。[分页恢复与来源回查验收](../docs/status/reviews/2026-12-10-project-ticket-page-retry.md)
 

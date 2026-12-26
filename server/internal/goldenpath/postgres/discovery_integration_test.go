@@ -33,9 +33,9 @@ func assertDiscoverySlice(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 		('wrk_discovery','usr_discovery_reader','member'),('wrk_discovery','usr_discovery_owner','owner'),('wrk_discovery','usr_discovery_member','member');
 		INSERT INTO radishnexus.teams(id,workspace_id,name) VALUES ('tem_discovery','wrk_discovery','Team'),('tem_discovery_other','wrk_discovery_other','Other');
 		INSERT INTO radishnexus.projects(id,workspace_id,key,name,owner_team_id,visibility,status,created_by_kind) VALUES
-		('prj_discovery_a','wrk_discovery','A','Public project','tem_discovery','workspace','active','system'),
-		('prj_discovery_b','wrk_discovery','B','Private project','tem_discovery','restricted','active','system'),
-		('prj_discovery_c','wrk_discovery','C','Archived project','tem_discovery','workspace','archived','system'),
+		('prj_discovery_a','wrk_discovery','AUTH','Authentication','tem_discovery','workspace','active','system'),
+		('prj_discovery_b','wrk_discovery','auth-private','Authentication','tem_discovery','restricted','active','system'),
+		('prj_discovery_c','wrk_discovery','auth-old','Authentication','tem_discovery','workspace','archived','system'),
 		('prj_discovery_other','wrk_discovery_other','OTHER','Other project','tem_discovery_other','workspace','active','system');
 		INSERT INTO radishnexus.project_memberships(workspace_id,project_id,user_id,role) VALUES
 		('wrk_discovery','prj_discovery_a','usr_discovery_owner','admin'),('wrk_discovery','prj_discovery_b','usr_discovery_member','viewer');
@@ -65,7 +65,7 @@ func assertDiscoverySlice(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 	}
 	for _, principal := range []authz.Principal{reader, owner} {
 		page, err := service.ListProjects(ctx, principal, goldenpath.DiscoveryPageInput{Limit: 1})
-		if err != nil || !reflect.DeepEqual(ids(page), []string{"prj_discovery_a"}) || page.NextID != "prj_discovery_a" {
+		if err != nil || !reflect.DeepEqual(ids(page), []string{"prj_discovery_a"}) || page.NextID != "prj_discovery_a" || page.Items[0].ProjectKey != nil {
 			t.Fatal(page, err)
 		}
 		page, err = service.ListProjects(ctx, principal, goldenpath.DiscoveryPageInput{Limit: 1, AfterID: page.NextID})
@@ -94,7 +94,18 @@ func assertDiscoverySlice(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 			}
 		}
 	}
-	page, err := service.ListProjectChannels(ctx, member, "prj_discovery_a", goldenpath.DiscoveryPageInput{Limit: 25})
+	keyed := goldenpath.DiscoveryPageInput{Limit: 2, IncludeProjectKey: true}
+	page, err := service.ListProjects(ctx, member, keyed)
+	if err != nil || !reflect.DeepEqual(ids(page), []string{"prj_discovery_a", "prj_discovery_b"}) || page.NextID != "prj_discovery_b" {
+		t.Fatal("readable same-name projects", page, err)
+	}
+	for i, key := range []string{"AUTH", "auth-private"} {
+		item := page.Items[i]
+		if item.Title != "Authentication" || item.ProjectKey == nil || *item.ProjectKey != key || item.Status != "active" {
+			t.Fatal("project key does not match its readable row", item)
+		}
+	}
+	page, err = service.ListProjectChannels(ctx, member, "prj_discovery_a", goldenpath.DiscoveryPageInput{Limit: 25})
 	if err != nil || !reflect.DeepEqual(ids(page), []string{"chn_discovery_a", "chn_discovery_b", "chn_discovery_c"}) {
 		t.Fatal(page, err)
 	}
@@ -104,6 +115,11 @@ func assertDiscoverySlice(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 	}
 	if _, err := pool.Exec(ctx, `DELETE FROM radishnexus.channel_memberships WHERE workspace_id='wrk_discovery' AND user_id='usr_discovery_member'; DELETE FROM radishnexus.project_memberships WHERE project_id='prj_discovery_b' AND user_id='usr_discovery_member'`); err != nil {
 		t.Fatal(err)
+	}
+	keyed.AfterID = "prj_discovery_a"
+	page, err = service.ListProjects(ctx, member, keyed)
+	if err != nil || !reflect.DeepEqual(ids(page), []string{"prj_discovery_c"}) || page.NextID != "" || page.Items[0].ProjectKey == nil || *page.Items[0].ProjectKey != "auth-old" {
+		t.Fatal("keyed page after project revocation", page, err)
 	}
 	page, err = service.ListProjectChannels(ctx, member, "prj_discovery_a", goldenpath.DiscoveryPageInput{Limit: 1, AfterID: "chn_discovery_a"})
 	if err != nil || !reflect.DeepEqual(ids(page), []string{"chn_discovery_c"}) {
@@ -160,16 +176,35 @@ func assertDiscoveryHTTP(t *testing.T, ctx context.Context, pool *pgxpool.Pool, 
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if response.Code != 200 || payload.Data.NextCursor == nil || strings.Contains(response.Body.String(), "Private") {
+	if response.Code != 200 || payload.Data.NextCursor == nil || strings.Contains(response.Body.String(), "prj_discovery_b") || strings.Contains(response.Body.String(), `"key":`) {
 		t.Fatal(response.Code, response.Body.String())
+	}
+	path := "/api/v1/workspaces/wrk_discovery/projects?after=" + *payload.Data.NextCursor
+	response = get(path + "&include=key")
+	var keyed struct {
+		Data struct {
+			Items []struct {
+				Key    string `json:"key"`
+				Status string `json:"status"`
+				Title  string `json:"title"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &keyed); err != nil || response.Code != 200 || len(keyed.Data.Items) != 1 {
+		t.Fatal("keyed page with legacy cursor", response.Code, response.Body.String(), err)
+	}
+	if item := keyed.Data.Items[0]; item.Key != "auth-old" || item.Title != "Authentication" || item.Status != "archived" || strings.Contains(response.Body.String(), "auth-private") {
+		t.Fatal("hidden project affected keyed page", response.Body.String())
 	}
 	for _, sql := range []string{`UPDATE radishnexus.workspace_memberships SET status='suspended' WHERE workspace_id='wrk_discovery' AND user_id='usr_discovery_reader'`, `DELETE FROM radishnexus.workspace_memberships WHERE workspace_id='wrk_discovery' AND user_id='usr_discovery_reader'`} {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
-		response = get("/api/v1/workspaces/wrk_discovery/projects?after=" + *payload.Data.NextCursor)
-		if response.Code != 404 || strings.Contains(response.Body.String(), "project:") {
-			t.Fatal("membership revocation ignored", response.Code, response.Body.String())
+		for _, p := range []string{path, path + "&include=key"} {
+			response = get(p)
+			if response.Code != 404 || strings.Contains(response.Body.String(), "project:") || strings.Contains(response.Body.String(), "auth-old") {
+				t.Fatal("membership revocation ignored", response.Code, response.Body.String())
+			}
 		}
 	}
 	if _, err := pool.Exec(ctx, `UPDATE radishnexus.user_sessions SET revoked_at=$1 WHERE id='ses_discovery'`, now); err != nil {
@@ -202,17 +237,19 @@ func assertDiscoveryScale(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		t.Fatal(err)
 	}
 	service := goldenpath.NewDiscoveryService(goldenpostgres.New(measured))
-	for _, kind := range []string{"project", "channel"} {
+	for _, kind := range []string{"project", "project-with-key", "channel"} {
 		counter.queries.Store(0)
 		start := time.Now()
 		var page goldenpath.DiscoveryPage
-		if kind == "project" {
-			page, err = service.ListProjects(ctx, principal, goldenpath.DiscoveryPageInput{AfterID: "prj_discovery_scale_000", Limit: 25})
+		if kind == "project" || kind == "project-with-key" {
+			page, err = service.ListProjects(ctx, principal, goldenpath.DiscoveryPageInput{
+				AfterID: "prj_discovery_scale_000", Limit: 25, IncludeProjectKey: kind == "project-with-key",
+			})
 		} else {
 			page, err = service.ListProjectChannels(ctx, principal, "prj_discovery_a", goldenpath.DiscoveryPageInput{AfterID: "chn_discovery_scale_000", Limit: 25})
 		}
 		elapsed := time.Since(start)
-        // Admission adds five fixed queries: timeout, schema/Workspace gates, account and membership.
+		// Admission adds five fixed queries: timeout, schema/Workspace gates, account and membership.
 		if err != nil || len(page.Items) != 25 || !strings.HasSuffix(page.NextID, "050") || counter.queries.Load() > 11 {
 			t.Fatal("unbounded or incorrectly filtered discovery", kind, page, err, counter.queries.Load())
 		}

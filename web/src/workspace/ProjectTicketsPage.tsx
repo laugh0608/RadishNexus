@@ -36,7 +36,7 @@ import {
   type TicketFilters,
 } from "./project-tickets-api";
 import { usePage } from "./configuration-hooks";
-import { PageReadError } from "./configuration-ui";
+import { ConfigurationName, PageReadError } from "./configuration-ui";
 
 interface Props {
   workspaceID: string;
@@ -358,7 +358,9 @@ function ProjectTickets({
         />
       ) : (
         <>
-          <h2>{state.project.name}</h2>
+          <h2>
+            <ConfigurationName object={state.project} />
+          </h2>
           <button
             type="button"
             aria-expanded={showDirectory}

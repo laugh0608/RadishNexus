@@ -21,20 +21,22 @@ const session: SessionContext = {
   ],
   expiresAt: "2026-09-11T00:00:00Z",
 };
-const project: DiscoveryItem = {
+const project = {
   id: "prj_main",
   title: "研发项目",
+  key: "east",
   status: "active",
-};
+} as const;
+const projectLabel = "研发项目 · east";
 const channel: DiscoveryItem = {
   id: "chn_main",
   title: "日常讨论",
   status: "active",
 };
-function page(
-  items: DiscoveryItem[],
+function page<T extends DiscoveryItem>(
+  items: T[],
   nextCursor: string | null = null,
-): DiscoveryPage {
+): DiscoveryPage<T> {
   return { items, nextCursor };
 }
 function client(overrides: Partial<DiscoveryClient> = {}): DiscoveryClient {
@@ -53,6 +55,81 @@ function pending<T>() {
 }
 
 describe("Workspace discovery", () => {
+  it("distinguishes namesakes before selection and removes only the revoked Project after a configuration denial", async () => {
+    const west = { ...project, id: "prj_west", key: "west" };
+    const projects = vi
+      .fn()
+      .mockResolvedValueOnce(page([project, west]))
+      .mockResolvedValue(page([project]));
+    const api = client({ projects });
+    const read = vi
+      .spyOn(configurationClient, "read")
+      .mockResolvedValueOnce({
+        id: west.id,
+        kind: "project",
+        name: west.title,
+        key: west.key,
+        visibility: "workspace",
+        status: "active",
+        canManage: false,
+      })
+      .mockRejectedValueOnce(new AuthRequestError("不可访问", { status: 404 }));
+    const refresh = vi.fn();
+    try {
+      render(
+        <WorkspaceHome
+          session={session}
+          client={api}
+          navigate={vi.fn()}
+          onSessionExpired={vi.fn()}
+          onSessionRefresh={refresh}
+        />,
+      );
+      const eastButton = await screen.findByRole("button", {
+        name: projectLabel,
+      });
+      const westButton = screen.getByRole("button", {
+        name: "研发项目 · west",
+      });
+      expect(read).not.toHaveBeenCalled();
+      expect(api.channels).not.toHaveBeenCalled();
+      fireEvent.click(westButton);
+      expect(westButton.getAttribute("aria-pressed")).toBe("true");
+      expect(eastButton.getAttribute("aria-pressed")).toBe("false");
+      await screen.findByRole("region", { name: "研发项目 · west 的频道" });
+      expect(api.channels).toHaveBeenCalledWith(
+        "wrk_main",
+        west.id,
+        undefined,
+        expect.any(AbortSignal),
+      );
+      expect(
+        screen.getByRole("link", { name: "查看项目工单" }).getAttribute("href"),
+      ).toBe("/workspaces/wrk_main/projects/prj_west/tickets");
+      fireEvent.click(screen.getByRole("button", { name: "项目配置" }));
+      await screen.findByRole("heading", { name: "研发项目 · west" });
+      expect(read).toHaveBeenCalledWith(
+        "wrk_main",
+        "project",
+        west.id,
+        expect.any(AbortSignal),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "刷新配置" }));
+      await waitFor(() => expect(projects).toHaveBeenCalledTimes(2));
+      expect(screen.queryByText(/west/)).toBeNull();
+      expect(screen.queryByRole("link", { name: "查看项目工单" })).toBeNull();
+      expect(refresh).not.toHaveBeenCalled();
+      fireEvent.click(
+        await screen.findByRole("button", { name: projectLabel }),
+      );
+      expect(
+        screen.getByRole("link", { name: "查看项目工单" }).getAttribute("href"),
+      ).toBe("/workspaces/wrk_main/projects/prj_main/tickets");
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("clears the selected project and its channel links before a persisted page recheck", async () => {
     const reload = pending<DiscoveryPage>();
     const projects = vi
@@ -68,7 +145,7 @@ describe("Workspace discovery", () => {
         onSessionRefresh={async () => {}}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: project.title }));
+    fireEvent.click(await screen.findByRole("button", { name: projectLabel }));
     await screen.findByText(channel.title);
     fireEvent(
       window,
@@ -105,7 +182,7 @@ describe("Workspace discovery", () => {
           />,
         );
         fireEvent.click(
-          await screen.findByRole("button", { name: project.title }),
+          await screen.findByRole("button", { name: projectLabel }),
         );
         expect(
           screen.getByRole("link", { name: "Initiative" }).getAttribute("href"),
@@ -220,7 +297,7 @@ describe("Workspace discovery", () => {
         onSessionRefresh={async () => {}}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
+    fireEvent.click(await screen.findByRole("button", { name: projectLabel }));
     expect(
       screen.getByRole("link", { name: "查看项目工单" }).getAttribute("href"),
     ).toBe("/workspaces/wrk_main/projects/prj_main/tickets");
@@ -247,7 +324,9 @@ describe("Workspace discovery", () => {
       .fn()
       .mockReturnValueOnce(late.promise)
       .mockResolvedValue(
-        page([{ ...project, id: "prj_other", title: "另一个项目" }]),
+        page([
+          { ...project, id: "prj_other", title: "另一个项目", key: "other" },
+        ]),
       );
     render(
       <WorkspaceHome
@@ -271,10 +350,10 @@ describe("Workspace discovery", () => {
       screen.getByRole("link", { name: "我的工单" }).getAttribute("href"),
     ).toBe("/workspaces/wrk_other/my-tickets");
     expect(
-      await screen.findByRole("button", { name: "另一个项目" }),
+      await screen.findByRole("button", { name: "另一个项目 · other" }),
     ).toBeDefined();
     await act(async () => late.resolve(page([project])));
-    expect(screen.queryByRole("button", { name: "研发项目" })).toBeNull();
+    expect(screen.queryByRole("button", { name: projectLabel })).toBeNull();
     const firstSignal = projects.mock.calls[0]?.[2] as AbortSignal | undefined;
     expect(firstSignal?.aborted).toBe(true);
   });
@@ -287,7 +366,10 @@ describe("Workspace discovery", () => {
       .mockResolvedValue(page([{ ...channel, title: "另一个频道" }]));
     const api = client({
       projects: async () =>
-        page([project, { ...project, id: "prj_other", title: "另一个项目" }]),
+        page([
+          project,
+          { ...project, id: "prj_other", title: "另一个项目", key: "other" },
+        ]),
       channels,
     });
     render(
@@ -299,8 +381,8 @@ describe("Workspace discovery", () => {
         onSessionRefresh={async () => {}}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
-    fireEvent.click(screen.getByRole("button", { name: "另一个项目" }));
+    fireEvent.click(await screen.findByRole("button", { name: projectLabel }));
+    fireEvent.click(screen.getByRole("button", { name: "另一个项目 · other" }));
     await screen.findByRole("button", { name: /另一个频道.*打开频道 →/u });
     await act(async () => late.resolve(page([channel])));
     expect(screen.queryByText("日常讨论")).toBeNull();
@@ -321,10 +403,10 @@ describe("Workspace discovery", () => {
         onSessionRefresh={async () => {}}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: project.title }));
+    fireEvent.click(await screen.findByRole("button", { name: projectLabel }));
     fireEvent.click(screen.getByRole("button", { name: "刷新项目列表" }));
     await waitFor(() => expect(expired).toHaveBeenCalledOnce());
-    expect(screen.queryByRole("button", { name: project.title })).toBeNull();
+    expect(screen.queryByRole("button", { name: projectLabel })).toBeNull();
     expect(screen.queryByRole("link", { name: "查看项目工单" })).toBeNull();
   });
 
@@ -333,7 +415,9 @@ describe("Workspace discovery", () => {
       .fn()
       .mockResolvedValueOnce(page([project], "opaque_cursor"))
       .mockResolvedValueOnce(
-        page([{ ...project, id: "prj_second", title: "第二页项目" }]),
+        page([
+          { ...project, id: "prj_second", title: "第二页项目", key: "second" },
+        ]),
       )
       .mockResolvedValue(page([]));
     render(
@@ -345,12 +429,12 @@ describe("Workspace discovery", () => {
         onSessionRefresh={async () => {}}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
+    fireEvent.click(await screen.findByRole("button", { name: projectLabel }));
     await screen.findByText("日常讨论");
     fireEvent.click(screen.getByRole("button", { name: "下一页项目" }));
     expect(screen.queryByText("日常讨论")).toBeNull();
     expect(screen.queryByText("研发项目")).toBeNull();
-    await screen.findByRole("button", { name: "第二页项目" });
+    await screen.findByRole("button", { name: "第二页项目 · second" });
     expect(projects).toHaveBeenLastCalledWith(
       "wrk_main",
       "opaque_cursor",
@@ -375,7 +459,7 @@ describe("Workspace discovery", () => {
         onSessionRefresh={async () => {}}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
+    fireEvent.click(await screen.findByRole("button", { name: projectLabel }));
     await screen.findByText("日常讨论");
     fireEvent(window, new Event("focus"));
     expect(screen.queryByText("日常讨论")).toBeNull();
@@ -415,7 +499,9 @@ describe("Workspace discovery", () => {
           new AuthRequestError("暂时读取失败", { status: 503 }),
         )
         .mockResolvedValueOnce(
-          after ? page([{ ...project, id: "prj_second", title }]) : first,
+          after
+            ? page([{ ...project, id: "prj_second", title, key: "second" }])
+            : first,
         );
       const api = client({ projects });
       render(
@@ -428,7 +514,7 @@ describe("Workspace discovery", () => {
         />,
       );
       fireEvent.click(
-        await screen.findByRole("button", { name: project.title }),
+        await screen.findByRole("button", { name: projectLabel }),
       );
       await screen.findByText(channel.title);
       const directory = within(screen.getByRole("region", { name: "项目" }));
@@ -438,7 +524,9 @@ describe("Workspace discovery", () => {
       expect(directory.queryByText(project.title)).toBeNull();
       fireEvent.click(recover);
 
-      await directory.findByRole("button", { name: title });
+      await directory.findByRole("button", {
+        name: after ? `${title} · second` : projectLabel,
+      });
       expect(directory.getByText(`第 ${pageNumber} 页`)).toBeDefined();
       expect(projects.mock.calls.map(([, cursor]) => cursor)).toEqual([
         undefined,
@@ -487,11 +575,11 @@ describe("Workspace discovery", () => {
         />,
       );
       const selected = await screen.findByRole("button", {
-        name: project.title,
+        name: projectLabel,
       });
       fireEvent.click(selected);
       const directory = within(
-        screen.getByRole("region", { name: `${project.title}的频道` }),
+        screen.getByRole("region", { name: `${projectLabel} 的频道` }),
       );
       await directory.findByText(channel.title);
       fireEvent.click(directory.getByRole("button", { name: "下一页频道" }));
@@ -519,7 +607,14 @@ describe("Workspace discovery", () => {
       .fn()
       .mockResolvedValueOnce(page([project]))
       .mockResolvedValue(
-        page([{ ...project, id: "prj_other", title: "仍可访问的项目" }]),
+        page([
+          {
+            ...project,
+            id: "prj_other",
+            title: "仍可访问的项目",
+            key: "visible",
+          },
+        ]),
       );
     const channels = vi
       .fn()
@@ -537,18 +632,18 @@ describe("Workspace discovery", () => {
         onSessionRefresh={async () => {}}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
+    fireEvent.click(await screen.findByRole("button", { name: projectLabel }));
     await screen.findByText(channel.title);
     fireEvent.click(screen.getByRole("button", { name: "下一页频道" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "重试本页频道" }),
     );
-    await screen.findByRole("button", { name: "仍可访问的项目" });
+    await screen.findByRole("button", { name: "仍可访问的项目 · visible" });
     expect(channels.mock.calls.at(-1)?.[2]).toBe("channel-next");
     expect(projects.mock.calls.at(-1)?.[1]).toBeUndefined();
     expect(screen.queryByText("研发项目")).toBeNull();
     expect(
-      screen.queryByRole("region", { name: `${project.title}的频道` }),
+      screen.queryByRole("region", { name: `${projectLabel} 的频道` }),
     ).toBeNull();
     expect(screen.queryByRole("link", { name: "查看项目工单" })).toBeNull();
   });

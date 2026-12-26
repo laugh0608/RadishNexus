@@ -47,6 +47,13 @@ func TestDiscoveryValidatesBeforeReading(t *testing.T) {
 	if _, err := service.ListProjectChannels(context.Background(), principal, "prj_main", DiscoveryPageInput{Limit: 25, AfterID: "prj_wrong"}); !errors.Is(err, authz.ErrInvalid) {
 		t.Fatal(err)
 	}
+	withKey := DiscoveryPageInput{Limit: 25, IncludeProjectKey: true}
+	if _, err := service.ListProjectChannels(context.Background(), principal, "prj_main", withKey); !errors.Is(err, authz.ErrInvalid) {
+		t.Fatal("channel list accepted project key", err)
+	}
+	if _, err := service.ListProjects(context.Background(), principal, DiscoveryPageInput{Limit: 25, IncludeProjectKey: true, IncludeDueDate: true}); !errors.Is(err, authz.ErrInvalid) {
+		t.Fatal("project list accepted mixed projections", err)
+	}
 	if store.calls != 0 {
 		t.Fatal("invalid request reached store")
 	}
@@ -63,6 +70,9 @@ func TestDiscoveryValidatesBeforeReading(t *testing.T) {
 	}
 	if store.calls != 0 {
 		t.Fatal("invalid Ticket request reached store")
+	}
+	if _, err := service.ListProjects(context.Background(), principal, withKey); err != nil || store.calls != 1 {
+		t.Fatal("project key projection did not reach store", err)
 	}
 }
 

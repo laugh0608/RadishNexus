@@ -202,9 +202,9 @@ Deployment Nexus View 只读路由为：
 
 ## Project / Channel 发现
 
-`GET /api/v1/workspaces/{workspace_id}/projects` 和 `GET /api/v1/workspaces/{workspace_id}/projects/{project_id}/channels` 返回当前可读条目的 `ref / title / status`，以及 nullable `next_cursor`。只接受 `limit`（默认 25、最大 50）和作用域绑定的 opaque `after`；按稳定 ID 升序，在权限过滤后分页，不返回总数或隐藏条目。
+`GET /api/v1/workspaces/{workspace_id}/projects` 与其下的 `/{project_id}/channels` 默认返回 `ref / title / status` 和可空 `next_cursor`。仅项目列表支持 [`include=key`](../docs/adr/0067-project-discovery-key.md)，按项增加短标识。
 
-每次查询复核 active Workspace membership；restricted Project 和 Channel 需要对应显式成员关系，owner / admin 不穿透。归档对象仍可读；无权限与不存在使用同形 `404`，Session 失效为 `401`，响应 `private, no-store`、`Vary: Cookie`。完整协议、分页变化与升级边界见 [ADR-0025](../docs/adr/0025-project-and-channel-discovery.md)。
+[ADR-0025](../docs/adr/0025-project-and-channel-discovery.md) 的 `limit`（默认 25、最大 50）与 `after` 游标不变。先核对 active 工作区成员与读权，再按 ID 升序分页。restricted 须显式成员关系，owner / admin 不穿透。归档可读，隐藏与不存在均为 404，Session 失效为 401。响应保留 `private, no-store` 和 `Vary: Cookie`。
 
 ## Project 工单只读发现
 

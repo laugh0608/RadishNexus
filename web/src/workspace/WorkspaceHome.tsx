@@ -14,7 +14,7 @@ import { DeliveryConfigurationPanel } from "./DeliveryConfigurationPanel";
 import { ProjectBrowser } from "./ProjectBrowser";
 import { myTicketsPath } from "./my-tickets-api";
 import { FoundationCreate } from "./ConfigurationPanel";
-import type { ConfigurationObject } from "./configuration-api";
+import type { ProjectConfiguration } from "./configuration-api";
 import { TeamDirectory } from "./TeamDirectory";
 import { PageReadError } from "./configuration-ui";
 import { initiativePath } from "../initiative/api";
@@ -44,7 +44,7 @@ export function WorkspaceHome({
   const [deniedIDs, setDeniedIDs] = useState<string[]>([]);
   const [createdProject, setCreatedProject] = useState<{
     workspaceID: string;
-    project: ConfigurationObject;
+    project: ProjectConfiguration;
     generation: number;
   } | null>(null);
 
@@ -176,6 +176,7 @@ export function WorkspaceHome({
                   ? {
                       id: createdProject.project.id,
                       title: createdProject.project.name,
+                      key: createdProject.project.key,
                       status: createdProject.project.status,
                     }
                   : undefined
