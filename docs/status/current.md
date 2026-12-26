@@ -6,19 +6,20 @@ maintenance: living
 
 ## 接下来的事项
 
-- **继续沿正式 Web 入口处理实际阻断。** 优先级仍是越权展示、草稿丢失、重复写入或阻断主流程的真实故障；其余列表体验修正随对应页面改动一起处理。分页恢复专项已收尾，2026-12-20 已用两个独立 Chrome 进程完成 Session 失效状态清理复核。[Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
+- **继续沿正式 Web 入口处理实际阻断。** 优先处理越权展示、草稿丢失、重复写入和主流程故障。分页专项已收尾，其他体验问题随页面处理。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
 - **沿用「我的工单」承接指派。** 合成成员可主动找待办、回查来源并结单，指派回执丢失后的交错重试已通过 PostgreSQL、Web 与双浏览器验证。暂不扩展提醒种类；若出现漏接、重复或过期待办，再按[指派行动项](../topics.md#assignment-attention)评审。[双角色工单交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)
 - **保持收敛范围与独立停止线。** 若没有新的故障证据，不横向扩展提醒、通用 Timeline、完整聊天或生产容量；真人持续使用与独立操作者观察仍按原停止线单独判断。
-- **下一步按 M1 盘点普通成员的对象发现入口。** 从工作台出发，先核对成员能否不借助维护者提供的 ID 找到可读的 Project、Initiative 和 Component，再按首个可复现的阻断推进。Initiative 已验跨页发现、失去管理权和失去读权，继续遵守[现有停止线](#停止线)。
+- **下一步核对同名项目的区分。** 用两个同名、不同 key 的可读项目，检查普通成员能否从工作台选对项目并打开工单。先核对[现有配置读权](../adr/0026-foundation-configuration-and-membership.md)，不预取管理目录。若需改发现接口，先评审契约。沿用[停止线](#停止线)。
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
-| 2026-12-26 | Initiative 在一次性 PostgreSQL 与双角色 HTTPS 环境通过创建、连续流转、跨页发现、冲突和原请求重试。032 补齐事件归属。owner 可按名称选择负责人及团队，成员只读。空库恢复后核对回执与 Activity | [验收记录](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
+| 2026-12-26 | 合成成员从工作台跨页找到项目、Initiative 和组件。修复组件续页重试、页面恢复重读与工作区失权清理 | [普通成员入口验收](reviews/2026-12-26-member-discovery.md) |
+| 2026-12-26 | `beca2ab` 用 032 补齐 Initiative 事件归属。双角色 HTTPS 验证按名称选人选团队、创建、流转、跨页只读、冲突及重试，空库恢复核对回执与 Activity | [验收记录](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
 | 2026-12-20 | 接通 Initiative 首片的 Workspace 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
-| 2026-12-20 | 按路线图完成 Workspace owner 责任 Team 目录 Web 切片：复用 `/teams` 正式分页契约，提供显式展开、分页、失败重试和 Session 清理；未扩大普通成员权限；本地提交 `cdd4468` | [Workspace owner 责任 Team 目录](reviews/2026-12-20-team-directory.md) |
-| 2026-12-20 | 补齐指派回执交错重试、Session 失效清理和已知 403 / 409 拒绝后的权限重读；随后修复 Channel Thread 取消与未知结果读回、Document CSRF 误判和 staging CSRF 表单丢失（双 Chrome 进程 HTTPS 复核通过；真人持续使用未验；后续路线图批次见日终收口记录） | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
+| 2026-12-20 | `cdd4468` 接通 Workspace owner 责任 Team 目录、分页重试与 Session 清理 | [Workspace owner 责任 Team 目录](reviews/2026-12-20-team-directory.md) |
+| 2026-12-20 | 补齐指派重试、Session 清理和 403 / 409 权限重读。双浏览器复核 Thread 取消、未知结果读回与 Document、staging 的 CSRF 处理 | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
 | 2026-12-20 | 完成当日批次回顾，复核代码、ADR、当前状态、专项记录和架构图 | [2026-12-20 日终收口](reviews/2026-12-20-daily-closeout.md) |
 | 2026-12-14 | 消息工单分页恢复收尾；双合成成员完成讨论 → 决策 → 指派 → 文档修订 → 结单及替代后来源回查；文档保存/恢复与决策复核精确重试及撤权已验 | [当日提交与验收](reviews/2026-12-14-daily-closeout.md#提交回顾) · [验证范围与待观察项](reviews/2026-12-14-daily-closeout.md#验证范围与待观察项) |
 | 2026-12-10 | 工作台、协作关系、工单 Activity、候选与标签管理、文档列表与历史补齐失败页恢复入口；详情按路由分包，主 JS 降至 476.69 kB | [当日提交与技术验收](reviews/2026-12-10-daily-closeout.md#提交回顾) · [分页与分包验收](reviews/2026-12-10-daily-closeout.md#验证范围) |

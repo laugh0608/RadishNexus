@@ -38,7 +38,7 @@ npm run dev
 - 登录使用私有邮箱与密码，展示名独立；凭据只保留在受控表单和当前同源请求体，不写入 URL、浏览器 storage 或自建 Cookie。Session token 只由服务端 `HttpOnly` Cookie 承载；登出从可读 CSRF Cookie 构造正式请求。
 - `/account` 展示服务端返回的登录方式，提供 owner 创建邀请与当前用户接受邀请；未登录用户可在首页兑换邀请并创建本地账户。邀请码不写入 URL 或 Web Storage，不自动授予 Project 角色或受限 Channel 成员资格。Radish 登录按 capability 隐藏，真实 provider 当前未装配；精确身份合同见 [ADR-0023](../docs/adr/0023-local-account-and-radish-oidc-login.md)。
 - Workspace 选择来自 Session context，但不写入 Session 或授予权限；canonical 业务请求仍按路径 Workspace 重新验证 current membership。
-- 首页可浏览 Project 和 Channel。两个列表均可重试失败页，后续页也可返回各自的首页。频道列表恢复期间保留选中的项目，项目失权时清除选择并重读可读项目目录。进入 Project 后可查找工单、按状态筛选决策或翻阅文档列表，进入频道后可分页浏览可读讨论。已有 staging 部署可从环境历史或相应 CI Run 打开。次级 ID 工具支持 `dpl_`、`cir_`、`chn_`、`thr_`、`dec_` 和 `tkt_`。[项目与频道分页恢复验收](../docs/status/reviews/2026-12-10-workspace-discovery-page-retry.md)
+- 首页可分页浏览 Project 和 Channel，分别重试失败页或返回首页。频道重试保留项目选择，项目失权清除选择并重读列表。项目内可查工单、按状态筛决策或翻阅文档，频道内可分页查讨论。从环境历史或 CI Run 打开 staging 部署。次级 ID 工具支持 `dpl_`、`cir_`、`chn_`、`thr_`、`dec_` 和 `tkt_`。[分页恢复](../docs/status/reviews/2026-12-10-workspace-discovery-page-retry.md)
 - Initiative 支持列表分页和失败页重试。owner 可按名称和 ID 选择负责人及责任团队，只有展开时才加载对应目录。创建确认后若目标不在当前页，可直接打开详情。只读成员看到责任归属 ID。
 - Initiative 写入使用同源 Session、CSRF、Origin 和 `client_operation_id`。元数据编辑与状态流转各自核对版本。结果未知时只允许重试原请求，冲突后重读并核对草稿，401 清理会话，详情 404 清除对象。首片不含关系写入、提醒、Timeline 和 Project 范围的 `.nexus` 导出。[ADR-0066](../docs/adr/0066-initiative-minimum-metadata-and-discovery.md)
 - canonical Deployment 页面只调用同源 `/api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view`，使用 `credentials: same-origin`、`cache: no-store`、显式公开 DTO 和运行时校验；未知形状不会被当成成功页面。
@@ -202,7 +202,7 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 ## 组件与环境
 
-首页“组件、环境与代码库”由 `workspace/DeliveryConfigurationPanel.tsx` 承载，使用当前 Workspace 发现既有 Component / Environment，并展示配置详情。owner 使用现有 Team 选择器创建 active Component 或 staging Environment；普通成员不读取 owner 专用目录。对象创建不自动授权任何人。
+首页“组件、环境与代码库”由 `workspace/DeliveryConfigurationPanel.tsx` 承载。组件与环境可原页重试或回首页。页面恢复重读目录，项目、组件或环境目录拒绝访问时清空同区入口并复核会话。仅 owner 可选 Team 创建 active Component 或 staging Environment，创建不自动授权。[成员入口验收](../docs/status/reviews/2026-12-26-member-discovery.md)
 
 staging 环境详情可分页查阅已记录的部署及来源构建。遇到临时读取失败可用“重试本页部署历史”保留当前页，后续页也可用“返回本层首页”。每次读取都复核读权，单独撤销记录权仍可查历史。环境失去读权时清除详情和追溯链接。 [环境部署历史验收](../docs/status/reviews/2026-12-09-environment-deployment-history-retry.md)
 

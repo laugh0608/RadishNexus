@@ -17,7 +17,12 @@ import {
   type DeliveryObject,
 } from "./delivery-configuration-api";
 import { usePage, useAction, useDetailRefresh } from "./configuration-hooks";
-import { PageControls, Feedback, Field } from "./configuration-ui";
+import {
+  PageControls,
+  PageReadError,
+  Feedback,
+  Field,
+} from "./configuration-ui";
 import { EnvironmentAuthorizationEditor } from "./EnvironmentAuthorizationEditor";
 import { EnvironmentDeploymentHistory } from "./EnvironmentDeploymentHistory";
 import {
@@ -32,6 +37,7 @@ interface Context {
   userID: string;
   isOwner: boolean;
   onSessionExpired: () => void;
+  onWorkspaceUnavailable?: () => void;
   client: DeliveryConfigurationClient;
   repositoryClient?: RepositoryConfigurationClient;
 }
@@ -98,7 +104,11 @@ function ObjectBrowser(
       client.list(workspaceID, kind, after, signal),
     [client, workspaceID, kind],
   );
-  const page = usePage(load, onSessionExpired);
+  const page = usePage(load, onSessionExpired, {
+    onUnavailable: props.onWorkspaceUnavailable,
+    refreshOnRestore: true,
+  });
+  const label = kind === "component" ? "组件" : "环境";
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const refreshObjects = page.refresh;
@@ -115,11 +125,18 @@ function ObjectBrowser(
       </p>
       <PageControls page={page} />
       {page.error ? (
-        <p role="alert">{page.error}</p>
+        <PageReadError
+          message={page.error}
+          retryLabel={
+            page.hasPrevious ? `重试本页${label}` : `重试${label}目录`
+          }
+          onRetry={page.retry}
+          onReturnToFirstPage={page.hasPrevious ? page.refresh : undefined}
+        />
       ) : !page.page ? (
         <p role="status">正在加载…</p>
       ) : page.page.items.length === 0 ? (
-        <p>当前没有{kind === "component" ? "组件" : "环境"}。</p>
+        <p>当前没有{label}。</p>
       ) : (
         <ul className="configuration-members">
           {page.page.items.map((item) => (
@@ -150,7 +167,7 @@ function ObjectBrowser(
           ))}
         </ul>
       )}
-      {isOwner ? (
+      {isOwner && !page.error ? (
         <button
           type="button"
           onClick={() => {
@@ -165,25 +182,27 @@ function ObjectBrowser(
               : "创建 staging Environment"}
         </button>
       ) : null}
-      {creating && !page.error ? (
-        <CreateObject
-          {...props}
-          onUnavailable={() => {
-            setCreating(false);
-            page.refresh();
-          }}
-          onCreated={(object) => {
-            if (kind === "environment" && object.category === "staging") {
-              window.location.assign(
-                environmentPagePath(workspaceID, object.id)!,
-              );
-              return;
-            }
-            setCreating(false);
-            setSelected(object.id);
-            page.refresh();
-          }}
-        />
+      {creating ? (
+        <div hidden={!!page.error}>
+          <CreateObject
+            {...props}
+            onUnavailable={() => {
+              setCreating(false);
+              page.refresh();
+            }}
+            onCreated={(object) => {
+              if (kind === "environment" && object.category === "staging") {
+                window.location.assign(
+                  environmentPagePath(workspaceID, object.id)!,
+                );
+                return;
+              }
+              setCreating(false);
+              setSelected(object.id);
+              page.refresh();
+            }}
+          />
+        </div>
       ) : null}
       {selected && !page.error ? (
         <ObjectDetail

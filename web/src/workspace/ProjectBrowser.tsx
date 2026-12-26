@@ -17,7 +17,7 @@ import { PageReadError } from "./configuration-ui";
 
 type PageState =
   | { status: "loading" }
-  | { status: "error"; message: string; unavailable: boolean }
+  | { status: "error"; message: string }
   | { status: "ready"; page: DiscoveryPage };
 
 export function ProjectBrowser({
@@ -27,6 +27,7 @@ export function ProjectBrowser({
   client,
   navigate,
   onSessionExpired,
+  onWorkspaceUnavailable,
 }: {
   workspaceID: string;
   userID: string;
@@ -34,6 +35,7 @@ export function ProjectBrowser({
   client: DiscoveryClient;
   navigate: (path: string) => void;
   onSessionExpired: () => void;
+  onWorkspaceUnavailable: () => void;
 }) {
   const [selected, setSelected] = useState<DiscoveryItem | null>(
     initialProject ?? null,
@@ -48,10 +50,15 @@ export function ProjectBrowser({
     const onVisibility = () => {
       if (document.visibilityState === "visible") refresh();
     };
+    const onRestore = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
     window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", onRestore);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", onRestore);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [refresh]);
@@ -78,6 +85,7 @@ export function ProjectBrowser({
           load={loadProjects}
           onSessionExpired={onSessionExpired}
           onPageChange={clearSelection}
+          onUnavailable={onWorkspaceUnavailable}
           renderItem={(item) => (
             <button
               type="button"
@@ -212,7 +220,7 @@ function DiscoveryList({
   ) => Promise<DiscoveryPage>;
   onSessionExpired: () => void;
   onPageChange?: () => void;
-  onUnavailable?: () => void;
+  onUnavailable: () => void;
   renderItem: (item: DiscoveryItem) => ReactNode;
 }) {
   const [state, setState] = useState<PageState>({ status: "loading" });
@@ -237,14 +245,14 @@ function DiscoveryList({
           return;
         }
         const unavailable =
-          error instanceof AuthRequestError && error.status === 404;
-        if (unavailable && onUnavailable) {
+          error instanceof AuthRequestError &&
+          (error.status === 403 || error.status === 404);
+        if (unavailable) {
           onUnavailable();
           return;
         }
         setState({
           status: "error",
-          unavailable,
           message:
             error instanceof AuthRequestError
               ? error.userMessage
@@ -270,13 +278,9 @@ function DiscoveryList({
       ) : state.status === "error" ? (
         <PageReadError
           message={state.message}
-          retryLabel={
-            state.unavailable ? `重新加载${listName}` : `重试本页${listName}`
-          }
-          onRetry={state.unavailable ? firstPage : () => changePage(cursors)}
-          onReturnToFirstPage={
-            !state.unavailable && cursors.length > 1 ? firstPage : undefined
-          }
+          retryLabel={`重试本页${listName}`}
+          onRetry={() => changePage(cursors)}
+          onReturnToFirstPage={cursors.length > 1 ? firstPage : undefined}
         />
       ) : (
         <>

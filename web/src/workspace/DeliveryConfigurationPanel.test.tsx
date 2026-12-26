@@ -60,6 +60,124 @@ function setupEditor(c = client()) {
   return { ...render(<EnvironmentAuthorizationEditor {...props} />), props, c };
 }
 afterEach(() => vi.restoreAllMocks());
+const component: DeliveryObject = {
+  ...environment,
+  kind: "component",
+  id: "cmp_alpha",
+  key: "alpha",
+  name: "第一项",
+  category: "service",
+  canGrant: false,
+  canManage: false,
+  canRevoke: false,
+};
+function openDirectory(c: ReturnType<typeof client>, isOwner = false) {
+  render(
+    <DeliveryConfigurationPanel
+      workspaceID="wrk_main"
+      workspaceName="Main"
+      userID={isOwner ? "usr_owner" : "usr_reader"}
+      isOwner={isOwner}
+      client={c}
+      onSessionExpired={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "组件、环境与代码库" }));
+}
+
+it.each([
+  { action: "重试本页组件", after: "next" },
+  { action: "返回本层首页", after: undefined },
+])(
+  "recovers the member component directory via $action without accessing owner directories",
+  async ({ action, after }) => {
+    const c = client();
+    const teams = vi.spyOn(configurationClient, "teams");
+    const members = vi.spyOn(configurationClient, "members");
+    c.list
+      .mockResolvedValueOnce({ items: [component], nextCursor: "next" })
+      .mockRejectedValueOnce(
+        new AuthRequestError("暂时不可用", { status: 503 }),
+      )
+      .mockResolvedValueOnce({
+        items: [{ ...component, id: "cmp_beta", name: "第二项", key: "beta" }],
+        nextCursor: null,
+      });
+    openDirectory(c);
+    await screen.findByRole("link", { name: "第一项 · alpha" });
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByText("暂时不可用");
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    const link = await screen.findByRole("link", { name: "第二项 · beta" });
+    expect(link.getAttribute("href")).toBe(
+      "/workspaces/wrk_main/components/cmp_beta",
+    );
+    expect(
+      c.list.mock.calls.map(([ws, kind, cursor]) => [ws, kind, cursor]),
+    ).toEqual([
+      ["wrk_main", "component", undefined],
+      ["wrk_main", "component", "next"],
+      ["wrk_main", "component", after],
+    ]);
+    expect(screen.queryByRole("button", { name: "创建 Component" })).toBeNull();
+    expect(teams).not.toHaveBeenCalled();
+    expect(members).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["pageshow", "visibilitychange"])(
+  "hides component links while restoring with %s",
+  async (event) => {
+    const c = client();
+    c.list
+      .mockResolvedValueOnce({ items: [component], nextCursor: null })
+      .mockResolvedValueOnce({ items: [], nextCursor: null });
+    openDirectory(c);
+    await screen.findByRole("link", { name: "第一项 · alpha" });
+    if (event === "pageshow")
+      fireEvent(
+        window,
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    else fireEvent(document, new Event("visibilitychange"));
+    expect(screen.queryByRole("link")).toBeNull();
+    await screen.findByText("当前没有组件。");
+    expect(c.list).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("preserves an owner draft across a transient directory outage", async () => {
+  const c = client();
+  c.list
+    .mockResolvedValueOnce({ items: [component], nextCursor: null })
+    .mockRejectedValueOnce(
+      new AuthRequestError("列表暂时不可读", { status: 503 }),
+    )
+    .mockResolvedValueOnce({ items: [], nextCursor: null });
+  vi.spyOn(configurationClient, "teams").mockResolvedValue({
+    items: [{ id: "tem_team", name: "团队" }],
+    nextCursor: null,
+  });
+  openDirectory(c, true);
+  await screen.findByRole("link", { name: "第一项 · alpha" });
+  fireEvent.click(screen.getByRole("button", { name: "创建 Component" }));
+  await screen.findByRole("option", { name: "团队 · tem_team" });
+  fireEvent.change(screen.getByLabelText("名称"), {
+    target: { value: "草稿组件" },
+  });
+  fireEvent.click(screen.getAllByRole("button", { name: "刷新" })[0]!);
+  await screen.findByText("列表暂时不可读");
+  expect(screen.queryByRole("button", { name: "关闭创建表单" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "名称" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重试组件目录" }));
+  await screen.findByText("当前没有组件。");
+  expect(
+    screen.getByRole<HTMLInputElement>("textbox", { name: "名称" }).value,
+  ).toBe("草稿组件");
+  expect(c.create).not.toHaveBeenCalled();
+});
+
 it("requires an explicit self grant, freezes an uncertain request and retries with the same identity", async () => {
   const c = client();
   c.changeAuthorization.mockRejectedValueOnce(new AuthRequestError("未知结果"));

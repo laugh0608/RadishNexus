@@ -11,6 +11,7 @@ import { AuthRequestError, type SessionContext } from "../auth/api";
 import type { DiscoveryClient, DiscoveryItem, DiscoveryPage } from "./api";
 import { WorkspaceHome } from "./WorkspaceHome";
 import { configurationClient } from "./configuration-api";
+import { deliveryConfigurationClient } from "./delivery-configuration-api";
 
 const session: SessionContext = {
   user: { id: "usr_reader", displayName: "Reader" },
@@ -52,6 +53,129 @@ function pending<T>() {
 }
 
 describe("Workspace discovery", () => {
+  it("clears the selected project and its channel links before a persisted page recheck", async () => {
+    const reload = pending<DiscoveryPage>();
+    const projects = vi
+      .fn()
+      .mockResolvedValueOnce(page([project]))
+      .mockReturnValueOnce(reload.promise);
+    render(
+      <WorkspaceHome
+        session={session}
+        client={client({ projects })}
+        navigate={vi.fn()}
+        onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: project.title }));
+    await screen.findByText(channel.title);
+    fireEvent(
+      window,
+      new PageTransitionEvent("pageshow", { persisted: false }),
+    );
+    expect(projects).toHaveBeenCalledOnce();
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(screen.queryByText(project.title)).toBeNull();
+    expect(screen.queryByText(channel.title)).toBeNull();
+    expect(screen.queryByRole("link", { name: "查看项目工单" })).toBeNull();
+    await act(async () => reload.resolve(page([])));
+    await screen.findByText("当前没有可访问的项目。");
+  });
+
+  it.each([403, 404])(
+    "clears sibling entries on workspace directory denial (%i) before session refresh completes",
+    async (status) => {
+      const probe = pending<void>();
+      const refresh = vi.fn().mockReturnValue(probe.promise);
+      const expired = vi.fn();
+      const list = vi
+        .spyOn(deliveryConfigurationClient, "list")
+        .mockRejectedValueOnce(new AuthRequestError("访问已撤销", { status }));
+      const late = pending<DiscoveryPage>();
+      const channels = vi.fn().mockReturnValueOnce(late.promise);
+      try {
+        const view = render(
+          <WorkspaceHome
+            session={session}
+            client={client({ channels })}
+            navigate={vi.fn()}
+            onSessionExpired={expired}
+            onSessionRefresh={refresh}
+          />,
+        );
+        fireEvent.click(
+          await screen.findByRole("button", { name: project.title }),
+        );
+        expect(
+          screen.getByRole("link", { name: "Initiative" }).getAttribute("href"),
+        ).toBe("/workspaces/wrk_main/initiatives");
+        fireEvent.click(
+          screen.getByRole("button", { name: "组件、环境与代码库" }),
+        );
+        await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+        expect(screen.queryByText(project.title)).toBeNull();
+        expect(screen.queryByRole("link", { name: "查看项目工单" })).toBeNull();
+        expect(screen.queryByRole("link", { name: "Initiative" })).toBeNull();
+        expect(screen.queryByText("按 ID 打开对象")).toBeNull();
+        expect(channels.mock.calls[0]?.[3].aborted).toBe(true);
+        await act(async () => late.resolve(page([channel])));
+        expect(screen.queryByText(channel.title)).toBeNull();
+        await act(async () => probe.resolve());
+        expect(expired).not.toHaveBeenCalled();
+        expect(list).toHaveBeenCalledOnce();
+        view.rerender(
+          <WorkspaceHome
+            session={{ ...session, workspaces: [session.workspaces[1]!] }}
+            client={client({ projects: async () => page([]) })}
+            navigate={vi.fn()}
+            onSessionExpired={expired}
+            onSessionRefresh={refresh}
+          />,
+        );
+        await screen.findByText("当前没有可访问的项目。");
+        expect(
+          screen.getByRole("link", { name: "Initiative" }).getAttribute("href"),
+        ).toBe("/workspaces/wrk_other/initiatives");
+      } finally {
+        list.mockRestore();
+      }
+    },
+  );
+
+  it("keeps entries hidden when the session check fails and handles expiry on retry", async () => {
+    const projects = vi
+      .fn()
+      .mockRejectedValue(new AuthRequestError("访问已撤销", { status: 404 }));
+    const refresh = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new AuthRequestError("暂时不可用", { status: 503 }),
+      )
+      .mockRejectedValueOnce(new AuthRequestError("过期", { status: 401 }));
+    const expired = vi.fn();
+    render(
+      <WorkspaceHome
+        session={session}
+        client={client({ projects })}
+        navigate={vi.fn()}
+        onSessionExpired={expired}
+        onSessionRefresh={refresh}
+      />,
+    );
+    const retry = await screen.findByRole("button", { name: "重新核对权限" });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "无法核对工作区权限",
+    );
+    expect(screen.queryByRole("link", { name: "Initiative" })).toBeNull();
+    expect(screen.queryByText("按 ID 打开对象")).toBeNull();
+    expect(expired).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(expired).toHaveBeenCalledOnce());
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(projects).toHaveBeenCalledOnce();
+  });
+
   it("shows the owner-only responsibility team directory", async () => {
     vi.spyOn(configurationClient, "teams").mockResolvedValue({
       items: [{ id: "tem_main", name: "平台组" }],
@@ -66,6 +190,7 @@ describe("Workspace discovery", () => {
         client={client()}
         navigate={vi.fn()}
         onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
       />,
     );
 
@@ -92,6 +217,7 @@ describe("Workspace discovery", () => {
         client={api}
         navigate={navigate}
         onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
@@ -129,11 +255,18 @@ describe("Workspace discovery", () => {
         client={client({ projects })}
         navigate={vi.fn()}
         onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
       />,
     );
+    fireEvent.change(screen.getByLabelText("Channel ID"), {
+      target: { value: channel.id },
+    });
     fireEvent.change(screen.getByLabelText("Workspace"), {
       target: { value: "wrk_other" },
     });
+    expect(screen.getByLabelText<HTMLInputElement>("Channel ID").value).toBe(
+      "",
+    );
     expect(
       screen.getByRole("link", { name: "我的工单" }).getAttribute("href"),
     ).toBe("/workspaces/wrk_other/my-tickets");
@@ -163,6 +296,7 @@ describe("Workspace discovery", () => {
         client={api}
         navigate={vi.fn()}
         onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
@@ -184,6 +318,7 @@ describe("Workspace discovery", () => {
         client={client({ projects })}
         navigate={vi.fn()}
         onSessionExpired={expired}
+        onSessionRefresh={async () => {}}
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: project.title }));
@@ -207,6 +342,7 @@ describe("Workspace discovery", () => {
         client={client({ projects })}
         navigate={vi.fn()}
         onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
@@ -236,6 +372,7 @@ describe("Workspace discovery", () => {
         client={client({ projects })}
         navigate={vi.fn()}
         onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
@@ -244,10 +381,13 @@ describe("Workspace discovery", () => {
     expect(screen.queryByText("日常讨论")).toBeNull();
     expect(screen.queryByText("研发项目")).toBeNull();
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "访问已撤销",
+      "当前工作区已不可访问",
     );
+    expect(screen.queryByRole("link", { name: "Initiative" })).toBeNull();
     projects.mockResolvedValue(page([]));
-    fireEvent.click(screen.getByRole("button", { name: "重新加载项目" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重新加载工作区" }),
+    );
     await screen.findByText("当前没有可访问的项目。");
   });
 
@@ -284,6 +424,7 @@ describe("Workspace discovery", () => {
           client={api}
           navigate={vi.fn()}
           onSessionExpired={vi.fn()}
+          onSessionRefresh={async () => {}}
         />,
       );
       fireEvent.click(
@@ -342,6 +483,7 @@ describe("Workspace discovery", () => {
           client={api}
           navigate={vi.fn()}
           onSessionExpired={vi.fn()}
+          onSessionRefresh={async () => {}}
         />,
       );
       const selected = await screen.findByRole("button", {
@@ -392,6 +534,7 @@ describe("Workspace discovery", () => {
         client={client({ projects, channels })}
         navigate={vi.fn()}
         onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "研发项目" }));
@@ -422,6 +565,7 @@ describe("Workspace discovery", () => {
         })}
         navigate={vi.fn()}
         onSessionExpired={expired}
+        onSessionRefresh={async () => {}}
       />,
     );
     await waitFor(() => expect(expired).toHaveBeenCalledOnce());
@@ -436,6 +580,7 @@ describe("Workspace discovery", () => {
         })}
         navigate={vi.fn()}
         onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
       />,
     );
     fireEvent.click(
@@ -450,6 +595,7 @@ describe("Workspace discovery", () => {
         client={api}
         navigate={vi.fn()}
         onSessionExpired={vi.fn()}
+        onSessionRefresh={async () => {}}
       />,
     );
     expect(

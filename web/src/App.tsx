@@ -487,28 +487,28 @@ function SignedInShell({
     [onSession],
   );
   const probeSession = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, mode?: "require-current") => {
       const generation = ++sessionRefresh.current.generation;
+      const isCurrent = () =>
+        sessionRefresh.current.active &&
+        !signal?.aborted &&
+        generation === sessionRefresh.current.generation;
       try {
         const next = await authClient.resolveSession(signal);
-        if (
-          sessionRefresh.current.active &&
-          !signal?.aborted &&
-          generation === sessionRefresh.current.generation
-        )
-          onSession(next);
+        if (isCurrent()) return onSession(next);
       } catch (error) {
-        if (
-          sessionRefresh.current.active &&
-          !signal?.aborted &&
-          generation === sessionRefresh.current.generation
-        )
-          throw error;
+        if (isCurrent()) throw error;
       }
+      // A discarded response cannot authorize reopening a denied workspace.
+      if (mode === "require-current")
+        throw new Error("本次工作区权限核对已失效。");
     },
     [authClient, onSession],
   );
-  const refreshSession = useCallback(() => probeSession(), [probeSession]);
+  const refreshSession = useCallback(
+    (mode?: "require-current") => probeSession(undefined, mode),
+    [probeSession],
+  );
   useEffect(() => {
     const state = sessionRefresh.current;
     state.active = true;

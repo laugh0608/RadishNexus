@@ -19,7 +19,7 @@ maintenance: living
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
 | [本地身份与未来 OIDC：ADR-0023](adr/0023-local-account-and-radish-oidc-login.md) | M1；本地与真实 provider / Radish 联调分别验收 | 全部产品入口 |
-| [工作台项目与频道发现：ADR-0025](adr/0025-project-and-channel-discovery.md) | M1，首页按当前权限分页返回可打开的项目与频道。两层可分别重试失败页或返回首页，频道恢复保留项目选择，项目失权后重新读取可读项目目录。[分页恢复与撤权验收](status/reviews/2026-12-10-workspace-discovery-page-retry.md) | 工作台、频道入口 |
+| [工作台项目与频道发现：ADR-0025](adr/0025-project-and-channel-discovery.md) | M1，项目和频道可分别重试失败页或返回首页。页面恢复时重读目录，项目失权清除选择，工作区目录拒绝访问时清空同区入口并复核会话。[成员入口与失权验收](status/reviews/2026-12-26-member-discovery.md) | 工作台、频道入口 |
 | [基础配置：ADR-0026](adr/0026-foundation-configuration-and-membership.md)、[首次初始化：ADR-0027](adr/0027-first-visit-administrator-setup.md) | M0.5 / M1；各合同的初始化、权限与失败恢复矩阵 | 工作台、部署 |
 | [账户恢复：ADR-0041](adr/0041-controlled-local-account-recovery.md)、[owner 交接：ADR-0042](adr/0042-workspace-owner-handoff.md) | 原 CLI / 管理切片与审计 / receipt；[恢复证据](status/reviews/2026-10-18-controlled-account-recovery.md)、[交接证据](status/reviews/2026-10-18-workspace-owner-handoff.md) | 运维、历史访问 |
 | [成员生命周期与管理交接：ADR-0045](adr/0045-membership-lifecycle-and-management-handoff.md) | G01–G22 沿原合同及[实际记录](status/reviews/2026-10-24-membership-lifecycle.md) | Ticket 资格、私密对象与上下文导入 |
@@ -107,7 +107,7 @@ maintenance: living
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
 | [受认证 Jenkins 适配：ADR-0030](adr/0030-authenticated-jenkins-delivery-adapter.md)、[staging 记录：ADR-0031](adr/0031-session-scoped-staging-deployment-recording.md) | M0.5 / M3。登记时按当前权限读取来源与目标，来源失权会清除页面。首次提交被拒且来源仍可读时，可保留结果和时间并重新确认。回执丢失后可显式重试原请求。[来源撤权](status/reviews/2026-12-09-staging-target-source-access.md) · [提交恢复](status/reviews/2026-12-09-staging-submission-recovery.md) | 身份、研发上下文 |
-| [组件 / 环境配置与授权：ADR-0032](adr/0032-component-environment-configuration-and-authorization.md) | 原配置 / receipt / 恢复范围，部署记录复用显式授权 | 身份与管理 |
+| [组件 / 环境配置与授权：ADR-0032](adr/0032-component-environment-configuration-and-authorization.md) | 原配置、回执与恢复范围，部署记录复用显式授权。[工作台组件目录验收](status/reviews/2026-12-26-member-discovery.md) | 身份与管理 |
 | [环境部署历史：ADR-0064](adr/0064-staging-environment-deployment-history.md) | 成员从 staging 环境分页查阅已有部署，沿来源打开 CI Run。重试失败页时重新核对环境读权，单独撤销记录权后仍可读取。[技术验收](status/reviews/2026-11-29-staging-environment-deployment-history.md) · [历史分页恢复](status/reviews/2026-12-09-environment-deployment-history-retry.md) | Environment、CI Run、Deployment |
 | [持久终态发送：ADR-0035](adr/0035-durable-jenkins-terminal-delivery.md) | A / B 与双边清理分别留证；[采集记录](status/reviews/2026-10-09-jenkins-collector.md)、[清理记录](status/reviews/2026-10-09-jenkins-cleanup.md) | 外部 controller、持久目录 |
 | [checkout 来源：ADR-0037](adr/0037-ci-run-repository-checkout-provenance.md) | A 接收 / 发现与 B 真实采集分开；[原证据](status/reviews/2026-10-13-checkout-provenance.md) | Repository、后续 Ticket 具体交付关系 |

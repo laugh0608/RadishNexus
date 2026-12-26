@@ -821,6 +821,73 @@ const establishedSetupClient: SetupClient = {
   },
 };
 
+async function startDeniedWorkspaceCheck() {
+  let resolve!: (value: SessionContext) => void;
+  let reject!: (error: Error) => void;
+  const check = new Promise<SessionContext>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  const resolveSession = vi
+    .fn()
+    .mockResolvedValueOnce(session)
+    .mockReturnValueOnce(check);
+  const projects = vi
+    .fn()
+    .mockRejectedValueOnce(new AuthRequestError("访问已撤销", { status: 404 }))
+    .mockResolvedValue({ items: [], nextCursor: null });
+  render(
+    <App
+      setupClient={establishedSetupClient}
+      pathname="/"
+      authClient={testAuthClient({ resolveSession })}
+      discoveryClient={{ projects, channels: vi.fn() }}
+    />,
+  );
+  await screen.findByText("正在核对工作区权限…");
+  expect(resolveSession).toHaveBeenCalledTimes(2);
+  return { resolveSession, projects, resolve, reject };
+}
+
+it("does not reopen a denied Workspace on a superseded session response", async () => {
+  const { resolveSession, projects, resolve } =
+    await startDeniedWorkspaceCheck();
+  resolveSession.mockRejectedValueOnce(
+    new AuthRequestError("暂时不可用", { status: 503 }),
+  );
+  fireEvent.focus(window);
+  expect(resolveSession).toHaveBeenCalledTimes(3);
+  await act(async () => resolve(session));
+  expect(screen.queryByRole("button", { name: "重新加载工作区" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Initiative" })).toBeNull();
+  expect(projects).toHaveBeenCalledOnce();
+  resolveSession.mockResolvedValueOnce({
+    ...session,
+    workspaces: session.workspaces.map((workspace) => ({
+      ...workspace,
+      role: "member",
+    })),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "重新核对权限" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "重新加载工作区" }),
+  );
+  await screen.findByText("当前没有可访问的项目。");
+  expect(screen.queryByRole("button", { name: "查看责任团队目录" })).toBeNull();
+  expect(projects).toHaveBeenCalledTimes(2);
+});
+
+it("honors the current session check's 401 even after switching Workspaces", async () => {
+  const { reject } = await startDeniedWorkspaceCheck();
+  fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), {
+    target: { value: "wrk_docs" },
+  });
+  await screen.findByText("当前没有可访问的项目。");
+  await act(async () => reject(new AuthRequestError("过期", { status: 401 })));
+  await screen.findByRole("heading", { name: "登录 RadishNexus" });
+  expect(screen.queryByRole("link", { name: "Initiative" })).toBeNull();
+});
+
 it("keeps the newest observed role when older focus refreshes resolve later", async () => {
   let older!: (s: SessionContext) => void;
   let newer!: (s: SessionContext) => void;
