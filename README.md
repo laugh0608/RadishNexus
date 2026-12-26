@@ -10,7 +10,7 @@ RadishNexus 是 Radish 家族中的团队协作项目。它把私聊、团队频
 
 Decision 支持人工接受、明确拒绝、同 Project 单链替代和对已接受结论追加人工复核。复核历史按当前证据权限显示。被替代后的已有 Ticket 与 Document 继续保留原来源，并按自身权限维护。 [沟通与决策专题](docs/topics.md#communication-decisions)
 
-工单可从当前 Workspace 的「我的工单」或项目状态看板进入。前者汇总本人负责的待处理工单，后者按状态分别分页并共享负责人及优先级筛选。 [工单与研发上下文专题](docs/topics.md#tickets-context)
+工作台可分页查看 [Initiative](docs/adr/0066-initiative-minimum-metadata-and-discovery.md)。Workspace owner 可创建、编辑和更新状态。成员在「我的工单」中可按项目名称和短标识区分不同项目的同题待办，在项目看板中可按状态分页并按负责人和优先级筛选。 [工单与研发上下文专题](docs/topics.md#tickets-context)
 
 ## 已确认基线
 

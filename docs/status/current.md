@@ -7,18 +7,16 @@ maintenance: living
 ## 接下来的事项
 
 - **优先处理 Web 越权展示、草稿丢失、重复写入和主流程故障。** 分页专项已收尾。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
+- **下一步只读复核工单与执行讨论的双向关联。** 从两端检查同题候选、确认与返回原页后的核权，核对回执丢失时的精确重试、解除后重建的关系 ID，以及项目撤权和恢复后的清理。[复核清单](reviews/2026-12-26-daily-closeout.md#下次接续)
 - **「我的工单」承接指派。** 已验[双角色交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)及回执丢失后的交错重试。漏接、重复或过期再评审[指派行动项](../topics.md#assignment-attention)。
 - **停止线。** 无新故障证据暂不扩展提醒、通用 Timeline、完整聊天或生产容量。真人持续使用与独立操作者观察分别判断。
-- **只读复核执行讨论的同题选择、确认及重试。**
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
-| 2026-12-26 | `7bf6e3f` 待办、`e54b957` 工单详情、`c92290f` 决策列表、`6c46cb4` 详情、`848827f` 讨论、`22303ae` 频道、`8d5232d` 文档显示项目 key | [待办](reviews/2026-12-26-my-ticket-project-key.md) · [工单详情](reviews/2026-12-26-ticket-project-identity.md) · [列表](reviews/2026-12-26-project-decision-heading.md) · [决策](reviews/2026-12-26-decision-project-identity.md) · [讨论](reviews/2026-12-26-thread-project-identity.md) · [频道](reviews/2026-12-26-channel-project-identity.md) · [文档](reviews/2026-12-26-document-project-identity.md) |
-| 2026-12-26 | `0e08e3f` 工作台、配置与工单区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [验收](reviews/2026-12-26-project-discovery-key.md) |
-| 2026-12-26 | [讨论追溯与撤权](reviews/2026-12-26-thread-delivery.md)已验 | [目录 `d1deb45`](reviews/2026-12-26-member-discovery.md) [仓库 `f254eb5`](reviews/2026-12-26-repository-access.md) [工单组件 `2abdd3b`](reviews/2026-12-26-ticket-components.md) [构建 `1b04c0d`](reviews/2026-12-26-ticket-ci-runs.md) [表单 `2d05e4d`](reviews/2026-12-26-staging-recovery.md) [授权 `0d572a6`](reviews/2026-12-26-environment-authorization.md) [部署 `b9abc2d`](reviews/2026-12-26-deployment-recovery.md) |
-| 2026-12-26 | `beca2ab` 032 补齐 Initiative 事件归属，已验双角色、冲突重试与空库恢复 | [双角色验收](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
+| 2026-12-26 | PR #17 合入。迁移 032 补齐 Initiative 事件归属。工作台支持目录恢复，项目与文档可按短标识或 ID 区分。工单、组件、代码库、构建和 staging 支持按权限追溯与恢复 | [逐笔回顾](reviews/2026-12-26-daily-closeout.md#提交回顾) · [验证范围](reviews/2026-12-26-daily-closeout.md#验证范围) |
+| 2026-12-26 | `33e18dd` 讨论按 ID 区分同题工单及同名组件，已验双角色逐层返回与跨项目撤权 | [执行与交付](reviews/2026-12-26-thread-delivery.md) |
 | 2026-12-20 | 接通 Initiative 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
 | 2026-12-20 | `cdd4468` Workspace owner 责任 Team 目录、分页重试与会话清理 | [目录验收](reviews/2026-12-20-team-directory.md) |
 | 2026-12-20 | 双浏览器复核 Session 清理、指派重试、403 / 409 重读、Thread 取消与 CSRF | [Session 失效状态清理](reviews/2026-12-20-session-expiry-cleanup.md) |
@@ -61,8 +59,8 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 [9 月 5 日审阅](reviews/2026-09-05-project-review.md)后，9 月 10 日按 [ADR-0022](../adr/0022-transactional-activity-and-incoming-relations.md) 接通 [Activity 更新及反向发现](reviews/2026-09-10-activity-relations.md)。
 
 1. **升级运维**：只读 schema readiness（[ADR-0024](../adr/0024-read-only-schema-readiness.md)）与单机停机升级失败恢复（[ADR-0043](../adr/0043-single-host-upgrade-failure-recovery.md)）已完成手册与隔离演练（[记录](reviews/2026-10-24-upgrade-failure-recovery.md)）；独立操作者复验已暂缓，跨 schema 兼容窗口与生产编排仍待建立。
-2. **使用入口**：首页、Team / Project / Channel 创建、首次初始化、owner / Project admin 交接与成员生命周期已接通；其他对象列表仍缺，Document 原生 IME 复核与真实外部交付链独立推进。
-3. **关系与时间线范围**：Thread、Decision、Ticket 已接入关系分页与 schema 030 入向索引，Ticket Activity 已分页，Thread “执行与交付”支持三类来源追溯构建与 staging（[ADR-0057 技术验收](reviews/2026-11-15-thread-delivery-trace.md)）；其余 Nexus View 时间线仍沿各自合同。
+2. **使用入口。** 已接通初始化、配置与成员交接。成员能从工作台发现项目、频道、阶段目标、组件与环境。Initiative 暂无跨对象关系入口，Document 原生 IME 和真实外部交付链仍待复核。
+3. **关系与时间线范围。** Thread、Decision、Ticket 支持关系分页，Ticket Activity 已分页。讨论可按[三类来源](reviews/2026-11-15-thread-delivery-trace.md)追溯构建和 staging，[双角色复验](reviews/2026-12-26-thread-delivery.md)覆盖已有关系与撤权。其余时间线沿各自合同。
 4. **证据边界**：自动化、真实数据库与隔离浏览器证明局部闭环；Document 剩余人工复核、真实交付链、完整 Golden Path 与真实团队持续使用仍分别验收。
 
 ## 近期执行顺序与暂缓项

@@ -174,7 +174,7 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 首次创建或精确重试确认成功后，“关联对象”自动重读当前页，沿用服务端排序和每页 25 项的分页。当前页已满时，可用“打开设计文档”直接查看新文档，或翻页找到它。关联读取中断时，“重试本页关联”只重试当前页的读取。确认工单失去读权时，页面一并清除工单和创建结果链接。[创建后刷新关联验收](../docs/status/reviews/2026-11-29-ticket-document-relation-refresh.md)
 
-保存、预览或恢复因权限不足收到 403 时，清空文档和待重试输入并重读。仍可读时，本次停留只开放阅读和历史，重新进入再核对写权。网络中断可重试，失权显示“文档不可用”。[拒绝写操作后的阅读](../docs/status/reviews/2026-11-29-document-write-refusal.md)
+保存、预览或恢复因权限不足收到 403 时清空并重读，仍可读则本次只开放阅读和历史。首次提交遇到 `csrf_failed` 可修改，重试遇此错误仍保留原请求。[拒绝写操作后的阅读](../docs/status/reviews/2026-11-29-document-write-refusal.md)
 
 安全展示失败时仅提供显式源码查看；源码以 React 文本输出。链接只接受绝对 HTTP(S)，拒绝用户凭据、控制符与反斜杠，外链使用 `noopener noreferrer` 和 `no-referrer`。新功能没有新增 Web 依赖或浏览器持久化。自动化、隔离 Chrome、手机布局和原生 IME 剩余复核范围见[本轮记录](../docs/status/reviews/2026-09-26-markdown-document.md)。
 
@@ -198,7 +198,7 @@ Document 默认集中阅读，标题下保留来源 Ticket 入口。“文档信
 
 回执未知时仅可手动重试原操作 ID 和内容。重试遇 404 须先核对来源，失败可点“重新核对来源构建”。每次提交都重新核权。整页刷新或放弃重试不撤销可能已写入的记录。[ADR-0031](../docs/adr/0031-session-scoped-staging-deployment-recording.md)
 
-隔离浏览器 fixture 可在仓库根设置 `RADISHNEXUS_BROWSER_STAGING=1` 后运行 `scripts/run-authenticated-web-browser-fixture.sh`：通过正式 service 准备成功 CI Run，跳过预置 Deployment，返回 `ci_run_path` 供页面真实记录验收。需要事先授权启动测试服务；fixture 的 Go 后端与 HTTPS 入口仅绑定 loopback，结束后按 stop 文件清理。
+经授权在仓库根设置 `RADISHNEXUS_BROWSER_STAGING=1` 并运行[浏览器夹具](../scripts/run-authenticated-web-browser-fixture.sh)，可准备成功构建并跳过预置部署。从临时 state 读取 `ci_run_path`，结束后创建 stop 文件。
 
 ## 组件与环境
 
@@ -262,7 +262,7 @@ ADR-0037 A 在正式 CI Run 页面展示未采集、来源不可用、observed �
 
 工单候选读取失败时可在当前标题查询中重试原页或返回查询首页。恢复前重读讨论的关联能力，恢复后重新选择并确认。讨论或项目失权时关闭选择器。[工单候选分页恢复验收](../docs/status/reviews/2026-12-10-thread-ticket-picker-page-retry.md)
 
-“关联工单”和“执行讨论”按标题与 ID 区分目标。可回上页或首页，翻页关闭选择器和待确认操作。原页重试会重查链接与权限。[双向关联分页验收](../docs/status/reviews/2026-12-06-execution-relation-pages.md)
+“关联工单”和“执行讨论”的已有链接及解除确认均展示目标标题与 ID。翻页关闭选择器和确认，可回上页或首页。原页重试重查链接与权限。[双向关联分页验收](../docs/status/reviews/2026-12-06-execution-relation-pages.md)
 
 ### 工单分类与项目内查找
 
@@ -292,7 +292,7 @@ CI Run 页只读反查关联工单。用工单 ID 区分同题事项，标题链
 
 ### 从原讨论追踪交付
 
-讨论的“执行与交付”按 ID 区分工单、组件、构建和部署。各层可翻页、原页重试或返回首页。深层拒绝或手动刷新时重查讨论、项目和两组关联，从工单首页开始。失权后清空草稿。[ADR-0057](../docs/adr/0057-thread-delivery-trace.md) · [追溯与撤权](../docs/status/reviews/2026-12-26-thread-delivery.md)
+“执行与交付”按 ID 区分工单、组件、构建和部署。临时失败可原页重试。深层 403 / 404 先隐藏内容，重查讨论与项目，两组关联从首页重读。讨论失权清空草稿。[ADR-0057](../docs/adr/0057-thread-delivery-trace.md) · [追溯与撤权](../docs/status/reviews/2026-12-26-thread-delivery.md)
 
 ### 协作 Nexus View 关系分页
 

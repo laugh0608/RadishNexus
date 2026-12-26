@@ -1,8 +1,12 @@
+---
+maintenance: living
+---
+
 # RadishNexus Golden Path
 
 状态：M0.5 纵向原型基线
 
-原型基线日期为 2026-09-05，有限检查点规划日期为 2026-11-10，最近合同同步于 2026-11-29。
+原型基线日期为 2026-09-05，有限检查点规划日期为 2026-11-10，最近一次按代码和验收记录复核演示路径的日期为 2026-12-26。
 
 规划归属：本页是[能力专题地图](topics.md#golden-path)中的跨能力整合目标，串联各子专题的真实交付。各能力任务与细项标准仍在原合同 / 专题，整体退出只按本页与路线图判断；局部切片交付不代表整体退出，当前进度与接续见[当前状态](status/current.md)。
 
@@ -20,9 +24,9 @@ Golden Path 用最薄的可运行产品验证 RadishNexus 的核心价值，而�
 2. Thread 中形成结论，并创建一个 Proposed Decision；
 3. 决策人补充理由后将 Decision 标记为 Accepted；
 4. 从该 Decision 创建一个 Ticket，不复制原始讨论正文；
-5. 成员将 Ticket 关联到 `auth-service` Component。有文档写权的成员可从工单创建并打开设计文档，其他有读权的成员可从工单关系进入文档，查阅正文和历史版本。[组件关联](adr/0034-ticket-component-relations.md) · [文档写能力](adr/0065-document-write-capabilities.md)
-6. Jenkins Webhook 写入一次 CI Run，成员从工单详情选择该构建并确认关联。若要改选，可从确认返回原候选页并按当前权限选择。回到原 Thread，在“执行与交付”展开工单查看构建。打开构建后，可按项目区分同名工单，回到对应工单或所属项目的工单列表。[工单与构建关联](adr/0056-ticket-ci-run-traceability.md) · [确认返回验收](status/reviews/2026-12-09-ticket-build-confirmation-return.md) · [讨论交付追溯](adr/0057-thread-delivery-trace.md) · [跨项目导航验收](status/reviews/2026-12-06-ci-run-ticket-project-navigation.md)
-7. 外部 staging 部署已完成时，有记录权的成员在对应的成功构建中逐页查找获授权环境，核对目标、结果和时间后确认记录。若提交回执丢失，可重试原请求核对登记结果。其他可读成员可从 Thread 的构建行打开这次部署，点环境名查看部署历史，重试失败页后继续查阅可读记录及来源构建。[显式记录](adr/0031-session-scoped-staging-deployment-recording.md) · [提交恢复验收](status/reviews/2026-12-09-staging-submission-recovery.md) · [环境部署历史](adr/0064-staging-environment-deployment-history.md)
+5. 成员用组件名称和短标识选定 `auth-service`，核对项目与工单 ID 后关联组件。有文档写权的成员可从工单创建并打开设计文档，其他有读权的成员可从工单关系进入文档，查阅正文和历史版本。[组件关联](adr/0034-ticket-component-relations.md) · [文档写能力](adr/0065-document-write-capabilities.md)
+6. Jenkins Webhook 写入一次 CI Run，成员从工单详情按组件短标识选择构建，核对工单与 CI Run 的 ID 后确认关联。若要改选，可从确认返回原候选页并按当前权限选择。回到原 Thread，在“执行与交付”按工单 ID 展开同题工单，查看组件和构建。打开共享构建后，按项目和工单 ID 反查仍可读的工单，返回详情或所属项目的工单列表。[工单与构建关联](adr/0056-ticket-ci-run-traceability.md) · [确认返回验收](status/reviews/2026-12-09-ticket-build-confirmation-return.md) · [讨论交付追溯](adr/0057-thread-delivery-trace.md) · [同题工单反查与撤权](status/reviews/2026-12-26-ticket-ci-runs.md)
+7. 外部 staging 部署已完成时，有记录权的成员在对应的成功构建中逐页查找获授权环境，核对目标、结果和时间后确认记录。若提交回执丢失，可重试原请求核对登记结果。有读权的成员可从 Thread 的构建行按部署 ID 打开详情，按环境名和 ID 查看同一环境的历史。也可从部署经来源构建、工单逐层返回原讨论。[显式记录](adr/0031-session-scoped-staging-deployment-recording.md) · [提交恢复验收](status/reviews/2026-12-09-staging-submission-recovery.md) · [环境部署历史](adr/0064-staging-environment-deployment-history.md) · [双角色返回与撤权](status/reviews/2026-12-26-thread-delivery.md#双角色-https-验收)
 8. 回查决定依据时，成员可从 Ticket 的建单活动打开来源 Decision，再从提案活动回到原 Thread。每一步按当前读权显示来源。Thread 的后续对象仍可从关系区和“执行与交付”查找。[活动来源导航验收](status/reviews/2026-11-29-activity-source-navigation.md) · [核心关系分页](adr/0058-nexus-view-relation-pagination.md)
 9. 备份并恢复到新实例后，上述关系和来源仍然存在。
 

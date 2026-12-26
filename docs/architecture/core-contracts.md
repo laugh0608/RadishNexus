@@ -1,8 +1,12 @@
+---
+maintenance: normative
+---
+
 # 核心实体、授权与事件契约
 
 状态：M0 契约基线，已由 ADR-0002 接受
 
-日期：2026-10-24
+基线日期为 2026-10-24。后续变更按各节引用的 ADR 执行。
 
 [ADR-0032](../adr/0032-component-environment-configuration-and-authorization.md) 冻结 Component / Environment 创建、发现与 owner 环境授权管理：同环境 / 用户至多一条 active 授权，重新授予追加不可变代次，历史 Deployment 保留原授权 ID。命令沿用配置 receipt / Audit 与严格 Session 边界，expected ID / 状态防止旧页面覆盖；Component / Environment 创建事件同事务投影到主要对象，授权明细不进入普通 Activity。
 
@@ -114,6 +118,18 @@ entity://decision/dec_01K4EXAMPLE
 - 进入 Nexus View 和 Activity 的投影规则。
 
 注册表只统一解析，不提供通用写接口。创建、修改和状态转换仍由原领域模块验证业务不变量。未注册类型、前缀不匹配、Workspace 不匹配和不允许的关系方向必须失败，不能降级成普通 URL 或无类型 metadata。
+
+## Initiative 的工作区归属与命令
+
+[ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) 将 Initiative 归入 Workspace。active 成员可分页读取，游标按 `ini_` 校验。仅 Workspace owner 可写。元数据编辑与状态流转各自核对 `base_revision`，编辑须保留状态和完成时间。精确重试先核对当前权限，再返回原生效版本及当前对象。
+
+迁移 031 建表，[032](../../server/db/migrations/032_initiative_event_workspace.sql) 补齐事件约束所需的 Workspace 解析。跨工作区和缺失目标仍被拒绝。整库恢复包含目标、命令回执与可重建的 Activity。当前未开放 Initiative 关系写入，单 Project 上下文包也不包含该对象。
+
+## 项目发现与短标识
+
+在 `/api/v1/workspaces/{workspace_id}` 下，`GET /projects?include=key` 在每个项目条目顶层返回 `key`。省略参数时保留原来的 `ref`、`title` 和 `status`。Channel 目录不接受此参数。决策列表从单独获准读取的项目配置展示短标识。页面定位、授权和游标仍按稳定 ID 处理。[项目发现](../adr/0067-project-discovery-key.md) · [决策列表](../adr/0068-project-decision-heading.md)
+
+仅 [我的工单](../adr/0069-my-ticket-project-key.md) 接受 `project_key` 选项。单个 `include` 参数可从 `due_date,classification,project_key` 按原顺序选取非空子集。请求短标识时在 `project.id` 与 `project.name` 旁返回 `project.key`。Project 工单列表不接受 `project_key`。返回字段的选择不改变排序、分页或权限。
 
 ## Ticket 负责人合同
 

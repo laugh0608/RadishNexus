@@ -1,8 +1,12 @@
+---
+maintenance: normative
+---
+
 # RadishNexus 总体架构
 
 状态：方向基线，M0.5 / M1 首批纵向边界已冻结
 
-日期：2026-09-26
+基线日期为 2026-09-26。后续变更按各节引用的 ADR 执行。
 
 ## 架构目标
 
@@ -153,6 +157,10 @@ entity://environment/env_002
 ```
 
 引用必须经过原对象权限检查。能够看到工单不表示自动获得关联私密频道或文档的读取权。
+
+[工作区目标](../adr/0066-initiative-minimum-metadata-and-discovery.md)独立归属 Workspace。迁移 031 和 032 分别建立目标数据及其事件归属检查。active 成员可读，写入由 Workspace owner 执行。
+
+项目短标识用于区分同名项目。项目发现和个人待办的返回字段见[发现合同](core-contracts.md#项目发现与短标识)。授权和对象跳转沿用稳定 ID。
 
 类型注册、结构化表示、Workspace 解析和受限占位的 M0 基线见[核心实体、授权与事件契约](core-contracts.md)。Thread、Decision、Ticket 的首段 Project 作用域与物理 schema 已由 ADR-0004、ADR-0005 和正式 migration 落地；Component、CI Run 的来源与读取边界已由 ADR-0006、ADR-0007 和 migration 003 落地；Environment、显式 staging Deployment、环境级写授权与安全读取已由 ADR-0009、ADR-0011 和 migration 004 落地；Channel、Message 与 messaging-origin Thread 的最小身份、来源、权限和幂等边界已由 ADR-0017 与 migration 006 落地；Thread → Decision → Ticket 的 Session transport、人工确认和命令 receipt 已由 ADR-0019 与 migration 007 落地。Document 的 `document / doc_` 身份、Project 读取边界、不可变 Markdown revision 和公共读写合同已由 [ADR-0028](../adr/0028-minimal-markdown-document.md) 落实到正式注册表、migration 010、Go HTTP 与 React 页面，文档与不可变版本纳入权威备份。Repository 映射由 ADR-0033 与 migration 013 冻结；具体 ID 生成算法及其余对象 schema 仍未冻结。
 

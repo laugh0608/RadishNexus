@@ -64,7 +64,11 @@ npm ci
 ./scripts/run-authenticated-web-browser-fixture.sh
 ```
 
-该入口先执行 Web production build，再启动任务专属 PostgreSQL、fixture upstream 与固定 Caddy HTTPS reverse proxy，输出 origin、本次 Caddy CA、contributor / decider 两个测试账号、canonical Deployment / Channel / Thread path、数据库容器标识与 stop 文件，并等待人工浏览器复核。它不会隐式拉取缺失镜像，测试账号不属于产品默认 credential；浏览器必须在连接前核对并临时信任本次 CA，不应绕过证书告警。创建输出的 stop 文件后，脚本会退出并清理容器、volume 与临时状态；操作者仍须按完整指纹删除导入登录钥匙串的 CA。fixture 可复核正式 Channel SSE 增量 / 重连 / 撤权、Message / Thread 写入以及 Thread → Decision → Ticket 的分权协作链，但不会自动替代交互式浏览器检查。精确安全边界见 [Web App](../web/README.md)、[ADR-0015](../docs/adr/0015-same-origin-authenticated-web-shell.md)、[ADR-0018](../docs/adr/0018-session-scoped-channel-message-transport.md)、[ADR-0019](../docs/adr/0019-session-scoped-thread-decision-ticket-transport.md) 与 [ADR-0020](../docs/adr/0020-session-scoped-single-process-message-realtime.md)。
+获得本次验收授权后，该入口构建 Web，启动专用 PostgreSQL、Go 测试服务和 Caddy HTTPS 反向代理，等待浏览器复核。脚本只使用已有镜像。就绪提示给出 origin 及 state、stop、公开 CA 证书的路径。临时 state 含本轮合成账号和对象入口，限本轮本地读取，禁止打印或归档。
+
+Caddy 在容器内用 `tmpfs` 存放数据和配置。连接前核对并临时信任本次证书，勿跳过证书告警。结束时创建提示中的 stop 文件，等待脚本清理容器与临时状态。若手动向登录钥匙串导入了 CA，仍须按本次完整指纹移除。
+
+该环境可复核 Channel SSE 增量、重连与撤权、Message / Thread 写入和 Thread → Decision → Ticket 分权协作。浏览器流程需单独执行。精确安全边界见 [Web App](../web/README.md)、[ADR-0015](../docs/adr/0015-same-origin-authenticated-web-shell.md)、[ADR-0018](../docs/adr/0018-session-scoped-channel-message-transport.md)、[ADR-0019](../docs/adr/0019-session-scoped-thread-decision-ticket-transport.md) 与 [ADR-0020](../docs/adr/0020-session-scoped-single-process-message-realtime.md)。
 
 验证空业务工作区的基础配置时，使用 `RADISHNEXUS_BROWSER_FOUNDATION=1 ./scripts/run-authenticated-web-browser-fixture.sh`。该模式通过正式 bootstrap 只创建虚构 owner 与 Workspace，不预置 Team / Project / Channel；后续对象、邀请、成员与消息均从 Web 创建。state 的 `foundation_login` / `foundation_workspace` 标明测试身份与作用域。停止与清理方式相同；这不代表首次访问初始化页面已完成。
 
@@ -108,7 +112,7 @@ npm ci
 ./scripts/check-server-backup-restore.sh
 ```
 
-该入口在源实例通过 application service 生成 Thread → Decision → Ticket → CI Run → staging Deployment fixture，比较恢复前后所有纳入表和 Activity 全量快照，并证明 migration manifest 漂移、dump 损坏和非空目标均 fail closed。脚本只删除自己创建的临时目录、网络和容器，也不会隐式拉取缺失镜像。
+该入口在源实例通过 application service 生成 Thread → Decision → Ticket → CI Run → staging Deployment fixture，并创建、编辑及激活 Initiative。空库恢复后比较纳入表和重建的 Activity，逐条重试 Initiative 的创建、编辑和激活命令，核对回执及数据是否保持一致。另验 migration manifest 漂移、dump 损坏和非空目标均被拒绝。脚本只删除自己创建的临时目录、网络和容器，也不会隐式拉取缺失镜像。
 
 ## Docker Compose 自部署开发拓扑
 

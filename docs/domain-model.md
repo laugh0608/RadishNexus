@@ -1,8 +1,12 @@
+---
+maintenance: normative
+---
+
 # RadishNexus 领域模型
 
 状态：M0 领域基线，首批核心与沟通入口字段已冻结
 
-日期：2026-10-24
+基线日期为 2026-10-24。后续变更按相关 ADR 执行。
 
 ## 目标
 
@@ -125,7 +129,11 @@ M0 最小字段：
 | `target_at` | 可选目标完成时间 |
 | `completed_at` | 进入 `completed` 时必填 |
 
-Initiative 与 Project、Component、Ticket、Document 和 Decision 的关联由 EntityLink 表达，不把这些对象 ID 复制成数组字段。`active` 必须有 owner 和 desired outcome；`completed` 必须有 completed time；`canceled` 与 `completed` 是不同终态。健康状态只描述目标风险，不能代替执行状态。
+按 [ADR-0066](adr/0066-initiative-minimum-metadata-and-discovery.md)，Initiative 属于 Workspace。active 成员可以查看，Workspace owner 可以创建、编辑和单独变更状态。个人负责人和责任 Team 表示责任归属，均不授予管理权。
+
+进入 `active` 需要个人负责人、责任 Team 和期望结果。进入 `completed` 时由服务端记录完成时间。`canceled` 与 `completed` 均为终态。健康度只描述目标风险。
+
+首片只提供独立目标。与 Project、Component、Ticket、Document 和 Decision 的关联将在后续通过 EntityLink 表达，禁止复制对象 ID 数组。当前单 Project 的 `.nexus` 包不含 Initiative。
 
 ### Component
 
