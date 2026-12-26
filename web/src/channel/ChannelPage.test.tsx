@@ -6,7 +6,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { channelIdentity, mockChannelIdentity } from "../test/channel-page";
+import { configurationClient } from "../workspace/configuration-api";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthRequestError } from "../auth/api";
 import { executionClient } from "../collaboration/execution-api";
 import { ChannelPage } from "./ChannelPage";
@@ -41,6 +43,318 @@ const newerMessage: ChannelMessage = {
 };
 
 describe("ChannelPage", () => {
+  beforeEach(mockChannelIdentity);
+
+  it("joins the channel and its own project after ready while buffering live messages", async () => {
+    const realtime = new RealtimeHarness();
+    const { channel, project } = channelIdentity();
+    const pending = deferred<typeof project>();
+    const read = vi
+      .mocked(configurationClient.read)
+      .mockResolvedValueOnce(channel)
+      .mockReturnValueOnce(pending.promise);
+    renderChannel(
+      testClient({
+        listMessages: vi
+          .fn()
+          .mockResolvedValue({ messages: [olderMessage], olderCursor: null }),
+      }),
+      { realtimeClient: realtime.client },
+    );
+    expect(read).not.toHaveBeenCalled();
+    act(() => realtime.latest().onReady());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(read).toHaveBeenNthCalledWith(
+      1,
+      "wrk_main",
+      "channel",
+      channel.id,
+      expect.any(AbortSignal),
+    );
+    expect(read).toHaveBeenNthCalledWith(
+      2,
+      "wrk_main",
+      "project",
+      channel.projectID,
+      read.mock.calls[0]![3],
+    );
+    act(() => realtime.latest().onMessageCreated(newerMessage));
+    expect(screen.queryByText(channel.name)).toBeNull();
+    expect(screen.queryByText(olderMessage.body)).toBeNull();
+    expect(screen.queryByText(newerMessage.body)).toBeNull();
+    await act(async () => pending.resolve(project));
+    expect(
+      await screen.findByRole("heading", { name: channel.name }),
+    ).toBeDefined();
+    for (const text of [
+      project.name,
+      project.key,
+      project.id,
+      olderMessage.body,
+      newerMessage.body,
+    ]) {
+      expect(screen.getByText(text)).toBeDefined();
+    }
+    act(() => realtime.latest().onReady());
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops private replies on focus and keeps the independent channel draft", async () => {
+    const client = testClient({
+      listMessages: vi
+        .fn()
+        .mockResolvedValueOnce({
+          messages: [{ ...newerMessage, threadID: "thr_parent" }],
+          olderCursor: null,
+        })
+        .mockResolvedValueOnce({ messages: [olderMessage], olderCursor: null }),
+    });
+    renderChannel(client);
+    await screen.findByText(newerMessage.body);
+    fireEvent.change(screen.getByLabelText("正文"), {
+      target: { value: "频道草稿" },
+    });
+    fireEvent.focus(window);
+    expect(screen.queryByText(newerMessage.body)).toBeNull();
+    expect(screen.queryByRole("link", { name: "打开所属讨论" })).toBeNull();
+    await screen.findByText(olderMessage.body);
+    expect(screen.getByDisplayValue("频道草稿")).toBeDefined();
+    expect(configurationClient.read).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([401, 403, 404, 503])(
+    "handles project %s without exposing partial history or reusing revoked drafts",
+    async (status) => {
+      const onSessionExpired = vi.fn();
+      const client = testClient({
+        listMessages: vi
+          .fn()
+          .mockResolvedValue({ messages: [newerMessage], olderCursor: null }),
+      });
+      renderChannel(client, { onSessionExpired });
+      await screen.findByText(newerMessage.body);
+      fireEvent.change(screen.getByLabelText("正文"), {
+        target: { value: "频道草稿" },
+      });
+      vi.mocked(configurationClient.read)
+        .mockResolvedValueOnce(channelIdentity().channel)
+        .mockRejectedValueOnce(new AuthRequestError("读取失败", { status }));
+      fireEvent.focus(window);
+      await screen.findByRole("heading", { name: "无法读取这个 Channel" });
+      for (const text of [newerMessage.body, "west", "验收"])
+        expect(screen.queryByText(text)).toBeNull();
+      expect(onSessionExpired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+      fireEvent.click(screen.getByRole("button", { name: "重新读取" }));
+      await screen.findByText(newerMessage.body);
+      expect((screen.getByLabelText("正文") as HTMLTextAreaElement).value).toBe(
+        status === 503 ? "频道草稿" : "",
+      );
+    },
+  );
+
+  it.each(["channel", "project"])(
+    "rejects a mismatched %s before showing history",
+    async (kind) => {
+      const read = vi.mocked(configurationClient.read);
+      const { channel, project } = channelIdentity();
+      if (kind === "channel")
+        read.mockResolvedValueOnce({ ...channel, id: "chn_other" });
+      else
+        read
+          .mockResolvedValueOnce(channel)
+          .mockResolvedValueOnce({ ...project, id: "prj_other" });
+      renderChannel(
+        testClient({
+          listMessages: vi
+            .fn()
+            .mockResolvedValue({ messages: [olderMessage], olderCursor: null }),
+        }),
+      );
+      await screen.findByRole("heading", { name: "无法读取这个 Channel" });
+      expect(screen.queryByText(olderMessage.body)).toBeNull();
+      expect(screen.queryByText(project.name)).toBeNull();
+      expect(read).toHaveBeenCalledTimes(kind === "channel" ? 1 : 2);
+    },
+  );
+
+  it("closes the stream on a channel member panel 404 and ignores late events", async () => {
+    const realtime = new RealtimeHarness();
+    const client = testClient({
+      listMessages: vi
+        .fn()
+        .mockResolvedValue({ messages: [newerMessage], olderCursor: null }),
+    });
+    renderChannel(client, {
+      realtimeClient: realtime.client,
+      userID: "usr_member",
+    });
+    const old = realtime.latest();
+    act(() => old.onReady());
+    fireEvent.change(await screen.findByLabelText("正文"), {
+      target: { value: "频道草稿" },
+    });
+    vi.mocked(configurationClient.read).mockRejectedValueOnce(
+      new AuthRequestError("不可访问", { status: 404 }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "频道成员" }));
+    await screen.findByRole("heading", { name: "无法读取这个 Channel" });
+    expect(realtime.connections[0]?.close).toHaveBeenCalledOnce();
+    act(() => {
+      old.onMessageCreated(olderMessage);
+      old.onResyncRequired();
+    });
+    expect(realtime.connections).toHaveLength(1);
+    expect(screen.queryByText("west")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    act(() => realtime.latest().onReady());
+    expect(await screen.findByLabelText("正文")).toHaveProperty("value", "");
+    expect(screen.queryByText(olderMessage.body)).toBeNull();
+  });
+
+  it("aborts a delayed channel read before requesting the project on resync", async () => {
+    const realtime = new RealtimeHarness();
+    const { channel } = channelIdentity();
+    const pending = deferred<typeof channel>();
+    const read = vi
+      .mocked(configurationClient.read)
+      .mockReturnValueOnce(pending.promise);
+    renderChannel(testClient(), { realtimeClient: realtime.client });
+    const previous = realtime.latest();
+    act(() => previous.onReady());
+    act(() => previous.onResyncRequired());
+    expect(read.mock.calls[0]?.[3]?.aborted).toBe(true);
+    act(() => realtime.latest().onReady());
+    await screen.findByText("west");
+    await act(async () => pending.resolve(channel));
+    expect(read).toHaveBeenCalledTimes(3);
+    act(() => previous.onMessageCreated(newerMessage));
+    expect(screen.queryByText(newerMessage.body)).toBeNull();
+  });
+
+  it("retains drafts across pagination and drops the ticket draft if the source becomes read-only", async () => {
+    const top = {
+      ...olderMessage,
+      createdAt: "2026-09-01T03:01:00Z",
+    };
+    const visible = { messages: [top], olderCursor: null };
+    const newest = {
+      messages: [{ ...newerMessage, createdAt: "2026-09-01T03:01:00.000001Z" }],
+      olderCursor: "before",
+    };
+    const list = vi
+      .spyOn(executionClient, "list")
+      .mockResolvedValue({ items: [], canWrite: true, nextCursor: null });
+    try {
+      const client = testClient({
+        listMessages: vi
+          .fn()
+          .mockResolvedValueOnce(visible)
+          .mockResolvedValueOnce(newest)
+          .mockResolvedValueOnce(visible)
+          .mockResolvedValue(visible),
+      });
+      renderChannel(client);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "从此消息发起 Thread" }),
+      );
+      fireEvent.change(screen.getByLabelText("Thread 标题"), {
+        target: { value: "讨论草稿" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "此消息的工单" }));
+      fireEvent.change(await screen.findByLabelText("工单标题"), {
+        target: { value: "顶层工单草稿" },
+      });
+      fireEvent.change(screen.getByLabelText("工单类型"), {
+        target: { value: "task" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "创建工单" }));
+      fireEvent.focus(window);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "读取更早消息" }),
+      );
+      await screen.findByDisplayValue("讨论草稿");
+      await screen.findByDisplayValue("顶层工单草稿");
+      expect(screen.getByLabelText("工单类型")).toHaveProperty("value", "task");
+      expect(screen.queryByRole("button", { name: "确认创建工单" })).toBeNull();
+      list.mockResolvedValue({ items: [], canWrite: false, nextCursor: null });
+      fireEvent.focus(window);
+      await screen.findByText("此消息还没有可访问的工单。");
+      expect(screen.queryByLabelText("工单标题")).toBeNull();
+      list.mockResolvedValue({ items: [], canWrite: true, nextCursor: null });
+      fireEvent.focus(window);
+      await screen.findByText(olderMessage.body);
+      fireEvent.click(screen.getByRole("button", { name: "此消息的工单" }));
+      expect(await screen.findByLabelText("工单标题")).toHaveProperty(
+        "value",
+        "",
+      );
+      expect(screen.getByLabelText("工单类型")).toHaveProperty(
+        "value",
+        "unset",
+      );
+    } finally {
+      list.mockRestore();
+    }
+  });
+
+  it("forgets a revoked reply's Thread title, including when the channel has more history", async () => {
+    const visible = {
+      messages: [{ ...newerMessage, threadID: "thr_private" }],
+      olderCursor: "before",
+    };
+    const client = testClient({
+      listMessages: vi
+        .fn()
+        .mockResolvedValueOnce(visible)
+        .mockResolvedValueOnce({
+          messages: [olderMessage],
+          olderCursor: "before",
+        })
+        .mockResolvedValueOnce(visible),
+    });
+    renderChannel(client);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "从此消息发起 Thread" }),
+    );
+    fireEvent.change(screen.getByLabelText("Thread 标题"), {
+      target: { value: "私密标题" },
+    });
+    fireEvent.focus(window);
+    await screen.findByText(olderMessage.body);
+    fireEvent.focus(window);
+    await screen.findByText(newerMessage.body);
+    expect(screen.queryByDisplayValue("私密标题")).toBeNull();
+  });
+
+  it("rechecks history only once when location loses a reply already in that history", async () => {
+    const initialURL = window.location.href;
+    const single = vi
+      .spyOn(executionClient, "message")
+      .mockRejectedValue(new AuthRequestError("不可访问", { status: 404 }));
+    try {
+      history.replaceState(null, "", "?message=msg_newer");
+      const client = testClient({
+        listMessages: vi
+          .fn()
+          .mockResolvedValueOnce({
+            messages: [{ ...newerMessage, threadID: "thr_private" }],
+            olderCursor: null,
+          })
+          .mockResolvedValue({ messages: [olderMessage], olderCursor: null }),
+      });
+      renderChannel(client);
+      await screen.findByText("当前内容无法读取，请刷新后重试。");
+      expect(screen.queryByText(newerMessage.body)).toBeNull();
+      expect(screen.queryByRole("link", { name: "打开所属讨论" })).toBeNull();
+      await screen.findByText(olderMessage.body);
+      expect(client.listMessages).toHaveBeenCalledTimes(2);
+      expect(single).toHaveBeenCalledOnce();
+    } finally {
+      history.replaceState(null, "", initialURL);
+      single.mockRestore();
+    }
+  });
+
   it("renders canonical history and prepends an older page", async () => {
     const client = testClient({
       listMessages: vi
@@ -421,12 +735,17 @@ describe("ChannelPage", () => {
     );
     expect(getStartedThread.mock.calls[1]?.[3].aborted).toBe(true);
     expect(screen.queryByText("Stale title")).toBeNull();
-    fireEvent.click(button);
+    expect(button.isConnected).toBe(false);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "查看此回复发起的讨论" }),
+    );
     expect(await screen.findByText("当前没有可打开的讨论。")).toBeDefined();
     expect(
       screen.queryByRole("link", { name: "打开此回复发起的讨论" }),
     ).toBeNull();
-    expect(parent.isConnected).toBe(true);
+    expect(
+      screen.getByRole("link", { name: "打开所属讨论" }).getAttribute("href"),
+    ).toBe(parent.getAttribute("href"));
     expect(getStartedThread).toHaveBeenLastCalledWith(
       "wrk_main",
       "chn_main",
@@ -451,10 +770,14 @@ describe("ChannelPage", () => {
         ),
     });
     renderChannel(client);
+    fireEvent.change(await screen.findByLabelText("正文"), {
+      target: { value: "频道草稿" },
+    });
     fireEvent.click(
       await screen.findByRole("button", { name: "查看此回复发起的讨论" }),
     );
     expect(await screen.findByText(olderMessage.body)).toBeDefined();
+    expect(screen.getByDisplayValue("频道草稿")).toBeDefined();
     expect(screen.queryByText(newerMessage.body)).toBeNull();
     expect(screen.queryByRole("link", { name: "打开所属讨论" })).toBeNull();
   });
@@ -625,6 +948,14 @@ describe("ChannelPage", () => {
     act(() => realtime.latest().onReady());
     await screen.findByRole("link", { name: "打开所属讨论" });
     fireEvent.click(screen.getByRole("button", { name: "读取更早消息" }));
+    const previous = realtime.latest();
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(screen.queryByText(reply.body)).toBeNull();
+    expect(screen.queryByText("west")).toBeNull();
+    expect(realtime.connections[0]?.close).toHaveBeenCalledOnce();
+    act(() => previous.onResyncRequired());
+    fireEvent.focus(window);
+    expect(realtime.connections).toHaveLength(1);
     fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
     expect(screen.queryByText(reply.body)).toBeNull();
     expect(screen.queryByRole("link", { name: "打开所属讨论" })).toBeNull();
@@ -707,6 +1038,8 @@ describe("ChannelPage", () => {
 function renderChannel(
   client: ChannelMessageClient,
   options: {
+    userID?: string;
+    onSessionExpired?: () => void;
     createOperationID?: () => string;
     realtimeClient?: ChannelRealtimeClient;
   } = {},
@@ -715,8 +1048,9 @@ function renderChannel(
     <ChannelPage
       channelID="chn_main"
       client={client}
+      userID={options.userID}
       createOperationID={options.createOperationID}
-      onSessionExpired={vi.fn()}
+      onSessionExpired={options.onSessionExpired ?? vi.fn()}
       realtimeClient={options.realtimeClient ?? immediateRealtimeClient()}
       workspaceID="wrk_main"
     />,

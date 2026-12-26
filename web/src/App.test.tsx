@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { mockChannelIdentity } from "./test/channel-page";
 import { mockPageProject } from "./test/collaboration-page";
 import { projectTicketsClient } from "./workspace/project-tickets-api";
 import {
@@ -534,7 +535,10 @@ describe("authenticated Web Shell", () => {
     );
   });
 
-  it("loads a canonical Channel only after Session bootstrap", async () => {
+  it("loads a canonical Channel only after Session bootstrap", async ({
+    onTestFinished,
+  }) => {
+    onTestFinished(mockChannelIdentity());
     const channelClient = testChannelClient({
       listMessages: vi.fn().mockResolvedValue({
         messages: [

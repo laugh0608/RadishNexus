@@ -317,3 +317,7 @@
   border-color: #b6c9bd;
   color: #3d725e;
 }
+
+.channel-hero {
+  overflow-wrap: anywhere;
+}

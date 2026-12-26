@@ -1,3 +1,4 @@
+import type { ChannelIdentity } from "./channel-identity";
 import type { ChannelMessage, ChannelMessagePage } from "./api";
 
 export type ChannelPageState =
@@ -9,6 +10,7 @@ export type ChannelPageState =
   | { status: "error"; message: string }
   | {
       status: "ready";
+      identity: ChannelIdentity;
       messages: readonly ChannelMessage[];
       olderCursor: string | null;
     };
@@ -17,7 +19,11 @@ export type ChannelPageAction =
   | { type: "connect" }
   | { type: "ready" }
   | { type: "message-created"; message: ChannelMessage }
-  | { type: "history-loaded"; page: ChannelMessagePage }
+  | {
+      type: "history-loaded";
+      identity: ChannelIdentity;
+      page: ChannelMessagePage;
+    }
   | { type: "older-loaded"; page: ChannelMessagePage }
   | { type: "failed"; message: string };
 
@@ -66,6 +72,7 @@ export function channelPageReducer(
         ? { status: "error", message: contractMessage }
         : {
             status: "ready",
+            identity: action.identity,
             messages,
             olderCursor: action.page.olderCursor,
           };
@@ -81,7 +88,7 @@ export function channelPageReducer(
             message: "历史分页返回了重复或冲突的 Message，请重新读取 Channel。",
           }
         : {
-            status: "ready",
+            ...state,
             messages,
             olderCursor: action.page.olderCursor,
           };

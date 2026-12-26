@@ -2,6 +2,7 @@ import { TicketClassificationFields } from "./TicketClassificationFields";
 import { ProjectThreadPicker } from "./ProjectThreadPicker";
 import { ProjectTicketPicker } from "./ProjectTicketPicker";
 import {
+  type ClassificationInput,
   emptyClassification,
   initialClassification,
 } from "./ticket-classification-api";
@@ -39,18 +40,31 @@ function workPath(workspace: string, kind: "ticket" | "thread", id: string) {
   return `/workspaces/${encodeURIComponent(workspace)}/${kind}s/${encodeURIComponent(id)}`;
 }
 
+export type MessageTicketDraft = {
+  title: string;
+  classification: ClassificationInput;
+};
+type TicketEditor = {
+  value?: MessageTicketDraft;
+  update: (value?: MessageTicketDraft) => void;
+};
+const emptyTicket = { title: "", classification: emptyClassification };
+
 type MessageWorkProps = {
+  editor?: TicketEditor;
   workspace: string;
   channel: string;
   message: string;
   onSessionExpired: () => void;
-  onSourceUnavailable: () => void;
+  onSourceUnavailable: (id: string) => void;
   write: ExecutionWrite;
 };
 
 export function MessageWorkButton(props: MessageWorkProps) {
   const { workspace, channel, message, write } = props;
-  const [open, setOpen] = useState(() => write.pending?.target === message);
+  const [open, setOpen] = useState(
+    () => Boolean(props.editor?.value) || write.pending?.target === message,
+  );
   const visible = open || write.pending?.target === message;
   return (
     <>
@@ -59,7 +73,10 @@ export function MessageWorkButton(props: MessageWorkProps) {
         className="text-button"
         aria-expanded={visible}
         disabled={write.pending?.target === message}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (open) props.editor?.update();
+          setOpen((value) => !value);
+        }}
       >
         {visible ? "收起此消息的工单" : "此消息的工单"}
       </button>
@@ -71,6 +88,7 @@ export function MessageWorkButton(props: MessageWorkProps) {
 }
 
 function MessageWork({
+  editor,
   workspace,
   channel,
   message,
@@ -78,11 +96,21 @@ function MessageWork({
   onSourceUnavailable,
   write,
 }: MessageWorkProps) {
+  const sourceUnavailable = useCallback(
+    () => onSourceUnavailable(message),
+    [message, onSourceUnavailable],
+  );
   const writeRevision = write.revision;
   const [after, setAfter] = useState<string>();
   const [reload, setReload] = useState(0);
-  const [title, setTitle] = useState("");
-  const [classification, setClassification] = useState(emptyClassification);
+  const [localDraft, setLocalDraft] = useState(emptyTicket);
+  const { title, classification } = editor
+    ? (editor.value ?? emptyTicket)
+    : localDraft;
+  const update = (value?: MessageTicketDraft) => {
+    if (editor) editor.update(value);
+    else setLocalDraft(value ?? emptyTicket);
+  };
   const [review, setReview] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
   const load = useCallback(
@@ -98,17 +126,22 @@ function MessageWork({
     },
     [workspace, channel, message, after, reload, writeRevision],
   );
+  const discardDraft = () => {
+    if (write.pending?.target === message) write.clear();
+    update();
+    setReview(false);
+  };
   const { data, error } = useExecutionRead(
     load,
     onSessionExpired,
     true,
     (status) => {
-      if (write.pending?.target === message) write.clear();
+      discardDraft();
       setCreated(null);
-      setTitle("");
-      setClassification(emptyClassification);
-      setReview(false);
-      if (status !== 401) onSourceUnavailable();
+      if (status !== 401) sourceUnavailable();
+    },
+    (page) => {
+      if (editor && !page.canWrite) discardDraft();
     },
   );
   const returnToFirstPage = after && (
@@ -169,8 +202,7 @@ function MessageWork({
                         if (signal.aborted) return;
                         setCreated(ticket);
                         setReview(false);
-                        setTitle("");
-                        setClassification(emptyClassification);
+                        update();
                         setAfter(undefined);
                         setReload((value) => value + 1);
                       },
@@ -197,16 +229,18 @@ function MessageWork({
                     value={title}
                     required
                     maxLength={200}
-                    onChange={(event) => setTitle(event.target.value)}
+                    onChange={(event) =>
+                      update({ title: event.target.value, classification })
+                    }
                   />
                 </label>
                 <TicketClassificationFields
                   workspace={workspace}
                   channel={channel}
                   onSessionExpired={onSessionExpired}
-                  onUnavailable={onSourceUnavailable}
+                  onUnavailable={sourceUnavailable}
                   value={classification}
-                  onChange={setClassification}
+                  onChange={(value) => update({ title, classification: value })}
                 />
                 <button type="submit">创建工单</button>
               </form>
@@ -224,6 +258,9 @@ function MessageWork({
 }
 
 export function LocatedExecutionMessage({
+  ticketEditor,
+  onLocationDenied,
+  unavailableID,
   workspace,
   channel,
   thread,
@@ -235,6 +272,9 @@ export function LocatedExecutionMessage({
   workspace: string;
   channel: string;
   thread?: string;
+  onLocationDenied?: (id: string) => void;
+  unavailableID?: string;
+  ticketEditor?: (source: { id: string; createdAt: string }) => TicketEditor;
   renderDiscussion?: (messageID: string) => ReactNode;
   onSourceUnavailable: () => void;
   write: ExecutionWrite;
@@ -270,13 +310,16 @@ export function LocatedExecutionMessage({
   const { data, error } = useExecutionRead(
     load,
     onSessionExpired,
-    messageID !== null,
+    messageID !== null && messageID !== unavailableID,
+    (status) => {
+      if (status !== 401 && messageID) onLocationDenied?.(messageID);
+    },
   );
   if (messageID === null) return null;
   return (
     <section aria-label="原消息" className="message-card">
-      {error ? (
-        <p role="status">{error}</p>
+      {error || messageID === unavailableID ? (
+        <p role="status">{error ?? "当前内容无法读取，请刷新后重试。"}</p>
       ) : data ? (
         <>
           <h3>原消息</h3>
@@ -286,6 +329,7 @@ export function LocatedExecutionMessage({
           <p className="message-body">{data.body}</p>
           {renderDiscussion?.(data.id)}
           <MessageWorkButton
+            editor={ticketEditor?.(data)}
             workspace={workspace}
             channel={channel}
             message={data.id}

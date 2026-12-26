@@ -30,16 +30,16 @@ maintenance: living
 
 ## 沟通与决策
 
-目标：将讨论及其理由保留为可追溯的决策。拥有 Message / Thread、Decision 的来源与生命周期；后续 Ticket 仍拥有自己的执行状态，不由原讨论或决策变化隐式改写。
+目标是保留决策的讨论依据，追溯 Message、Thread 与 Decision 的来源及生命周期。讨论或决策变化不改写 Ticket 执行状态。
 
 | 子专题与原合同 | 阶段 / 切片与验收来源 | 协同 |
 | --- | --- | --- |
 | [讨论到决策 / 工单的传输：ADR-0019](adr/0019-session-scoped-thread-decision-ticket-transport.md) | M0.5 / M2；原允许路径、Session 与权限矩阵；Ticket 创建是跨主线交接 | 身份、工单 |
-| [从频道原消息找回讨论：ADR-0060](adr/0060-message-started-thread-lookup.md) | 频道历史与原消息定位卡片按需读取当前可打开的 Thread | 频道权限、讨论来源 |
-| [频道内的可读讨论列表：ADR-0061](adr/0061-channel-thread-discovery.md) | 从频道分页发现并打开源消息与目标均可读的讨论，读取失败后可重试原页或返回列表首页。[分页恢复与撤权验收](status/reviews/2026-12-10-channel-thread-page-retry.md) | 成员读权、私密回复、翻页撤权 |
+| [从频道原消息找回讨论：ADR-0060](adr/0060-message-started-thread-lookup.md) | [频道页](status/reviews/2026-12-26-channel-project-identity.md)显示频道名和项目名、key。历史和定位卡片按需查讨论。仅来源失权时保留频道草稿 | 频道权限、讨论来源 |
+| [频道内的可读讨论列表：ADR-0061](adr/0061-channel-thread-discovery.md) | 按源消息和讨论读权分页，失败可重试原页或回首页。[分页恢复与撤权验收](status/reviews/2026-12-10-channel-thread-page-retry.md) | 成员读权、私密回复、翻页撤权 |
 | [从讨论返回原消息：ADR-0062](adr/0062-thread-source-message-navigation.md) | 讨论按名称与 key 区分项目。定位频道原消息或父讨论回复。来源失权保留可读子讨论，讨论失权清除详情和草稿。[讨论详情验收](status/reviews/2026-12-26-thread-project-identity.md) | 消息定位、来源受限 |
 | [Project 决策发现：ADR-0040](adr/0040-project-decision-discovery.md)、[列表标题：ADR-0068](adr/0068-project-decision-heading.md) | [列表](status/reviews/2026-10-18-project-decision-discovery.md)与详情按名称和 key 区分项目，详情返回所属项目全部状态首页。[切换与撤权](status/reviews/2026-12-26-project-decision-heading.md) · [详情与草稿清理](status/reviews/2026-12-26-decision-project-identity.md) | Project 导航、工单来源 |
-| [项目决策状态筛选](adr/0063-project-decision-status-filter.md) | 四种状态跨页查找、旧游标兼容，读取失败后可保留筛选重试原页或返回该筛选的首页。[筛选验证](status/reviews/2026-11-23-project-decision-status-filter.md) · [分页恢复与撤权验收](status/reviews/2026-12-10-project-decision-page-retry.md) | Project 决策发现 |
+| [项目决策状态筛选](adr/0063-project-decision-status-filter.md) | 四种状态跨页查找，兼容旧游标。失败可保留筛选重试或回首页。[筛选验证](status/reviews/2026-11-23-project-decision-status-filter.md) · [分页恢复与撤权验收](status/reviews/2026-12-10-project-decision-page-retry.md) | Project 决策发现 |
 | [Decision 生命周期与最小拒绝：ADR-0048](adr/0048-decision-lifecycle-and-rejection.md) | 首片拒绝合同与 R01～R10，[实际证据](status/reviews/2026-11-02-decision-rejection.md)分别记录验证层次 | 已建 Ticket、Document、Activity 与上下文包兼容 |
 | [Decision 最小替代：ADR-0049](adr/0049-decision-supersession.md) | 单链替代、双方版本、原操作重试、执行历史与 v5 迁移已实施。选择旧结论时可筛选已确认项，失败后可保留筛选重试或返回首页。[分层证据](status/reviews/2026-11-02-decision-supersession.md) · [候选筛选与并发验证](status/reviews/2026-11-23-supersession-candidate-filter.md) · [分页恢复与撤权](status/reviews/2026-12-10-supersession-candidate-page-retry.md) | [结单后从文档回查原决策和当前结论](status/reviews/2026-12-14-decision-execution-history.md) · 当前权限、双对象 Activity 与上下文包 |
 | [Decision 最小人工复核：ADR-0050](adr/0050-decision-manual-review.md) | 复核保留当时的决策版本，按当前证据读权逐条显示。可从同项目频道选择补充讨论或粘贴链接。决策被替代后，原复核仍可按当前权限精确重试。[分层验证与待验收范围](status/reviews/2026-11-08-decision-manual-review.md) · [补充证据选择与撤权验证](status/reviews/2026-11-23-decision-review-evidence-picker.md) · [候选分页恢复](status/reviews/2026-12-09-project-thread-picker-page-retry.md) | [替代后的复核版本与证据权限](status/reviews/2026-12-14-decision-review-history.md) · [原复核精确重试与撤权](status/reviews/2026-12-14-decision-review-receipt.md) · Activity 与上下文包 |

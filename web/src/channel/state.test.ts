@@ -1,6 +1,9 @@
+import { channelIdentity } from "../test/channel-page";
 import { describe, expect, it } from "vitest";
 import type { ChannelMessage } from "./api";
 import { channelPageReducer, type ChannelPageState } from "./state";
+
+const identity = channelIdentity();
 
 const historyMessage: ChannelMessage = {
   id: "msg_history",
@@ -28,6 +31,7 @@ describe("Channel realtime reducer", () => {
     });
     state = channelPageReducer(state, {
       type: "history-loaded",
+      identity,
       page: {
         messages: [historyMessage, liveMessage],
         olderCursor: "older_cursor",
@@ -36,6 +40,7 @@ describe("Channel realtime reducer", () => {
 
     expect(state).toEqual({
       status: "ready",
+      identity,
       messages: [historyMessage, liveMessage],
       olderCursor: "older_cursor",
     });
@@ -44,6 +49,7 @@ describe("Channel realtime reducer", () => {
   it("deduplicates replay and local write results but rejects projection drift", () => {
     let state: ChannelPageState = {
       status: "ready",
+      identity,
       messages: [historyMessage],
       olderCursor: null,
     };
@@ -66,6 +72,7 @@ describe("Channel realtime reducer", () => {
   it("clears authoritative content on resync and rejects overlapping older pages", () => {
     let state: ChannelPageState = {
       status: "ready",
+      identity,
       messages: [historyMessage],
       olderCursor: "older_cursor",
     };
@@ -75,6 +82,7 @@ describe("Channel realtime reducer", () => {
     state = channelPageReducer(state, { type: "ready" });
     state = channelPageReducer(state, {
       type: "history-loaded",
+      identity,
       page: { messages: [historyMessage], olderCursor: "older_cursor" },
     });
     state = channelPageReducer(state, {

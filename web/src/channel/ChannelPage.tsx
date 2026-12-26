@@ -1,5 +1,8 @@
 import { collaborationPagePath } from "../collaboration/api";
-import { useExecutionWrite } from "../collaboration/execution-write";
+import {
+  requestStatus,
+  useExecutionWrite,
+} from "../collaboration/execution-write";
 import {
   LocatedExecutionMessage,
   MessageWorkButton,
@@ -28,6 +31,9 @@ import {
   type ChannelRealtimeClient,
   type ChannelRealtimeConnection,
 } from "./realtime";
+import { ConfigurationName } from "../workspace/configuration-ui";
+import { useChannelDrafts } from "./channel-drafts";
+import { readChannelIdentity } from "./channel-identity";
 import { ChannelThreads } from "./ChannelThreads";
 import { channelPageReducer } from "./state";
 
@@ -46,12 +52,6 @@ interface ChannelPageProps {
 interface PendingMessageOperation {
   body: string;
   id: string;
-}
-
-interface ThreadDraft {
-  messageID: string;
-  title: string;
-  visibility: ThreadVisibility;
 }
 
 type MessageDiscussion =
@@ -76,7 +76,8 @@ export function ChannelPage({
   createOperationID = newClientOperationID,
   onSessionExpired,
 }: ChannelPageProps) {
-  const [reloadKey, setReloadKey] = useState(0);
+  const reconnect = useRef<((unavailableID?: string) => void) | null>(null);
+  const [unavailableID, setUnavailableID] = useState<string>();
   const [state, dispatch] = useReducer(channelPageReducer, {
     status: "connecting",
   });
@@ -84,13 +85,12 @@ export function ChannelPage({
     "connecting" | "live" | "reconnecting"
   >("connecting");
   const historyRead = useRef<AbortController | null>(null);
-  const loseChannelAccess = useRef<(() => void) | undefined>(undefined);
-  const reloadChannel = useCallback(() => {
-    dispatch({ type: "connect" });
-    setReloadKey((key) => key + 1);
-  }, []);
+  const loseChannelAccess = useRef<((message: string) => void) | undefined>(
+    undefined,
+  );
+  const reloadChannel = useCallback(() => reconnect.current?.(), []);
   const onChannelUnavailable = useCallback(
-    () => loseChannelAccess.current?.(),
+    () => loseChannelAccess.current?.("当前无法访问这个频道。"),
     [],
   );
   const [olderLoading, setOlderLoading] = useState(false);
@@ -101,7 +101,7 @@ export function ChannelPage({
   const [messageNotice, setMessageNotice] = useState<string | null>(null);
   const [pendingMessage, setPendingMessage] =
     useState<PendingMessageOperation | null>(null);
-  const [threadDraft, setThreadDraft] = useState<ThreadDraft | null>(null);
+
   const [threadSending, setThreadSending] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
   const [discussion, setDiscussion] = useState<MessageDiscussion | null>(null);
@@ -109,7 +109,31 @@ export function ChannelPage({
   const forgetDiscussion = useCallback(() => {
     discussionRequest.current?.abort();
     setDiscussion(null);
+    setThreadSending(false);
   }, []);
+
+  const expireSession = useCallback(() => {
+    loseChannelAccess.current?.("登录已失效，请重新登录。");
+    onSessionExpired();
+  }, [onSessionExpired]);
+
+  const executionWrite = useExecutionWrite({ onSessionExpired: expireSession });
+  const clearExecution = executionWrite.clear;
+  const {
+    threadDraft,
+    setThreadDraft,
+    ticketEditor,
+    clearDrafts,
+    forgetSource,
+  } = useChannelDrafts(state, executionWrite.pending?.target, clearExecution);
+
+  const onSourceUnavailable = useCallback(
+    (id: string) => {
+      forgetSource(id);
+      reloadChannel();
+    },
+    [forgetSource, reloadChannel],
+  );
 
   const clearInteractiveState = useCallback(() => {
     setMessageBody("");
@@ -117,123 +141,92 @@ export function ChannelPage({
     setMessageNotice(null);
     setPendingMessage(null);
     setMessageSending(false);
-    setThreadDraft(null);
-    setThreadSending(false);
+    clearDrafts();
     setThreadError(null);
     forgetDiscussion();
-  }, [forgetDiscussion]);
-
-  const clearProtectedState = useCallback(() => {
-    historyRead.current?.abort();
-    setOlderLoading(false);
-    setOlderError(null);
-    clearInteractiveState();
-    dispatch({ type: "connect" });
-  }, [clearInteractiveState]);
+  }, [clearDrafts, forgetDiscussion]);
 
   useEffect(() => {
-    window.addEventListener("focus", forgetDiscussion);
-    window.addEventListener("pagehide", forgetDiscussion);
-    document.addEventListener("visibilitychange", forgetDiscussion);
-    return () => {
-      window.removeEventListener("focus", forgetDiscussion);
-      window.removeEventListener("pagehide", forgetDiscussion);
-      document.removeEventListener("visibilitychange", forgetDiscussion);
-    };
-  }, [forgetDiscussion]);
-
-  const executionWrite = useExecutionWrite({ onSessionExpired });
-  const clearExecution = executionWrite.clear;
-  useEffect(() => {
-    if (state.status === "error") clearExecution();
-  }, [state.status, clearExecution]);
-
-  useEffect(() => {
-    let disposed = false;
     let epoch = 0;
+    let suspended = false;
+    let loaded = false;
     let connection: ChannelRealtimeConnection | null = null;
     let failureProbeController: AbortController | null = null;
 
-    const loseAccess = (message: string) => {
+    const disconnect = () => {
       epoch++;
+      loaded = false;
       connection?.close();
+      connection = null;
       historyRead.current?.abort();
       failureProbeController?.abort();
-      clearInteractiveState();
-      dispatch({ type: "failed", message });
-    };
-    loseChannelAccess.current = () => loseAccess("当前无法访问这个频道。");
-    const expireSession = () => {
-      epoch++;
-      connection?.close();
-      historyRead.current?.abort();
-      failureProbeController?.abort();
-      clearInteractiveState();
-      onSessionExpired();
+      discussionRequest.current?.abort();
     };
 
-    const connect = () => {
-      const currentEpoch = ++epoch;
+    const fail = (message: string, revoked = false) => {
+      disconnect();
+      if (revoked) {
+        clearInteractiveState();
+        clearExecution();
+      }
+      dispatch({ type: "failed", message });
+    };
+    loseChannelAccess.current = (message) => fail(message, true);
+
+    const connect = (deniedLocation?: string) => {
+      disconnect();
+      setUnavailableID(deniedLocation);
+      const currentEpoch = epoch;
       let initialReadySeen = false;
       let failureProbedSinceReady = false;
-      connection?.close();
-      historyRead.current?.abort();
-      failureProbeController?.abort();
       dispatch({ type: "connect" });
       setOlderLoading(false);
       setOlderError(null);
+      setMessageSending(false);
       forgetDiscussion();
       setRealtimeStatus("connecting");
 
       try {
         connection = realtimeClient.connect(workspaceID, channelID, {
           onReady: () => {
-            if (disposed || currentEpoch !== epoch) {
-              return;
-            }
+            if (currentEpoch !== epoch) return;
             failureProbedSinceReady = false;
             setRealtimeStatus("live");
-            if (initialReadySeen) {
-              return;
-            }
+            if (initialReadySeen) return;
             initialReadySeen = true;
             dispatch({ type: "ready" });
             historyRead.current = new AbortController();
             const signal = historyRead.current.signal;
-            void client
-              .listMessages(workspaceID, channelID, undefined, signal)
-              .then(
-                (page) => {
-                  if (!disposed && currentEpoch === epoch && !signal.aborted) {
-                    dispatch({ type: "history-loaded", page });
-                  }
-                },
-                (error: unknown) => {
-                  if (disposed || currentEpoch !== epoch || signal.aborted) {
-                    return;
-                  }
-                  if (isExpiredSession(error)) {
-                    expireSession();
-                    return;
-                  }
-                  if (isMissingChannel(error)) {
-                    loseAccess(channelErrorMessage(error));
-                    return;
-                  }
-                  dispatch({
-                    type: "failed",
-                    message: channelErrorMessage(error),
-                  });
-                  connection?.close();
-                },
-              );
+            // Keep buffering SSE until both the identity and the history are readable.
+            void Promise.all([
+              client.listMessages(workspaceID, channelID, undefined, signal),
+              readChannelIdentity(workspaceID, channelID, signal),
+            ]).then(
+              ([page, identity]) => {
+                if (signal.aborted) return;
+                if (
+                  deniedLocation &&
+                  page.messages.some((message) => message.id === deniedLocation)
+                ) {
+                  fail("消息定位与频道历史不一致，请重新读取频道。");
+                  return;
+                }
+                loaded = true;
+                dispatch({ type: "history-loaded", page, identity });
+              },
+              (error: unknown) => {
+                if (signal.aborted) return;
+                if (requestStatus(error) === 401) expireSession();
+                else fail(channelErrorMessage(error), isReadDenied(error));
+              },
+            );
           },
           onMessageCreated: (message) => {
-            if (disposed || currentEpoch !== epoch) {
+            if (currentEpoch !== epoch) {
               return;
             }
             if (!initialReadySeen) {
-              loseAccess(
+              loseChannelAccess.current?.(
                 "服务返回的实时消息不符合当前契约，请重新读取 Channel。",
               );
               return;
@@ -241,109 +234,122 @@ export function ChannelPage({
             dispatch({ type: "message-created", message });
           },
           onResyncRequired: () => {
-            if (!disposed && currentEpoch === epoch) {
+            if (currentEpoch === epoch) {
               connect();
             }
           },
           onAccessRevoked: () => {
-            if (!disposed && currentEpoch === epoch) {
-              loseAccess("该 Channel 不存在，或你当前已没有读取权限。");
+            if (currentEpoch === epoch) {
+              loseChannelAccess.current?.(
+                "该 Channel 不存在，或你当前已没有读取权限。",
+              );
             }
           },
           onConnectionError: () => {
-            if (disposed || currentEpoch !== epoch || failureProbedSinceReady) {
+            if (currentEpoch !== epoch || failureProbedSinceReady) {
               return;
             }
             failureProbedSinceReady = true;
             forgetDiscussion();
             setRealtimeStatus("reconnecting");
+            failureProbeController?.abort();
             failureProbeController = new AbortController();
             const signal = failureProbeController.signal;
-            void probeSession(signal).then(
-              () =>
-                client
-                  .listMessages(workspaceID, channelID, undefined, signal)
-                  .then(
-                    () => undefined,
-                    (error: unknown) => {
-                      if (
-                        signal.aborted ||
-                        disposed ||
-                        currentEpoch !== epoch
-                      ) {
-                        return;
-                      }
-                      if (isExpiredSession(error)) {
-                        expireSession();
-                      } else if (isMissingChannel(error)) {
-                        loseAccess(channelErrorMessage(error));
-                      }
-                    },
-                  ),
-              (error: unknown) => {
-                if (signal.aborted || disposed || currentEpoch !== epoch) {
-                  return;
-                }
-                if (isExpiredSession(error)) {
-                  expireSession();
-                }
-              },
-            );
+            void probeSession(signal)
+              .then(() => {
+                if (!signal.aborted)
+                  return client.listMessages(
+                    workspaceID,
+                    channelID,
+                    undefined,
+                    signal,
+                  );
+              })
+              .catch((error: unknown) => {
+                if (signal.aborted || currentEpoch !== epoch) return;
+                if (requestStatus(error) === 401) expireSession();
+                else if (isReadDenied(error))
+                  fail(channelErrorMessage(error), true);
+              });
           },
           onContractError: (error) => {
-            if (!disposed && currentEpoch === epoch) {
-              loseAccess(error.userMessage);
+            if (currentEpoch === epoch) {
+              loseChannelAccess.current?.(error.userMessage);
             }
           },
         });
       } catch (error) {
-        dispatch({ type: "failed", message: channelErrorMessage(error) });
+        fail(channelErrorMessage(error));
       }
     };
 
-    const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) connect();
+    const recheck = () => {
+      if (suspended) return;
+      if (document.visibilityState !== "visible") {
+        forgetDiscussion();
+      } else if (loaded) {
+        connect();
+      }
     };
+    const hide = () => {
+      suspended = true;
+      reconnect.current = null;
+      disconnect();
+      dispatch({ type: "connect" });
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      suspended = false;
+      reconnect.current = connect;
+      connect();
+    };
+    reconnect.current = connect;
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", restore);
     connect();
     return () => {
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", restore);
-      disposed = true;
+      reconnect.current = null;
       loseChannelAccess.current = undefined;
-      epoch += 1;
-      discussionRequest.current?.abort();
-      connection?.close();
-      historyRead.current?.abort();
-      failureProbeController?.abort();
+      disconnect();
     };
   }, [
     channelID,
     client,
     forgetDiscussion,
-    onSessionExpired,
+    expireSession,
     probeSession,
     realtimeClient,
-    reloadKey,
     clearInteractiveState,
+    clearExecution,
     workspaceID,
     userID,
   ]);
 
-  const revokeVisibleState = (error: unknown): boolean => {
-    if (isExpiredSession(error)) {
-      clearProtectedState();
-      onSessionExpired();
+  const revokeVisibleState = (
+    error: unknown,
+    scope: "read" | "send" | { source: string },
+  ): boolean => {
+    const status = requestStatus(error);
+    if (status === 401) {
+      expireSession();
       return true;
     }
-    if (error instanceof ChannelRequestError && error.status === 404) {
-      setMessageBody("");
-      setMessageError(null);
-      setMessageNotice(null);
-      setPendingMessage(null);
-      setThreadDraft(null);
-      setThreadError(null);
-      forgetDiscussion();
-      dispatch({ type: "failed", message: error.userMessage });
+    if (status === 404 || (scope === "read" && status === 403)) {
+      if (typeof scope === "object") {
+        // A private reply may disappear while the channel remains readable.
+        forgetDiscussion();
+        forgetSource(scope.source);
+        setThreadError(null);
+        reloadChannel();
+      } else {
+        loseChannelAccess.current?.(channelErrorMessage(error));
+      }
       return true;
     }
     return false;
@@ -370,7 +376,7 @@ export function ChannelPage({
       );
       if (!signal.aborted) dispatch({ type: "older-loaded", page });
     } catch (error) {
-      if (!signal.aborted && !revokeVisibleState(error)) {
+      if (!signal.aborted && !revokeVisibleState(error, "read")) {
         setOlderError(channelErrorMessage(error));
       }
     } finally {
@@ -413,11 +419,11 @@ export function ChannelPage({
           : "已确认此前重试写入的同一 Message。",
       );
     } catch (error) {
-      if (!readSignal?.aborted && !revokeVisibleState(error)) {
+      if (!readSignal?.aborted && !revokeVisibleState(error, "send")) {
         setMessageError(channelErrorMessage(error));
       }
     } finally {
-      setMessageSending(false);
+      if (!readSignal?.aborted) setMessageSending(false);
     }
   };
 
@@ -430,7 +436,7 @@ export function ChannelPage({
 
   const viewDiscussion = async (messageID: string) => {
     const signal = beginDiscussionRequest();
-    setThreadDraft(null);
+    if (threadDraft?.source.id === messageID) setThreadDraft(null);
     setDiscussion({ messageID, status: "loading" });
     try {
       const thread = await client.getStartedThread(
@@ -447,9 +453,7 @@ export function ChannelPage({
         );
     } catch (error) {
       if (signal.aborted) return;
-      if (revokeVisibleState(error)) {
-        if (isMissingChannel(error)) setReloadKey((key) => key + 1);
-      } else {
+      if (!revokeVisibleState(error, { source: messageID })) {
         setDiscussion({
           messageID,
           status: "error",
@@ -471,20 +475,24 @@ export function ChannelPage({
       const thread = await client.startThread(
         workspaceID,
         channelID,
-        threadDraft.messageID,
+        threadDraft.source.id,
         { title: threadDraft.title, visibility: threadDraft.visibility },
         signal,
       );
       if (signal.aborted) return;
       setThreadDraft(null);
       setDiscussion({
-        messageID: threadDraft.messageID,
+        messageID: threadDraft.source.id,
         status: "visible",
         created: true,
         thread,
       });
     } catch (error) {
-      if (signal.aborted || revokeVisibleState(error)) return;
+      if (
+        signal.aborted ||
+        revokeVisibleState(error, { source: threadDraft.source.id })
+      )
+        return;
       const status =
         error instanceof ChannelRequestError ? error.status : undefined;
       const mayHaveCommitted =
@@ -499,7 +507,7 @@ export function ChannelPage({
         const existing = await client.getStartedThread(
           workspaceID,
           channelID,
-          threadDraft.messageID,
+          threadDraft.source.id,
           signal,
         );
         if (signal.aborted) return;
@@ -507,7 +515,7 @@ export function ChannelPage({
           setThreadDraft(null);
           setThreadError(null);
           setDiscussion({
-            messageID: threadDraft.messageID,
+            messageID: threadDraft.source.id,
             status: "visible",
             created: false,
             confirmed: true,
@@ -517,11 +525,17 @@ export function ChannelPage({
           setThreadError("Thread 创建结果尚未确认，请重试原操作。");
         }
       } catch (confirmationError) {
-        if (signal.aborted || revokeVisibleState(confirmationError)) return;
+        if (
+          signal.aborted ||
+          revokeVisibleState(confirmationError, {
+            source: threadDraft.source.id,
+          })
+        )
+          return;
         setThreadError(channelErrorMessage(confirmationError));
       }
     } finally {
-      setThreadSending(false);
+      if (!signal.aborted) setThreadSending(false);
     }
   };
 
@@ -620,16 +634,15 @@ export function ChannelPage({
     );
   }
 
+  const { channel, project } = state.identity;
   return (
     <main className="channel-layout">
       <ContextSourceNotice
         workspaceID={workspaceID}
         entityType="channel"
         entityID={channelID}
-        onSessionExpired={onSessionExpired}
-        onUnavailable={() =>
-          dispatch({ type: "failed", message: "当前无法访问这个频道。" })
-        }
+        onSessionExpired={expireSession}
+        onUnavailable={onChannelUnavailable}
       />
       {userID ? (
         <ConfigurationLauncher
@@ -637,17 +650,24 @@ export function ChannelPage({
           kind="channel"
           id={channelID}
           userID={userID}
-          onSessionExpired={onSessionExpired}
-          onChanged={() => setReloadKey((k) => k + 1)}
+          onSessionExpired={expireSession}
+          onChanged={reloadChannel}
+          onUnavailable={onChannelUnavailable}
           navigate={(path) => navigate?.(path)}
         />
       ) : null}
       <section className="channel-hero" aria-labelledby="channel-title">
         <div>
           <p className="section-kicker">Canonical Channel history</p>
-          <h1 id="channel-title">Channel 消息</h1>
+          <h1 id="channel-title">{channel.name}</h1>
+          {channel.status === "archived" && <p>频道已归档</p>}
           <p>
-            这里展示按当前权限读取的消息历史；翻页和写入都会重新确认访问权限。
+            所属项目{" "}
+            <strong>
+              <ConfigurationName object={project} />
+            </strong>
+            {project.status === "archived" && " · 已归档"}{" "}
+            <code>{project.id}</code>
           </p>
         </div>
         <div className="channel-identity">
@@ -671,7 +691,7 @@ export function ChannelPage({
         workspaceID={workspaceID}
         channelID={channelID}
         onUnavailable={onChannelUnavailable}
-        onSessionExpired={onSessionExpired}
+        onSessionExpired={expireSession}
       />
 
       <section className="channel-workspace">
@@ -701,11 +721,20 @@ export function ChannelPage({
             </p>
           )}
           <LocatedExecutionMessage
+            ticketEditor={(source) => ticketEditor(source, true)}
+            unavailableID={unavailableID}
+            onLocationDenied={(id) => {
+              forgetSource(id);
+              // The separate location read can lose access after history was read.
+              // Recheck the conflicting list once, without repeating the denied lookup.
+              if (state.messages.some((message) => message.id === id))
+                reconnect.current?.(id);
+            }}
             key={`${workspaceID}/${channelID}`}
             workspace={workspaceID}
             channel={channelID}
             renderDiscussion={renderDiscussion}
-            onSessionExpired={onSessionExpired}
+            onSessionExpired={expireSession}
             onSourceUnavailable={reloadChannel}
             write={executionWrite}
           />
@@ -719,7 +748,7 @@ export function ChannelPage({
               {state.messages.map((message) => {
                 const result =
                   discussion?.messageID === message.id ? discussion : null;
-                const editingThread = threadDraft?.messageID === message.id;
+                const editingThread = threadDraft?.source.id === message.id;
                 return (
                   <li key={`${workspaceID}/${channelID}/${message.id}`}>
                     <article className="message-card">
@@ -734,11 +763,12 @@ export function ChannelPage({
                       </header>
                       <p className="message-body">{message.body}</p>
                       <MessageWorkButton
+                        editor={ticketEditor(message)}
                         workspace={workspaceID}
                         channel={channelID}
                         message={message.id}
-                        onSessionExpired={onSessionExpired}
-                        onSourceUnavailable={reloadChannel}
+                        onSessionExpired={expireSession}
+                        onSourceUnavailable={onSourceUnavailable}
                         write={executionWrite}
                       />
                       {renderDiscussion(message.id, message.threadID)}
@@ -755,7 +785,10 @@ export function ChannelPage({
                               editingThread
                                 ? null
                                 : {
-                                    messageID: message.id,
+                                    source: {
+                                      id: message.id,
+                                      createdAt: message.createdAt,
+                                    },
                                     title: "",
                                     visibility: "project",
                                   },
@@ -891,21 +924,15 @@ export function ChannelPage({
 }
 
 function channelErrorMessage(error: unknown): string {
-  return error instanceof ChannelRequestError
+  return error instanceof ChannelRequestError ||
+    error instanceof AuthRequestError
     ? error.userMessage
     : "消息服务暂不可用，请稍后重试。";
 }
 
-function isExpiredSession(error: unknown): boolean {
-  return (
-    (error instanceof ChannelRequestError ||
-      error instanceof AuthRequestError) &&
-    error.status === 401
-  );
-}
-
-function isMissingChannel(error: unknown): boolean {
-  return error instanceof ChannelRequestError && error.status === 404;
+function isReadDenied(error: unknown): boolean {
+  const status = requestStatus(error);
+  return status === 403 || status === 404;
 }
 
 async function probeBrowserSession(signal?: AbortSignal): Promise<void> {

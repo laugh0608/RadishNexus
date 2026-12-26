@@ -42,12 +42,12 @@ npm run dev
 - Initiative 支持列表分页和失败页重试。owner 可按名称和 ID 选择负责人及责任团队，只有展开时才加载对应目录。创建确认后若目标不在当前页，可直接打开详情。只读成员看到责任归属 ID。
 - Initiative 写入使用同源 Session、CSRF、Origin 和 `client_operation_id`。元数据编辑与状态流转各自核对版本。结果未知时只允许重试原请求，冲突后重读并核对草稿，401 清理会话，详情 404 清除对象。首片不含关系写入、提醒、Timeline 和 Project 范围的 `.nexus` 导出。[ADR-0066](../docs/adr/0066-initiative-minimum-metadata-and-discovery.md)
 - canonical Deployment 页面只调用同源 `/api/v1/workspaces/{workspace_id}/deployments/{deployment_id}/nexus-view`，使用 `credentials: same-origin`、`cache: no-store`、显式公开 DTO 和运行时校验；未知形状不会被当成成功页面。
-- canonical Channel 页面用原生 EventSource 调用 ADR-0020 的同源 SSE，并继续用 ADR-0018 的三个短请求读写：先等待 `ready`，再读取 canonical history；history 期间的 `message.created` 先缓冲，完成后按 Message ID 去重合并。发送失败时为未修改正文保留同一 `client_operation_id`，`200` 精确重试不会追加重复 Message。
-- 频道历史的「查看讨论」按当前权限读取标题与链接，未创建和不可读显示同一空态。回复的「打开所属讨论」直达父讨论，「查看此回复发起的讨论」按需查询子讨论。浏览器缓存恢复时重读历史。[ADR-0060](../docs/adr/0060-message-started-thread-lookup.md)
-- 「频道讨论」按源消息、目标讨论的读权分页。失败可重试本页或回首页，保留消息阅读位置与未发送草稿。[ADR-0061](../docs/adr/0061-channel-thread-discovery.md)
-- [讨论详情](../docs/status/reviews/2026-12-26-thread-project-identity.md)按所属项目 ID 读取名称、key 和归档状态。「打开原消息」定位频道消息或父讨论回复。仅来源失权时保留可读子讨论。离开时取消读取，恢复时核权。回复草稿仅在仍能回复时恢复，讨论失权清空页面与草稿。[ADR-0062](../docs/adr/0062-thread-source-message-navigation.md)
-- 浏览器自动重连沿用原生 `Last-Event-ID`；`resync-required` 关闭旧流、建立新边界并全量重读，断线错误链只允许一次 Session + canonical history 诊断，不做持续轮询。`access-revoked` 或诊断所得 `404` 会清空正文、草稿和 Thread 结果，Session `401` 回到登录态；事件顺序、cursor、空控制数据或 DTO 漂移均 fail closed。
-- 频道历史或频道讨论列表返回 `404` 时，页面清除旧内容并提示频道不可访问。在单条回复上查询它发起的讨论时，来源失权的 `404` 会触发频道历史重读，移除失权回复及其链接。Thread 创建只发送 Source Message ref、标题和可见性。
+- [频道页](../docs/status/reviews/2026-12-26-channel-project-identity.md)等同源 EventSource 的 `ready` 后，读历史并依次读取频道、所属项目配置。三者匹配后显示频道名、项目名、key 和 ID。期间缓冲 `message.created`，按消息 ID 去重。正文未改时复用 `client_operation_id`，重试不重复追加（ADR-0018 / 0020 / 0026）。
+- 「查看讨论」按需读标题与链接，未创建和不可读显示同一空态。回复可打开父讨论或查它发起的子讨论。仅来源失权时重读冲突的历史，保留频道草稿。[ADR-0060](../docs/adr/0060-message-started-thread-lookup.md)
+- 「频道讨论」按源消息、目标讨论的读权分页。失败可重试本页或回首页，保留阅读位置与草稿。[ADR-0061](../docs/adr/0061-channel-thread-discovery.md)
+- [讨论详情](../docs/status/reviews/2026-12-26-thread-project-identity.md)显示所属项目名、key 和归档状态。「打开原消息」定位频道消息或父讨论回复。仅来源失权保留可读子讨论。离开取消读取，恢复核权。仍能回复才恢复回复草稿，讨论失权清空页面与草稿。[ADR-0062](../docs/adr/0062-thread-source-message-navigation.md)
+- 原生重连沿用 `Last-Event-ID`，每轮断线只诊断一次 Session 和历史。协议异常停止展示。离开清屏断流，恢复、重新聚焦或 `resync-required` 时重建边界并重读首页。可写时恢复消息工单草稿，须重新确认。
+- 频道历史、讨论列表或所属配置失权及 `access-revoked` 清空正文、草稿与讨论结果。Session `401` 回登录。创建 Thread 只发送消息引用、标题和可见性。
 - canonical Thread、Decision 与 Ticket 页面使用 ADR-0019 的同源短请求；Ticket 状态命令按 ADR-0039 增量扩展。Thread 创建 Proposed Decision；Decision 必须由有权主体勾选明确确认后人工 acceptance，接受后才能创建 Ticket；写入发生网络歧义且表单未变化时保留同一 `client_operation_id`。
 - 协作页区分来源与后续结果，支持 Thread → Decision → Ticket 的双向 canonical 跳转；readable relation 必须携带 `direction`，Go 与 Web 成套升级和回退，见 [ADR-0022](../docs/adr/0022-transactional-activity-and-incoming-relations.md)。
 - 协作 adapter 对 Current、Relations、Timeline、结构化来源、状态与受控时间执行严格运行时校验；restricted evidence 不携带类型、ID、关系名、标题或时间。协作请求的 `401` 回到登录态，后续 `404` 会清除已渲染内容、草稿和成功结果。

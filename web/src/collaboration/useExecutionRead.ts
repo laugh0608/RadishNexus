@@ -6,6 +6,7 @@ export function useExecutionRead<T>(
   onSessionExpired: () => void,
   enabled = true,
   onDenied?: (status: 401 | 403 | 404) => void,
+  onLoaded?: (data: T) => void,
 ) {
   const [state, setState] = useState<{
     load: typeof load;
@@ -15,6 +16,7 @@ export function useExecutionRead<T>(
   const handleDenied = useEffectEvent((status: 401 | 403 | 404) =>
     onDenied?.(status),
   );
+  const handleLoaded = useEffectEvent((data: T) => onLoaded?.(data));
   useEffect(() => {
     if (!enabled) return;
     let controller: AbortController | undefined;
@@ -28,7 +30,9 @@ export function useExecutionRead<T>(
       controller = current;
       void load(current.signal).then(
         (data) => {
-          if (!current.signal.aborted) setState({ load, data });
+          if (current.signal.aborted) return;
+          handleLoaded(data);
+          setState({ load, data });
         },
         (error) => {
           if (current.signal.aborted) return;
