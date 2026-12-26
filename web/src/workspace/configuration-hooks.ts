@@ -5,6 +5,7 @@ import type { ConfigurationPage } from "./configuration-api";
 export function useAction(
   onSessionExpired: () => void,
   onUnavailable?: () => void,
+  onWriteDenied?: () => void,
 ) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -44,6 +45,17 @@ export function useAction(
       }
     } catch (error) {
       if (!alive.current) return;
+      if (
+        onWriteDenied &&
+        error instanceof AuthRequestError &&
+        error.status === 403 &&
+        error.code === "csrf_failed"
+      ) {
+        // Refusing this attempt says nothing about a previous lost receipt.
+        if (!uncertain) retry.current = null;
+        setMessage("安全校验失败，请核对登录状态后重试。");
+        return;
+      }
       setUncertain(
         !(
           error instanceof AuthRequestError &&
@@ -65,6 +77,12 @@ export function useAction(
       )
         retry.current = null;
       if (
+        onWriteDenied &&
+        error instanceof AuthRequestError &&
+        error.status === 403
+      )
+        onWriteDenied();
+      else if (
         error instanceof AuthRequestError &&
         (error.status === 403 || error.status === 404)
       )

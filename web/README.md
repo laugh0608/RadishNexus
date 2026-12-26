@@ -212,15 +212,15 @@ staging 环境详情可分页查阅已记录的部署及来源构建。遇到临
 
 ## Repository 映射与关联
 
-`RepositoryConfigurationPanel.tsx` 在工作区目录提供按名称打开代码库、owner 创建映射，以及在 Component 详情选择仓库并确认关联或解除。目录中的名称和组件上的仓库链接均进入 `/workspaces/{workspace_id}/repositories/{repository_id}`。创建映射成功也进入此页。在“使用此仓库的组件”中可打开组件详情，在“来源构建”中可查看有 checkout 记录的 CI Run。`repository-configuration-api.ts` 严格校验安全 DTO、同源 HTTPS 外链及关系 ID；外链仅在用户点击时打开，使用 `noopener noreferrer` 和 `no-referrer`。
+`RepositoryConfigurationPanel.tsx` 提供目录、owner 创建映射与双向关联。目录、组件链接和创建结果均进入 `/workspaces/{workspace_id}/repositories/{repository_id}`。组件按名称与 key、仓库按名称、provider、origin 和外部 ID 区分，确认时同时列出两端。外部链接只在点击后打开，使用 `noopener noreferrer` 和 `no-referrer`。
 
 “来源构建”暂时读取失败时可重试当前页，后续页也可主动返回首页。重试按当前权限读取构建及其完整 checkout revision。代码库失去读权后，页面清除详情、构建链接与旧 revision。 [来源构建重试验收](../docs/status/reviews/2026-12-09-repository-build-page-retry.md)
 
-“使用此仓库的组件”也可重试失败页或返回首页，来源构建列表保持自己的当前位置。重新读取后，未发送的解除只能确认当前仍可解除的同一条关联。已发送但结果未知的解除保留原关联 ID 和操作 ID，列表恢复后可显式重试。 [关联组件与解除重试验收](../docs/status/reviews/2026-12-09-repository-components-page-retry.md)
+“使用此仓库的组件”可重试失败页或返回首页，不移动来源构建列表。只可确认当前仍可解除的同一条关系。失去解除权后，恢复权限须重新选择并确认。[解除重试](../docs/status/reviews/2026-12-09-repository-components-page-retry.md)
 
-组件详情的“关联代码库”可重试当前页或返回首页，构建与事项保持各自位置。列表重新读回后，owner 可显式重试结果未知的原关联或解除请求。新的解除确认要求当前页仍有同一条可解除关联。组件失去读权后清除详情、关联代码库、构建与事项。 [组件关联代码库验收](../docs/status/reviews/2026-12-09-component-repositories-page-retry.md)
+“关联代码库”可原页重试或回首页，构建和事项保持各自位置。重读组件详情会重新核对这三个列表及候选。候选拒绝读取或组件失权时清空详情。[组件关联代码库](../docs/status/reviews/2026-12-09-component-repositories-page-retry.md)
 
-写结果未知时保留原 payload 与 operation，冻结输入供精确重试；焦点刷新不会丢弃待确认关联或把旧解除请求改指新关系。成功后重新读取权威状态。Workspace / 对象切换和失权清理相应状态，迟到响应被丢弃。成员仅共享读取元数据，不获得配置或外部仓库访问权。合同见 [ADR-0033](../docs/adr/0033-repository-mapping-and-component-relations.md)，验证见[实施记录](../docs/status/reviews/2026-10-06-repository-mapping.md)。
+回执未知时冻结原输入和操作 ID。父详情暂时失败或重试遇到 `csrf_failed` 仍可精确重试。普通写入 403 后重读详情，本次停留只读。失权丢弃重试材料。映射不授予外部访问权。[ADR-0033](../docs/adr/0033-repository-mapping-and-component-relations.md) · [实施](../docs/status/reviews/2026-10-06-repository-mapping.md) · [双角色验收](../docs/status/reviews/2026-12-26-repository-access.md)
 
 ## Ticket 与组件关联
 

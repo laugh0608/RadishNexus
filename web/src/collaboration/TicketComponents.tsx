@@ -386,6 +386,7 @@ export function ComponentTickets(
   props: Context & {
     componentID: string;
     componentName: string;
+    refreshKey?: number;
     onUnavailable: () => void;
   },
 ) {
@@ -416,6 +417,7 @@ export function ComponentTickets(
   );
   const page = usePage(load, onSessionExpired, {
     onUnavailable,
+    refreshKey: props.refreshKey,
     refreshOnRestore: true,
   });
   const currentLink = page.page?.items.find((item) => item.id === removing?.id);

@@ -1,7 +1,13 @@
 import { componentPagePath } from "../collaboration/ticket-component-api";
 import { repositoryPagePath } from "./repository-ci-runs-api";
 import { RepositoryCIRuns } from "./RepositoryCIRuns";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type FormEvent,
+} from "react";
 import { AuthRequestError } from "../auth/api";
 import { useAction, usePage, useDetailRefresh } from "./configuration-hooks";
 import {
@@ -24,6 +30,42 @@ export interface RepositoryContext {
   isOwner: boolean;
   onSessionExpired: () => void;
   repositoryClient?: RepositoryConfigurationClient;
+}
+
+function repositoryLabel(r: RepositoryObject) {
+  return [r.name, r.provider, r.providerOrigin, r.externalID].join(" · ");
+}
+function componentLabel(c: DeliveryObject) {
+  return [c.name, c.key].join(" · ");
+}
+
+// A relationship can outlive the user's permission to remove it. Forget
+// the choice, including its confirmation, even if the link ID stays the same.
+function useRepositoryAccess<T>(
+  isOwner: boolean,
+  items: readonly RepositoryAssociation<T>[] | undefined,
+  refreshDetail: () => void,
+) {
+  const [removing, setRemoving] = useState<RepositoryAssociation<T> | null>(
+    null,
+  );
+  const [refused, setRefused] = useState(false);
+  const onWriteDenied = () => {
+    setRefused(true);
+    refreshDetail();
+  };
+  const canManage =
+    isOwner && !refused && !items?.some((item) => !item.canUnlink);
+  if (!canManage && removing) setRemoving(null);
+  const currentLink = items?.find((item) => item.id === removing?.id);
+  return {
+    canManage,
+    refused,
+    onWriteDenied,
+    removing,
+    setRemoving,
+    currentLink,
+  };
 }
 
 export function RepositoryBrowser(
@@ -64,10 +106,9 @@ export function RepositoryBrowser(
         <ul className="configuration-members">
           {page.page.items.map((r) => (
             <li key={r.id}>
-              <a href={repositoryPagePath(workspaceID, r.id)}>{r.name}</a>
-              <span>
-                {r.provider} · {r.providerOrigin} · {r.externalID}
-              </span>
+              <a href={repositoryPagePath(workspaceID, r.id)}>
+                {repositoryLabel(r)}
+              </a>
             </li>
           ))}
         </ul>
@@ -238,10 +279,11 @@ export function RepositoryDetail(
         )
           onUnavailable();
         else
-          setState({
+          setState((previous) => ({
+            value: previous.value,
             error: e instanceof Error ? e.message : "无法读取代码库。",
             revision,
-          });
+          }));
       },
     );
     return () => controller.abort();
@@ -261,13 +303,13 @@ export function RepositoryDetail(
       <button type="button" onClick={refresh}>
         刷新代码库详情
       </button>
-      {(checking || !value) && (
+      {(checking || !value || state.error) && (
         <p role={!checking && state.error ? "alert" : "status"}>
           {!checking && state.error ? state.error : "正在读取代码库…"}
         </p>
       )}
       {value && (
-        <div hidden={checking}>
+        <div hidden={checking || !!state.error}>
           <h4>{value.name}</h4>
           <p>
             {value.provider} · {value.providerOrigin} · {value.externalID}
@@ -284,6 +326,7 @@ export function RepositoryDetail(
           <RepositoryComponents
             {...props}
             repository={value}
+            refreshDetail={refresh}
             refreshKey={revision}
           />
           <RepositoryCIRuns
@@ -302,6 +345,7 @@ export function RepositoryDetail(
 function RepositoryComponents(
   props: RepositoryContext & {
     repository: RepositoryObject;
+    refreshDetail: () => void;
     refreshKey: number;
     client: RepositoryConfigurationClient;
     onUnavailable: () => void;
@@ -317,12 +361,22 @@ function RepositoryComponents(
     onUnavailable: props.onUnavailable,
     refreshKey: props.refreshKey,
   });
-  const [removing, setRemoving] =
-    useState<RepositoryAssociation<DeliveryObject> | null>(null);
-  const currentLink = page.page?.items.find((link) => link.id === removing?.id);
+  const {
+    canManage,
+    refused,
+    onWriteDenied,
+    removing,
+    setRemoving,
+    currentLink,
+  } = useRepositoryAccess(props.isOwner, page.page?.items, props.refreshDetail);
   return (
     <section aria-label="使用此仓库的组件">
       <h5>使用此仓库的组件</h5>
+      {refused && (
+        <p role="status">
+          修改关联被拒绝。当前仅可查看，重新进入页面可核对最新权限。
+        </p>
+      )}
       {!page.error && <PageControls page={page} />}
       {page.error ? (
         <PageReadError
@@ -339,11 +393,19 @@ function RepositoryComponents(
         <ul className="configuration-members">
           {page.page.items.map((link) => (
             <li key={link.linkID}>
-              <a href={componentPagePath(workspaceID, link.target.id)}>
-                {link.target.name} · {link.target.key}
+              <a
+                id={link.linkID}
+                href={componentPagePath(workspaceID, link.target.id)}
+              >
+                {componentLabel(link.target)}
               </a>
-              {link.canUnlink ? (
-                <button type="button" onClick={() => setRemoving(link)}>
+              {canManage && link.canUnlink ? (
+                <button
+                  type="button"
+                  aria-describedby={link.linkID}
+                  disabled={!!removing}
+                  onClick={() => setRemoving(link)}
+                >
                   解除关联
                 </button>
               ) : null}
@@ -351,14 +413,15 @@ function RepositoryComponents(
           ))}
         </ul>
       )}
-      {removing && props.isOwner ? (
+      {removing ? (
         <UnlinkRepository
           {...props}
           key={removing.linkID}
           componentID={removing.target.id}
-          componentName={removing.target.name}
-          repositoryName={repository.name}
+          componentName={componentLabel(removing.target)}
+          repositoryName={repositoryLabel(repository)}
           linkID={removing.linkID}
+          onWriteDenied={onWriteDenied}
           pageReady={!!page.page}
           currentLink={currentLink}
           onCancel={() => setRemoving(null)}
@@ -376,6 +439,8 @@ export function ComponentRepositories(
   props: RepositoryContext & {
     component: DeliveryObject;
     onUnavailable: () => void;
+    refreshDetail?: () => void;
+    refreshKey?: number;
   },
 ) {
   const client = props.repositoryClient ?? repositoryConfigurationClient;
@@ -388,13 +453,28 @@ export function ComponentRepositories(
   const page = usePage(load, onSessionExpired, {
     onUnavailable: props.onUnavailable,
     refreshOnRestore: true,
+    refreshKey: props.refreshKey,
   });
-  const [removing, setRemoving] =
-    useState<RepositoryAssociation<RepositoryObject> | null>(null);
-  const currentLink = page.page?.items.find((link) => link.id === removing?.id);
+  const {
+    canManage,
+    refused,
+    onWriteDenied,
+    removing,
+    setRemoving,
+    currentLink,
+  } = useRepositoryAccess(
+    props.isOwner,
+    page.page?.items,
+    props.refreshDetail ?? page.refresh,
+  );
   return (
     <section aria-label="组件代码库">
       <h5>关联代码库</h5>
+      {refused && (
+        <p role="status">
+          修改关联被拒绝。当前仅可查看，重新进入页面可核对最新权限。
+        </p>
+      )}
       {!page.error && <PageControls page={page} />}
       {page.error ? (
         <PageReadError
@@ -413,11 +493,19 @@ export function ComponentRepositories(
             <ul className="configuration-members">
               {page.page.items.map((link) => (
                 <li key={link.linkID}>
-                  <a href={repositoryPagePath(workspaceID, link.target.id)}>
-                    {link.target.name} · {link.target.provider}
+                  <a
+                    id={link.linkID}
+                    href={repositoryPagePath(workspaceID, link.target.id)}
+                  >
+                    {repositoryLabel(link.target)}
                   </a>
-                  {link.canUnlink ? (
-                    <button type="button" onClick={() => setRemoving(link)}>
+                  {canManage && link.canUnlink ? (
+                    <button
+                      type="button"
+                      aria-describedby={link.linkID}
+                      disabled={!!removing}
+                      onClick={() => setRemoving(link)}
+                    >
                       解除关联
                     </button>
                   ) : null}
@@ -427,25 +515,27 @@ export function ComponentRepositories(
           )}
         </>
       )}
-      {component.canLinkRepository ? (
+      {canManage && component.canLinkRepository ? (
         <LinkRepository
           {...props}
           client={client}
+          onWriteDenied={onWriteDenied}
           pageReady={!!page.page}
           onChanged={page.refresh}
         />
       ) : !page.error ? (
         <p>新关联由工作区 owner 为 active 组件配置。</p>
       ) : null}
-      {removing && props.isOwner ? (
+      {removing ? (
         <UnlinkRepository
           {...props}
           key={removing.linkID}
           client={client}
           componentID={component.id}
-          componentName={component.name}
-          repositoryName={removing.target.name}
+          componentName={componentLabel(component)}
+          repositoryName={repositoryLabel(removing.target)}
           linkID={removing.linkID}
+          onWriteDenied={onWriteDenied}
           pageReady={!!page.page}
           currentLink={currentLink}
           onCancel={() => setRemoving(null)}
@@ -462,7 +552,9 @@ export function ComponentRepositories(
 function LinkRepository(
   props: RepositoryContext & {
     component: DeliveryObject;
+    refreshKey?: number;
     client: RepositoryConfigurationClient;
+    onWriteDenied: () => void;
     pageReady: boolean;
     onChanged: () => void;
     onUnavailable: () => void;
@@ -474,17 +566,36 @@ function LinkRepository(
       client.list(workspaceID, after, signal),
     [client, workspaceID],
   );
-  const candidates = usePage(load, onSessionExpired);
+  const candidates = usePage(load, onSessionExpired, {
+    onUnavailable: props.onUnavailable,
+    refreshOnRestore: true,
+    refreshKey: props.refreshKey,
+  });
   const [selected, setSelected] = useState<RepositoryObject | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const action = useAction(onSessionExpired, props.onUnavailable);
+  const action = useAction(
+    onSessionExpired,
+    props.onUnavailable,
+    props.onWriteDenied,
+  );
+  const current = candidates.page?.items.find((r) => r.id === selected?.id);
+  if (
+    candidates.page &&
+    selected &&
+    !current &&
+    !action.busy &&
+    !action.uncertain
+  ) {
+    setSelected(null);
+    setConfirmed(false);
+  }
   const canSubmit =
     !action.busy &&
     props.pageReady &&
     confirmed &&
     selected !== null &&
-    (action.uncertain ||
-      !!candidates.page?.items.some((r) => r.id === selected.id));
+    !!candidates.page &&
+    (action.uncertain || !!current);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
@@ -507,8 +618,13 @@ function LinkRepository(
       onSubmit={submit}
     >
       <h5>关联已有代码库</h5>
+      {candidates.error && (
+        <button type="button" disabled={action.busy} onClick={candidates.retry}>
+          重试本页候选仓库
+        </button>
+      )}
       <fieldset disabled={action.busy || action.uncertain}>
-        <PageControls page={candidates} />
+        {!candidates.error && <PageControls page={candidates} />}
         {candidates.error ? (
           <p role="alert">{candidates.error}</p>
         ) : !candidates.page ? (
@@ -518,11 +634,7 @@ function LinkRepository(
         ) : (
           <Field label="选择代码库">
             <select
-              value={
-                candidates.page.items.some((r) => r.id === selected?.id)
-                  ? selected?.id
-                  : ""
-              }
+              value={current?.id ?? ""}
               onChange={(e) => {
                 setSelected(
                   candidates.page?.items.find((r) => r.id === e.target.value) ??
@@ -534,7 +646,7 @@ function LinkRepository(
               <option value="">请选择</option>
               {candidates.page.items.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.name} · {r.providerOrigin} · {r.externalID}
+                  {repositoryLabel(r)}
                 </option>
               ))}
             </select>
@@ -543,7 +655,8 @@ function LinkRepository(
         {selected ? (
           <>
             <p>
-              将「{props.component.name}」关联到「{selected.name}
+              将「{componentLabel(props.component)}」关联到「
+              {repositoryLabel(selected)}
               」。这只登记代码库关系，不创建构建或部署。
             </p>
             <label>
@@ -573,6 +686,7 @@ function UnlinkRepository(
     componentName: string;
     repositoryName: string;
     linkID: string;
+    onWriteDenied: () => void;
     pageReady: boolean;
     currentLink?: { linkID: string; canUnlink: boolean };
     onChanged: () => void;
@@ -581,17 +695,27 @@ function UnlinkRepository(
   },
 ) {
   const [confirmed, setConfirmed] = useState(false);
-  const action = useAction(props.onSessionExpired, props.onUnavailable);
+  const action = useAction(
+    props.onSessionExpired,
+    props.onUnavailable,
+    props.onWriteDenied,
+  );
   // A new confirmation needs the current link. An uncertain retry keeps its original link ID.
   const canConfirm =
     props.currentLink?.canUnlink === true &&
     props.currentLink.linkID === props.linkID;
   const canRetry = props.currentLink?.canUnlink !== false;
+  const { pageReady, onCancel } = props;
+  // Release a replaced selection before its new row becomes interactive.
+  useLayoutEffect(() => {
+    if (pageReady && !action.busy && !action.uncertain && !canConfirm)
+      onCancel();
+  }, [pageReady, onCancel, action.busy, action.uncertain, canConfirm]);
   if (!props.pageReady || !(action.uncertain ? canRetry : canConfirm))
     return null;
   return (
     <form
-      aria-label={`解除 ${props.repositoryName} 关联`}
+      aria-label={`解除 ${props.componentName} 与 ${props.repositoryName} 的关联`}
       onSubmit={(e) => {
         e.preventDefault();
         if (!confirmed) return;

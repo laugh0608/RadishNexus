@@ -372,7 +372,10 @@ export function ObjectDetail(
       | { kind: "environment" }
       | {
           kind: "component";
-          componentContent?: (value: DeliveryObject) => ReactNode;
+          componentContent?: (
+            value: DeliveryObject,
+            revision: number,
+          ) => ReactNode;
         }
     ),
 ) {
@@ -406,10 +409,11 @@ export function ObjectDetail(
         )
           onUnavailable();
         else
-          setState({
+          setState((previous) => ({
+            value: kind === "component" ? previous.value : undefined,
             error: e instanceof Error ? e.message : "无法读取配置。",
             revision,
-          });
+          }));
       },
     );
     return () => controller.abort();
@@ -426,15 +430,15 @@ export function ObjectDetail(
   ]);
   const value = state.value;
   const error = state.revision === revision ? state.error : undefined;
-  if (!value)
-    return (
-      <div>
-        <p role={error ? "alert" : "status"}>{error ?? "正在读取对象配置…"}</p>
-        <button type="button" onClick={refresh}>
-          刷新对象配置
-        </button>
-      </div>
-    );
+  const fallback = (
+    <div>
+      <p role={error ? "alert" : "status"}>{error ?? "正在读取对象配置…"}</p>
+      <button type="button" onClick={refresh}>
+        刷新对象配置
+      </button>
+    </div>
+  );
+  if (!value) return fallback;
   const detail = (
     <section className="configuration-panel" aria-label="交付对象详情">
       <h4>{value.name}</h4>
@@ -464,18 +468,27 @@ export function ObjectDetail(
         </>
       ) : (
         <>
-          <ComponentRepositories {...props} component={value} />
-          {props.componentContent?.(value)}
+          <ComponentRepositories
+            {...props}
+            component={value}
+            refreshDetail={refresh}
+            refreshKey={revision}
+          />
+          {props.componentContent?.(value, revision)}
         </>
       )}
     </section>
   );
-  if (!standalone) return detail;
+  if (!standalone && kind === "environment") return detail;
   const checking = suspended || revision !== state.revision;
   return (
     <>
-      {checking && <p role="status">正在确认访问权限…</p>}
-      <div hidden={checking}>{detail}</div>
+      {checking ? (
+        <p role="status">正在确认访问权限…</p>
+      ) : error ? (
+        fallback
+      ) : null}
+      <div hidden={checking || !!error}>{detail}</div>
     </>
   );
 }

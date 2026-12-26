@@ -30,13 +30,14 @@ export function ComponentPage(
           id={props.componentID}
           client={deliveryConfigurationClient}
           onUnavailable={revoke}
-          componentContent={(value) => (
+          componentContent={(value, revision) => (
             <>
               <section className="configuration-panel" aria-label="组件构建">
                 <h2>组件构建</h2>
                 <ComponentRunList
                   workspace={props.workspaceID}
                   component={value.id}
+                  refreshKey={revision}
                   onSessionExpired={props.onSessionExpired}
                   onUnavailable={revoke}
                 />
@@ -45,6 +46,7 @@ export function ComponentPage(
                 workspaceID={props.workspaceID}
                 componentID={value.id}
                 componentName={value.name}
+                refreshKey={revision}
                 onSessionExpired={props.onSessionExpired}
                 onUnavailable={revoke}
               />

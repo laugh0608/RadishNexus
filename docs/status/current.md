@@ -9,16 +9,16 @@ maintenance: living
 - **优先处理 Web 越权展示、草稿丢失、重复写入和主流程故障。** 分页专项已收尾。[双浏览器 Session 清理](reviews/2026-12-20-session-expiry-cleanup.md) · [消息工单恢复](reviews/2026-12-14-message-recovery-and-handoff.md#消息工单恢复)
 - **用「我的工单」承接指派。** 已验[双角色交接](reviews/2026-12-14-message-recovery-and-handoff.md#双角色工单交接)及回执丢失后的交错重试。漏接、重复或过期时再评审[指派行动项](../topics.md#assignment-attention)。
 - **停止线。** 无新故障证据暂不扩展提醒、通用 Timeline、完整聊天或生产容量。真人持续使用与独立操作者观察分别判断。
-- **下一步只读复核组件和代码库详情。** 查同名区分、双向返回和撤权清理。
+- **下一步只读复核工单与组件关联。** 查同题区分、双向确认及项目撤权。
 
 ## 近期交付摘要
 
 | 日期 | 主要进展 | 详细证据 |
 | --- | --- | --- |
 | 2026-12-26 | `7bf6e3f` 待办、`e54b957` 工单详情显示 key | [待办](reviews/2026-12-26-my-ticket-project-key.md) · [详情](reviews/2026-12-26-ticket-project-identity.md) |
-| 2026-12-26 | `c92290f` 决策列表、`6c46cb4` 详情、`848827f` 讨论、`22303ae` 频道显示项目 key，本轮补齐文档 | [列表](reviews/2026-12-26-project-decision-heading.md) · [决策](reviews/2026-12-26-decision-project-identity.md) · [讨论](reviews/2026-12-26-thread-project-identity.md) · [频道](reviews/2026-12-26-channel-project-identity.md) · [文档](reviews/2026-12-26-document-project-identity.md) |
+| 2026-12-26 | `c92290f` 决策列表、`6c46cb4` 详情、`848827f` 讨论、`22303ae` 频道、`8d5232d` 文档显示项目 key | [列表](reviews/2026-12-26-project-decision-heading.md) · [决策](reviews/2026-12-26-decision-project-identity.md) · [讨论](reviews/2026-12-26-thread-project-identity.md) · [频道](reviews/2026-12-26-channel-project-identity.md) · [文档](reviews/2026-12-26-document-project-identity.md) |
 | 2026-12-26 | `0e08e3f` 工作台、配置和工单页区分同名项目 | [ADR-0067](../adr/0067-project-discovery-key.md) · [验收](reviews/2026-12-26-project-discovery-key.md) |
-| 2026-12-26 | `d1deb45` 项目、Initiative、组件翻页与撤权 | [成员入口](reviews/2026-12-26-member-discovery.md) |
+| 2026-12-26 | `d1deb45` 目录翻页与撤权，组件和代码库区分同名 | [成员入口](reviews/2026-12-26-member-discovery.md) · [双向关联](reviews/2026-12-26-repository-access.md) |
 | 2026-12-26 | `beca2ab` 032 补齐 Initiative 事件归属，已验双角色、冲突重试与空库恢复 | [双角色验收](reviews/2026-12-26-initiative-https.md) · [ADR-0066](../adr/0066-initiative-minimum-metadata-and-discovery.md) |
 | 2026-12-20 | 接通 Initiative 读取、owner 写入及备份清单 | [首片实施](reviews/2026-12-20-initiative-first-slice.md) |
 | 2026-12-20 | `cdd4468` Workspace owner 责任 Team 目录、分页重试与会话清理 | [目录验收](reviews/2026-12-20-team-directory.md) |
@@ -52,7 +52,7 @@ M0.5 Golden Path / M1 Web 平台基础纵向原型。正式 Go、PostgreSQL 和 
 | 沟通与决策 | 频道、讨论和决策显示项目 key。可查讨论与原消息，按状态筛决策。支持提案、接受、拒绝、单链替代和人工复核。替代保留原执行依据，复核证据逐条核权，回执丢失可原页核验 | [沟通与决策专题](../topics.md#communication-decisions) |
 | 工单与上下文 | Workspace 成员可发现 Initiative，owner 管理目标。支持从决策或消息建单，按读权展示创建来源。项目列表、看板、「我的工单」及消息关联工单可恢复失败页。负责人、状态、优先级、截止日期和分类已接入。工单可关联讨论与 CI Run，从原讨论可逐层追溯已有构建和 staging 部署 | [工单与上下文专题](../topics.md#tickets-context) |
 | 文档协作 | 项目 key、文档 ID 区分同题。列表与历史可翻页重试。切回先核权，失权清空。冲突重读后再确认，回执未知可精确重试。原生中文 IME 与持续使用待验 | [文档专题](../topics.md#documents) |
-| 交付集成 | 终态接收、持久发送、checkout 接收和显式 staging 记录已有技术证据。可从组件或代码库打开构建，从 staging 环境按页查部署及来源构建。ADR-0035 B / 0037 B 真实采集与整链验收暂缓 | [交付专题](../topics.md#delivery-integration) |
+| 交付集成 | 已验终态持久发送与接收、checkout、staging 记录及来源回查。组件和代码库可互查、查构建。ADR-0035 B / 0037 B 真实采集与整链暂缓 | [交付专题](../topics.md#delivery-integration) |
 | 运行与产品交付 | Web、自部署、升级恢复、单 Project 上下文包及补验已有指定环境证据；U27、生产容量、更广迁移、有效试用授权与独立持续使用未闭合 | [运行交付专题](../topics.md#product-delivery) |
 
 内部契约、正式入口 / 浏览器、普通用户独立操作与持续使用分别判断。原逐切片矩阵保留于[历史快照](history/planning-structure-2026-11-01.md#完成线与成熟度)，原验收记录仍限定其版本、环境及范围。
